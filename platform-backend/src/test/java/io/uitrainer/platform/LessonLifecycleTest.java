@@ -69,22 +69,62 @@ class LessonLifecycleTest {
     }
 
     @Test
-    void republishAddsVersionAndNextPublishPointsAtIt() {
+    void republishKeepsPublishedUntilCurrentVersionIsPublished() {
         String externalId = TestPackages.uniqueId("lc-repub");
         UUID lessonId = importAs("trainer", externalId);
         Lesson first = move("trainer", lessonId, LessonStatus.PUBLISHED, null);
         assertThat(first.getPublishedVersion().getVersionNo()).isEqualTo(1);
+        String oldTitle = first.getTitle();
 
         auth.withUser("trainer", () -> importService.importPackage(TestPackages.validZip(externalId, "Версия 2"), null, "test"));
-        Lesson draft = auth.withSystem(() -> dataManager.load(Lesson.class).id(lessonId)
+        Lesson loaded = auth.withSystem(() -> dataManager.load(Lesson.class).id(lessonId)
                 .fetchPlan(fp -> fp.addFetchPlan("_base").add("currentVersion", "_base").add("publishedVersion", "_base")).one());
-        assertThat(draft.getStatus()).isEqualTo(LessonStatus.DRAFT);
-        assertThat(draft.getCurrentVersion().getVersionNo()).isEqualTo(2);
+        assertThat(loaded.getStatus()).isEqualTo(LessonStatus.PUBLISHED);
+        assertThat(loaded.getPublishedVersion().getVersionNo()).isEqualTo(1);
+        assertThat(loaded.getCurrentVersion().getVersionNo()).isEqualTo(2);
+        assertThat(loaded.getTitle()).isEqualTo(oldTitle);
+        assertThat(journal(lessonId).get(journal(lessonId).size() - 1).getComment())
+                .contains("Загружена версия 2, не опубликована");
 
-        Lesson again = move("trainer", lessonId, LessonStatus.PUBLISHED, null);
-        assertThat(again.getStatus()).isEqualTo(LessonStatus.PUBLISHED);
-        assertThat(again.getPublishedVersion().getVersionNo()).isEqualTo(2);
-        assertThat(again.getCurrentVersion().getId()).isEqualTo(again.getPublishedVersion().getId());
+        Lesson published = auth.withUser("trainer", () -> lifecycle.publishCurrentVersion(lessonId));
+        assertThat(published.getPublishedVersion().getVersionNo()).isEqualTo(2);
+        assertThat(published.getTitle()).isEqualTo("Версия 2");
+        assertThat(journal(lessonId).get(journal(lessonId).size() - 1).getComment())
+                .contains("Опубликована версия 2");
+    }
+
+    @Test
+    void publishCurrentVersionDeniedWithoutNewVersionOrWrongRole() {
+        String externalId = TestPackages.uniqueId("lc-pubcur");
+        UUID lessonId = importAs("trainer", externalId);
+        move("trainer", lessonId, LessonStatus.PUBLISHED, null);
+        assertThatThrownBy(() -> auth.withUser("trainer", () -> lifecycle.publishCurrentVersion(lessonId)))
+                .isInstanceOf(IllegalStateException.class);
+        auth.withUser("trainer", () -> importService.importPackage(TestPackages.validZip(externalId, "Версия 2"), null, "test"));
+        assertThatThrownBy(() -> auth.withUser("trainer2", () -> lifecycle.publishCurrentVersion(lessonId)))
+                .isInstanceOf(AccessException.class)
+                .hasMessageContaining("Опубликовать новую версию может преподаватель — автор урока");
+        assertThatThrownBy(() -> auth.withUser("reviewer", () -> lifecycle.publishCurrentVersion(lessonId)))
+                .isInstanceOf(AccessException.class);
+        assertThatThrownBy(() -> auth.withUser("student", () -> lifecycle.publishCurrentVersion(lessonId)))
+                .isInstanceOf(AccessException.class);
+    }
+
+    @Test
+    void reimportOfDraftAndArchivedStillGoesToDraft() {
+        String draftId = TestPackages.uniqueId("lc-draft-re");
+        UUID lessonId = importAs("trainer", draftId);
+        auth.withUser("trainer", () -> importService.importPackage(TestPackages.validZip(draftId, "Черновик 2"), null, "test"));
+        Lesson draft = auth.withSystem(() -> dataManager.load(Lesson.class).id(lessonId).one());
+        assertThat(draft.getStatus()).isEqualTo(LessonStatus.DRAFT);
+
+        String archId = TestPackages.uniqueId("lc-arch-re");
+        UUID archivedId = importAs("trainer", archId);
+        move("trainer", archivedId, LessonStatus.PUBLISHED, null);
+        move("trainer", archivedId, LessonStatus.ARCHIVED, null);
+        auth.withUser("trainer", () -> importService.importPackage(TestPackages.validZip(archId, "Архив 2"), null, "test"));
+        Lesson archived = auth.withSystem(() -> dataManager.load(Lesson.class).id(archivedId).one());
+        assertThat(archived.getStatus()).isEqualTo(LessonStatus.DRAFT);
     }
 
     @Test

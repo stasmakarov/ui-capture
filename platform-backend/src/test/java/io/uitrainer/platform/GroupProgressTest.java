@@ -180,7 +180,7 @@ class GroupProgressTest {
 
         auth.withUser("trainer", () -> {
             importService.importPackage(TestPackages.validZip(externalId, "v2"), course.getId(), "test");
-            lifecycle.transition(lessonId, LessonStatus.PUBLISHED, null);
+            lifecycle.publishCurrentVersion(lessonId);
             return null;
         });
 
@@ -191,6 +191,73 @@ class GroupProgressTest {
         LessonVersion pinned = auth.withUser("student", () -> dataManager.load(LessonVersion.class).id(v1)
                 .fetchPlan(FetchPlan.BASE).one());
         assertThat(pinned.getId()).isEqualTo(v1);
+    }
+
+    @Test
+    void studentSeesPublishedVersionUntilCurrentIsPublished() {
+        Course course = course("Версии ученика");
+        String externalId = TestPackages.uniqueId("ver-st");
+        UUID lessonId = auth.withUser("trainer", () -> {
+            UUID id = importService.importPackage(TestPackages.validZip(externalId, "v1"), course.getId(), "test").lesson().getId();
+            lifecycle.transition(id, LessonStatus.PUBLISHED, null);
+            return id;
+        });
+        StudyGroup group = sequentialGroup("seq-ver-st", course);
+        Lesson first = auth.withSystem(() -> dataManager.load(Lesson.class).id(lessonId)
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE).add("currentVersion", FetchPlan.BASE).add("publishedVersion", FetchPlan.BASE))
+                .one());
+        UUID v1 = first.getPublishedVersion().getId();
+        auth.withUser("trainer", () -> importService.importPackage(TestPackages.validZip(externalId, "v2"), course.getId(), "test"));
+        Lesson after = auth.withSystem(() -> dataManager.load(Lesson.class).id(lessonId)
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE).add("currentVersion", FetchPlan.BASE).add("publishedVersion", FetchPlan.BASE))
+                .one());
+        UUID v2 = after.getCurrentVersion().getId();
+        assertThat(after.getPublishedVersion().getId()).isEqualTo(v1);
+        assertThat(v2).isNotEqualTo(v1);
+
+        auth.withUser("student", () -> {
+            assertThat(dataManager.load(Lesson.class).id(lessonId).one().getStatus()).isEqualTo(LessonStatus.PUBLISHED);
+            assertThat(dataManager.load(LessonVersion.class).id(v1).optional()).isPresent();
+            assertThat(dataManager.load(LessonVersion.class).id(v2).optional()).isEmpty();
+            lessonProgress.completeLesson(lessonId);
+            return null;
+        });
+        GroupCourseProgress done = auth.withSystem(() -> dataManager.load(GroupCourseProgress.class)
+                .query("select p from uic_GroupCourseProgress p where p.group.id = :g and p.student.id = :s and p.course.id = :c")
+                .parameter("g", group.getId())
+                .parameter("s", student().getId())
+                .parameter("c", course.getId())
+                .one());
+        assertThat(done.getStatus()).isEqualTo(CourseProgressStatus.COMPLETED);
+
+        User started = extraStudent();
+        auth.withUser("trainer", () -> {
+            GroupMember member = dataManager.create(GroupMember.class);
+            member.setGroup(group);
+            member.setStudent(started);
+            dataManager.save(member);
+            return null;
+        });
+        LessonAttempt open = auth.withUser(started.getUsername(), () -> lessonProgress.startLesson(lessonId));
+        assertThat(open.getLessonVersion().getId()).isEqualTo(v1);
+        auth.withUser("trainer", () -> lifecycle.publishCurrentVersion(lessonId));
+        LessonAttempt stillOpen = auth.withUser(started.getUsername(), () ->
+                dataManager.load(LessonAttempt.class).id(open.getId())
+                        .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE).add("lessonVersion", FetchPlan.BASE))
+                        .one());
+        assertThat(stillOpen.getLessonVersion().getId()).isEqualTo(v1);
+        assertThat(auth.withUser(started.getUsername(), () -> dataManager.load(LessonVersion.class).id(v1).optional())).isPresent();
+
+        User fresh = extraStudent();
+        auth.withUser("trainer", () -> {
+            GroupMember member = dataManager.create(GroupMember.class);
+            member.setGroup(group);
+            member.setStudent(fresh);
+            dataManager.save(member);
+            return null;
+        });
+        LessonAttempt next = auth.withUser(fresh.getUsername(), () -> lessonProgress.startLesson(lessonId));
+        assertThat(next.getLessonVersion().getId()).isEqualTo(v2);
     }
 
     @Test

@@ -11,6 +11,7 @@ import io.uitrainer.platform.entity.LessonVersion;
 import io.uitrainer.platform.entity.User;
 import jakarta.persistence.PersistenceException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +38,14 @@ public class LessonProgressService {
         this.access = access;
         this.groupProgress = groupProgress;
         this.attemptInsert = attemptInsert;
+    }
+
+    @Nullable
+    public static UUID previewVersionId(Lesson lesson, @Nullable LessonAttempt attempt) {
+        if (attempt != null && attempt.getCompletedAt() == null && attempt.getLessonVersion() != null) {
+            return attempt.getLessonVersion().getId();
+        }
+        return lesson.getPublishedVersion() == null ? null : lesson.getPublishedVersion().getId();
     }
 
     @Transactional

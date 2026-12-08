@@ -3,12 +3,14 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { app } from 'electron'
+import { applyCacheEnv, cacheRoot as resolveCacheRoot, parseStudioConfig } from '../../tools/studio/studioPaths.ts'
 
 const execFileAsync = promisify(execFile)
 
 export type StudioConfig = {
   dataDir: string
   port: number
+  oneDriveWarningDismissed: boolean
 }
 
 const REG_KEY = 'HKCU\\Software\\uitrainer Studio'
@@ -21,19 +23,24 @@ export function defaultDataDir(): string {
   return path.join(app.getPath('documents'), 'uitrainer')
 }
 
+export function cacheRoot(): string {
+  return resolveCacheRoot({
+    platform: process.platform,
+    env: process.env,
+    userData: app.getPath('userData'),
+  })
+}
+
 export async function readConfig(): Promise<StudioConfig> {
   try {
-    const parsed = JSON.parse(await readFile(configPath(), 'utf8')) as Partial<StudioConfig>
-    const port = Number(parsed.port)
-    return {
-      dataDir: typeof parsed.dataDir === 'string' && parsed.dataDir.trim() ? parsed.dataDir : defaultDataDir(),
-      port: Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : 44731,
-    }
+    const parsed = JSON.parse(await readFile(configPath(), 'utf8')) as unknown
+    return parseStudioConfig(parsed, { dataDir: defaultDataDir(), port: 44731 })
   } catch {
     const fromReg = await readInstallerRegistry()
     const config: StudioConfig = {
       dataDir: fromReg.dataDir ?? defaultDataDir(),
       port: fromReg.port ?? 44731,
+      oneDriveWarningDismissed: false,
     }
     await writeConfig(config)
     return config
@@ -62,14 +69,14 @@ async function readInstallerRegistry(): Promise<Partial<StudioConfig>> {
   }
 }
 
-export function applyDataEnv(config: StudioConfig): { lessonsDir: string; capturesDir: string } {
+export function applyDataEnv(config: StudioConfig): { lessonsDir: string; capturesDir: string; modelDir: string; browsersDir: string } {
   const lessonsDir = path.join(config.dataDir, 'lessons')
   const capturesDir = path.join(config.dataDir, 'captures')
-  const modelsDir = path.join(config.dataDir, 'models')
-  const browsersDir = path.join(config.dataDir, 'playwright-browsers')
-  process.env.UITRAINER_MODEL_DIR = modelsDir
-  process.env.PLAYWRIGHT_BROWSERS_PATH = browsersDir
+  const applied = applyCacheEnv({
+    platform: process.platform,
+    env: process.env,
+    userData: app.getPath('userData'),
+  })
   process.env.UITRAINER_STUDIO_VERSION = app.getVersion()
-  return { lessonsDir, capturesDir }
+  return { lessonsDir, capturesDir, modelDir: applied.modelDir, browsersDir: applied.browsersDir }
 }
-

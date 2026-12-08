@@ -168,9 +168,7 @@ public class StudentCourseView extends StandardView {
 
     private void openPreview(Lesson lesson) {
         LessonAttempt attempt = attempts.get(lesson.getId());
-        UUID versionId = attempt != null && attempt.getLessonVersion() != null
-                ? attempt.getLessonVersion().getId()
-                : lesson.getPublishedVersion() == null ? null : lesson.getPublishedVersion().getId();
+        UUID versionId = LessonProgressService.previewVersionId(lesson, attempt);
         if (versionId == null) {
             Notification.show("У этого урока ещё нет файла для просмотра", 4000, Notification.Position.MIDDLE);
             return;

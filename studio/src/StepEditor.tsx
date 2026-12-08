@@ -6,9 +6,22 @@ import { IconAudio, IconDown, IconHint, IconUp } from './icons.tsx'
 
 type ConfirmKind = 'step' | 'audio' | null
 
+function transcribeLabel(state?: { status: string; error?: string }): string {
+  if (!state) return ''
+  if (state.status === 'queued') return 'В очереди'
+  if (state.status === 'running') return 'Распознаю…'
+  if (state.status === 'done') return 'Готово'
+  if (state.status === 'skipped') return state.error || 'Без речи'
+  return state.error ? `Ошибка: ${state.error}` : 'Ошибка'
+}
+
 export function StepEditor({
   lesson,
   dirty,
+  transcribe = {},
+  pendingNarration = {},
+  onApplyNarration,
+  onTranscribeMissing,
   onChange,
   onSave,
   onBack,
@@ -16,6 +29,10 @@ export function StepEditor({
 }: {
   lesson: Lesson
   dirty: boolean
+  transcribe?: Record<string, { status: string; error?: string }>
+  pendingNarration?: Record<string, string>
+  onApplyNarration?: (stepId: string) => void
+  onTranscribeMissing?: () => void
   onChange: (lesson: Lesson) => void
   onSave: () => void
   onBack: () => void
@@ -115,6 +132,7 @@ export function StepEditor({
         {dirty && <p className="dirty">Есть несохранённые изменения</p>}
         <button type="button" className="primary" onClick={onSave}>Сохранить</button>
         <button type="button" className="tertiary" onClick={onBack}>К просмотру</button>
+        {onTranscribeMissing && <button type="button" className="tertiary" onClick={onTranscribeMissing}>Распознать шаги без текста</button>}
       </div>
       {lesson.steps.length === 0 && <p className="hint">В уроке нет шагов.</p>}
       {step && (
@@ -232,6 +250,14 @@ export function StepEditor({
               <span>Подсказка</span>
               <textarea value={step.hint} onChange={(event) => update({ hint: event.target.value })} />
             </label>
+            <label className="field">
+              <span>Распознанный текст</span>
+              <textarea value={step.narration ?? ''} onChange={(event) => update({ narration: event.target.value })} />
+            </label>
+            {transcribe[step.id] && <p className="meta">{transcribeLabel(transcribe[step.id])}</p>}
+            {pendingNarration[step.id] && onApplyNarration && (
+              <button type="button" className="tertiary" onClick={() => onApplyNarration(step.id)}>Есть распознанный текст — подставить</button>
+            )}
             <label className="field">
               <span>Сообщение об ошибке</span>
               <textarea value={step.errorText} onChange={(event) => update({ errorText: event.target.value })} />

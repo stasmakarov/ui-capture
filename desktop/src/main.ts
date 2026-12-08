@@ -2,10 +2,13 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from 'elect
 import { existsSync } from 'node:fs'
 import { cp, mkdir, readdir } from 'node:fs/promises'
 import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
-import { applyDataEnv, readConfig, writeConfig, type StudioConfig } from './config.ts'
+import { applyDataEnv, cacheRoot, readConfig, writeConfig, type StudioConfig } from './config.ts'
 import { checkUpdatesNow, startUpdater } from './updater.ts'
 import { parseLaunchUrl } from '../../tools/studio/launchUrl.ts'
+import { flushLog, installConsoleFileHook, log } from '../../tools/studio/log.ts'
+import { isInsideOneDrive } from '../../tools/studio/studioPaths.ts'
 
 type StudioServer = { url: string; close: () => Promise<void> }
 
@@ -99,11 +102,38 @@ async function askPort(busy: number): Promise<number | null> {
   })
 }
 
+let processHooks = false
+
+function hookConsole() {
+  installConsoleFileHook()
+}
+
 async function startHttp(current: StudioConfig): Promise<StudioServer> {
+  process.env.UITRAINER_LOG_DIR = app.getPath('logs')
+  hookConsole()
+  if (!processHooks) {
+    processHooks = true
+    process.on('uncaughtException', (error) => {
+      log.error('uncaughtException', error)
+      void flushLog().finally(() => app.exit(1))
+    })
+    process.on('unhandledRejection', (reason) => log.error('unhandledRejection', reason))
+  }
   const dirs = applyDataEnv(current)
   lessonsDir = dirs.lessonsDir
   await mkdir(dirs.lessonsDir, { recursive: true })
   await mkdir(dirs.capturesDir, { recursive: true })
+  log.info('Старт студии', {
+    version: app.getVersion(),
+    os: `${os.platform()} ${os.release()}`,
+    dataDir: current.dataDir,
+    port: current.port,
+    modelDir: dirs.modelDir,
+    browsersDir: dirs.browsersDir,
+    cacheRoot: cacheRoot(),
+    logsDir: process.env.UITRAINER_LOG_DIR,
+    oneDrive: isInsideOneDrive(current.dataDir),
+  })
   const { startStudio } = require('./server.cjs') as typeof import('../../tools/studio/server.ts')
   return startStudio({
     port: current.port,
@@ -112,6 +142,11 @@ async function startHttp(current: StudioConfig): Promise<StudioServer> {
     capturesDir: dirs.capturesDir,
     staticDir: staticDir(),
     studioVersion: app.getVersion(),
+    oneDriveWarningDismissed: current.oneDriveWarningDismissed,
+    onConfigPatch: async (patch) => {
+      config = { ...config, ...patch }
+      await writeConfig(config)
+    },
   })
 }
 
@@ -201,6 +236,12 @@ function installMenu(): void {
             void checkUpdatesNow()
           },
         },
+        {
+          label: 'Открыть логи',
+          click: () => {
+            void shell.openPath(app.getPath('logs'))
+          },
+        },
       ],
     },
   ]
@@ -238,7 +279,7 @@ ipcMain.handle('desktop:saveSettings', async (_event, payload: { dataDir: string
         if (confirm.response !== 1) return { error: 'Перенос отменён' }
       }
       await mkdir(nextDir, { recursive: true })
-      for (const name of ['lessons', 'captures', 'models', 'playwright-browsers']) {
+      for (const name of ['lessons', 'captures']) {
         const from = path.join(config.dataDir, name)
         if (existsSync(from)) await cp(from, path.join(nextDir, name), { recursive: true })
       }
@@ -252,7 +293,7 @@ ipcMain.handle('desktop:saveSettings', async (_event, payload: { dataDir: string
       message: 'Старые уроки остались в прежней папке.',
     })
   }
-  config = { dataDir: nextDir, port }
+  config = { ...config, dataDir: nextDir, port }
   await writeConfig(config)
   await dialog.showMessageBox(mainWindow ?? undefined, { message: 'Перезапустите студию, чтобы применить настройки.' })
   return { ok: true as const }

@@ -21,7 +21,7 @@ import java.util.UUID;
 
 /**
  * Приём .lesson.zip: проверка пакета, файлы — в FileStorage, lesson.json — в JSONB новой неизменяемой LessonVersion.
- * Первый приём создаёт Lesson в статусе «Черновик», повторный — новую версию и возвращает урок в черновик.
+ * Первый приём создаёт Lesson в статусе «Черновик». Повторный создаёт новую версию; опубликованный урок остаётся опубликованным.
  */
 @Service
 public class LessonImportService {
@@ -56,7 +56,8 @@ public class LessonImportService {
 
         Lesson lesson = dataManager.unconstrained().load(Lesson.class)
                 .query("select l from uic_Lesson l where l.externalId = :id").parameter("id", pkg.lessonId())
-                .fetchPlan(fp -> fp.addFetchPlan("_base").add("author", "_base").add("course", "_base"))
+                .fetchPlan(fp -> fp.addFetchPlan("_base").add("author", "_base").add("course", "_base")
+                        .add("publishedVersion", "_base"))
                 .optional().orElse(null);
         boolean newLesson = lesson == null;
         if (!newLesson && !mayChangeLesson(lesson)) {
@@ -71,10 +72,14 @@ public class LessonImportService {
         } else {
             from = lesson.getStatus();
         }
-        lesson.setTitle(pkg.title());
-        String sourceSite = pkg.lesson().path("sourceSite").asText("");
-        lesson.setSourceSite(sourceSite.isEmpty() ? null : sourceSite);
-        lesson.setStatus(LessonStatus.DRAFT);
+        boolean keepPublished = !newLesson && lesson.getStatus() == LessonStatus.PUBLISHED
+                && lesson.getPublishedVersion() != null;
+        if (!keepPublished) {
+            lesson.setTitle(pkg.title());
+            String sourceSite = pkg.lesson().path("sourceSite").asText("");
+            lesson.setSourceSite(sourceSite.isEmpty() ? null : sourceSite);
+            lesson.setStatus(LessonStatus.DRAFT);
+        }
         if (courseId != null) {
             Course course = dataManager.unconstrained().load(Course.class).id(courseId)
                     .fetchPlan(fp -> fp.addFetchPlan("_base").add("owner", "_base"))
@@ -140,10 +145,16 @@ public class LessonImportService {
         transition.setLesson(lesson);
         transition.setLessonVersion(version);
         transition.setFromStatus(from);
-        transition.setToStatus(LessonStatus.DRAFT);
+        transition.setToStatus(keepPublished ? LessonStatus.PUBLISHED : LessonStatus.DRAFT);
         transition.setActor(username);
         transition.setAt(now());
-        transition.setComment(newLesson ? "Урок загружен из студии, версия 1" : "Загружена версия " + nextNo);
+        if (newLesson) {
+            transition.setComment("Урок загружен из студии, версия 1");
+        } else if (keepPublished) {
+            transition.setComment("Загружена версия " + nextNo + ", не опубликована");
+        } else {
+            transition.setComment("Загружена версия " + nextNo);
+        }
 
         save.saving(lesson, version, transition);
         children.forEach(save::saving);
