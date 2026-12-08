@@ -122,13 +122,25 @@ public class LessonDetailView extends StandardView {
                 new Span("автор: " + (lesson.getAuthor() == null ? "" : lesson.getAuthor().getDisplayName())),
                 new Span("курс: " + (lesson.getCourse() == null ? "—" : lesson.getCourse().getTitle())),
                 new Span("опубликована: " + (lesson.getPublishedVersion() == null ? "—" : "v" + lesson.getPublishedVersion().getVersionNo())));
+        if (LessonLifecycleService.hasUnpublishedVersion(lesson)) {
+            int currentNo = lesson.getCurrentVersion().getVersionNo();
+            int publishedNo = lesson.getPublishedVersion().getVersionNo();
+            info.add(new Span("Загружена версия v" + currentNo + ", ученики видят v" + publishedNo));
+        }
         info.getChildren().skip(1).forEach(c -> c.getElement().getStyle().set("color", "var(--lumo-secondary-text-color)"));
 
         actions.removeAll();
+        if (LessonLifecycleService.hasUnpublishedVersion(lesson)) {
+            Button publishVersion = new Button("Опубликовать версию " + lesson.getCurrentVersion().getVersionNo(),
+                    e -> doPublishCurrent());
+            publishVersion.setId("publishCurrentVersion");
+            publishVersion.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+            actions.add(publishVersion);
+        }
         List<LessonStatus> available = lifecycle.availableTransitions(lesson);
-        if (available.isEmpty()) {
+        if (available.isEmpty() && !LessonLifecycleService.hasUnpublishedVersion(lesson)) {
             actions.add(new Span("Доступных переходов нет"));
-        } else {
+        } else if (!available.isEmpty()) {
             actions.add(comment);
             for (LessonStatus to : available) {
                 Button button = new Button(StatusBadges.action(lesson.getStatus(), to), e -> doTransition(to));
@@ -151,6 +163,19 @@ public class LessonDetailView extends StandardView {
             steps.setItems(dataManager.load(StepRef.class)
                     .query("select s from uic_StepRef s where s.lessonVersion.id = :v order by s.index")
                     .parameter("v", lesson.getCurrentVersion().getId()).list());
+        }
+    }
+
+    private void doPublishCurrent() {
+        try {
+            Lesson lesson = lifecycle.publishCurrentVersion(lessonId);
+            Notification.show("Опубликована версия " + (lesson.getPublishedVersion() == null ? "" : lesson.getPublishedVersion().getVersionNo()),
+                            3000, Notification.Position.BOTTOM_END)
+                    .addThemeVariants(NotificationVariant.LUMO_SUCCESS);
+            refresh();
+        } catch (AccessException | IllegalArgumentException | IllegalStateException e) {
+            Notification.show(e.getMessage(), 5000, Notification.Position.MIDDLE)
+                    .addThemeVariants(NotificationVariant.LUMO_ERROR);
         }
     }
 

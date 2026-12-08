@@ -1,10 +1,13 @@
 package io.uitrainer.platform.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jmix.core.DataManager;
 import io.jmix.core.SaveContext;
 import io.jmix.core.TimeSource;
 import io.uitrainer.platform.entity.Lesson;
 import io.uitrainer.platform.entity.LessonStatus;
+import io.uitrainer.platform.entity.LessonVersion;
 import io.uitrainer.platform.entity.LifecycleTransition;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
@@ -26,13 +29,23 @@ public class LessonLifecycleService {
     private final CurrentUserAccess access;
     private final CourseAccessService courseAccess;
     private final TimeSource timeSource;
+    private final ObjectMapper objectMapper;
 
     public LessonLifecycleService(DataManager dataManager, CurrentUserAccess access,
-                                  CourseAccessService courseAccess, TimeSource timeSource) {
+                                  CourseAccessService courseAccess, TimeSource timeSource,
+                                  ObjectMapper objectMapper) {
         this.dataManager = dataManager;
         this.access = access;
         this.courseAccess = courseAccess;
         this.timeSource = timeSource;
+        this.objectMapper = objectMapper;
+    }
+
+    public static boolean hasUnpublishedVersion(Lesson lesson) {
+        return lesson.getStatus() == LessonStatus.PUBLISHED
+                && lesson.getCurrentVersion() != null
+                && lesson.getPublishedVersion() != null
+                && !lesson.getCurrentVersion().getId().equals(lesson.getPublishedVersion().getId());
     }
 
     /** Порядок кнопок: публикация — основное действие, проверка — рядом, по желанию. */
@@ -87,6 +100,45 @@ public class LessonLifecycleService {
         return load(lessonId);
     }
 
+    @Transactional
+    public Lesson publishCurrentVersion(UUID lessonId) {
+        Lesson lesson = load(lessonId);
+        if (lesson.getStatus() != LessonStatus.PUBLISHED || !hasUnpublishedVersion(lesson)) {
+            throw new IllegalStateException("Нет новой версии для публикации");
+        }
+        String reason = denialReason(lesson, LessonStatus.PUBLISHED);
+        if (reason != null) throw new AccessException(reason);
+        LessonVersion current = lesson.getCurrentVersion();
+        lesson.setPublishedVersion(current);
+        if (current != null) {
+            lesson.setTitle(current.getTitle());
+            lesson.setSourceSite(sourceSiteOf(current));
+        }
+        LifecycleTransition transition = dataManager.create(LifecycleTransition.class);
+        transition.setLesson(lesson);
+        transition.setLessonVersion(current);
+        transition.setFromStatus(LessonStatus.PUBLISHED);
+        transition.setToStatus(LessonStatus.PUBLISHED);
+        transition.setActor(access.authenticatedUsername());
+        transition.setAt(timeSource.now().toOffsetDateTime());
+        transition.setComment("Опубликована версия " + (current == null ? "" : current.getVersionNo()));
+        LessonAccessListener.runLifecycleSave(() ->
+                dataManager.unconstrained().save(new SaveContext().saving(lesson, transition)));
+        return load(lessonId);
+    }
+
+    private String sourceSiteOf(LessonVersion version) {
+        String content = version.getContent();
+        if (content == null || content.isBlank()) return null;
+        try {
+            JsonNode node = objectMapper.readTree(content);
+            String site = node.path("sourceSite").asText("");
+            return site.isEmpty() ? null : site;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** null — можно; иначе причина отказа. */
     @Nullable
     String denialReason(Lesson lesson, LessonStatus to) {
@@ -97,6 +149,9 @@ public class LessonLifecycleService {
         boolean reviewer = access.isReviewer();
         LessonStatus from = lesson.getStatus();
         if (from == LessonStatus.DRAFT && to == LessonStatus.PUBLISHED) {
+            return trainerAuthor ? null : "Опубликовать черновик может преподаватель — автор урока";
+        }
+        if (from == LessonStatus.PUBLISHED && to == LessonStatus.PUBLISHED) {
             return trainerAuthor ? null : "Опубликовать черновик может преподаватель — автор урока";
         }
         if (from == LessonStatus.DRAFT && to == LessonStatus.REVIEW) {
@@ -117,7 +172,8 @@ public class LessonLifecycleService {
     private Lesson load(UUID id) {
         return dataManager.unconstrained().load(Lesson.class).id(id)
                 .fetchPlan(fp -> fp.addFetchPlan("_base").add("author", "_base").add("course", "_base")
-                        .add("currentVersion", "_base").add("publishedVersion", "_base"))
+                        .add("currentVersion", b -> b.addFetchPlan("_base").add("content"))
+                        .add("publishedVersion", "_base"))
                 .one();
     }
 }

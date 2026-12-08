@@ -41,6 +41,8 @@ class StudioApiTest {
     DemoDataInitializer demoData;
     @Autowired
     org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired
+    io.uitrainer.platform.service.LessonLifecycleService lifecycle;
 
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -118,7 +120,7 @@ class StudioApiTest {
     }
 
     @Test
-    void reimportCreatesNewVersionAndReturnsToDraft() throws Exception {
+    void reimportCreatesNewVersion() throws Exception {
         String id = TestPackages.uniqueId("api-reimport");
         String token = tokenFor("trainer");
         importZip(token, TestPackages.validZip(id, "Версия 1"), 201);
@@ -126,6 +128,28 @@ class StudioApiTest {
         assertThat(second.path("versionNo").asInt()).isEqualTo(2);
         assertThat(second.path("newLesson").asBoolean()).isFalse();
         assertThat(second.path("title").asText()).isEqualTo("Версия 2");
+        Lesson lesson = systemAuthenticator.withSystem(() -> dataManager.load(Lesson.class)
+                .query("select l from uic_Lesson l where l.externalId = :id").parameter("id", id).one());
+        assertThat(lesson.getStatus()).isEqualTo(LessonStatus.DRAFT);
+    }
+
+    @Test
+    void reimportOfPublishedLessonKeepsItPublished() throws Exception {
+        String id = TestPackages.uniqueId("api-reimport-pub");
+        String token = tokenFor("trainer");
+        importZip(token, TestPackages.validZip(id, "Версия 1"), 201);
+        Lesson lesson = systemAuthenticator.withSystem(() -> dataManager.load(Lesson.class)
+                .query("select l from uic_Lesson l where l.externalId = :id").parameter("id", id).one());
+        systemAuthenticator.withUser("trainer", () -> lifecycle.transition(lesson.getId(), LessonStatus.PUBLISHED, null));
+        JsonNode second = importZip(token, TestPackages.validZip(id, "Версия 2"), 201);
+        assertThat(second.path("status").asText()).isEqualTo("PUBLISHED");
+        Lesson again = systemAuthenticator.withSystem(() -> dataManager.load(Lesson.class)
+                .query("select l from uic_Lesson l where l.externalId = :id").parameter("id", id)
+                .fetchPlan(fp -> fp.addFetchPlan("_base").add("currentVersion", "_base").add("publishedVersion", "_base")).one());
+        assertThat(again.getStatus()).isEqualTo(LessonStatus.PUBLISHED);
+        assertThat(again.getPublishedVersion().getVersionNo()).isEqualTo(1);
+        assertThat(again.getCurrentVersion().getVersionNo()).isEqualTo(2);
+        assertThat(again.getTitle()).isEqualTo("Версия 1");
     }
 
     @Test

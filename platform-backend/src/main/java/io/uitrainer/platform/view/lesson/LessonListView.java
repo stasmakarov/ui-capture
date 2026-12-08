@@ -86,7 +86,15 @@ public class LessonListView extends StandardView {
         grid.addColumn(Lesson::getTitle).setHeader("Урок").setFlexGrow(3).setSortable(true);
         grid.addColumn(Lesson::getExternalId).setHeader("id урока").setFlexGrow(2);
         grid.addColumn(l -> l.getAuthor() == null ? "" : l.getAuthor().getDisplayName()).setHeader("Автор").setFlexGrow(2);
-        grid.addComponentColumn(l -> StatusBadges.badge(l.getStatus())).setHeader("Статус").setFlexGrow(1);
+        grid.addComponentColumn(l -> {
+            if (io.uitrainer.platform.service.LessonLifecycleService.hasUnpublishedVersion(l)) {
+                HorizontalLayout row = new HorizontalLayout(StatusBadges.badge(l.getStatus()), new Span("есть новая версия"));
+                row.setPadding(false);
+                row.setSpacing(true);
+                return row;
+            }
+            return StatusBadges.badge(l.getStatus());
+        }).setHeader("Статус").setFlexGrow(1);
         grid.addColumn(l -> l.getCurrentVersion() == null ? "" : "v" + l.getCurrentVersion().getVersionNo()).setHeader("Версия").setFlexGrow(0).setWidth("6em");
         grid.addColumn(l -> l.getCourse() == null ? "" : l.getCourse().getTitle()).setHeader("Курс").setFlexGrow(2);
         grid.addColumn(l -> StatusBadges.date(l.getCreatedDate())).setHeader("Создан").setFlexGrow(1);

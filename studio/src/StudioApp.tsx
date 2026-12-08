@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Lesson } from '../../shared/lesson.ts'
+import { recordingElapsedMs } from '../../shared/recordingTime.ts'
+import { normalizeStartUrl } from '../../shared/startUrl.ts'
 import { sliceRecording, type StepMark } from './sliceAudio.ts'
 import { downloadLabel } from '../../tools/studio/downloadProgress.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
@@ -9,7 +11,9 @@ import './studio.css'
 
 type View = 'catalog' | 'new' | 'recording' | 'preview' | 'editor'
 type CaptureMode = 'auto' | 'dom' | 'screenshot'
-type CatalogItem = { id: string; title: string; description: string; screens: number; steps: number }
+type CatalogItem = { id: string; title: string; description: string; screens: number; steps: number; transcribing?: number }
+type TranscribeStatus = 'queued' | 'running' | 'done' | 'skipped' | 'error'
+type StepTranscribeState = { status: TranscribeStatus; error?: string; updatedAt?: number }
 type LiveStep = { id: string; label: string; kind: string; value: string; at: number }
 type WhisperPhase = 'idle' | 'downloading' | 'ready' | 'error'
 type Whisper = {
@@ -55,6 +59,11 @@ export function StudioApp() {
   const [studioInfo, setStudioInfo] = useState<StudioInfo | null>(null)
   const [updateProgress, setUpdateProgress] = useState<{ version: string; percent: number } | null>(null)
   const [browsersInfo, setBrowsersInfo] = useState<BrowsersPayload | null>(null)
+  const [transcribe, setTranscribe] = useState<Record<string, Record<string, StepTranscribeState>>>({})
+  const [publishConfirm, setPublishConfirm] = useState<string | null>(null)
+  const [oneDriveOpen, setOneDriveOpen] = useState(false)
+  const [pendingNarration, setPendingNarration] = useState<Record<string, string>>({})
+  const localNarration = useRef(new Set<string>())
   const dirty = !!editor && JSON.stringify(editor) !== baseline
   const desktop = window.uitrainerDesktop
 
@@ -66,6 +75,29 @@ export function StudioApp() {
   async function reload() {
     const response = await fetch('/api/lessons')
     setCatalog(await response.json() as CatalogItem[])
+  }
+
+  async function loadTranscription(id: string) {
+    const response = await fetch(`/api/lessons/${id}/transcription`)
+    if (!response.ok) return
+    const payload = await response.json() as { steps: Record<string, StepTranscribeState> }
+    setTranscribe((current) => ({ ...current, [id]: payload.steps }))
+  }
+
+  async function publishLesson(id: string) {
+    setPublishConfirm(null)
+    setError(null)
+    setNotice(null)
+    setPublishing(id)
+    try {
+      const response = await fetch(`/api/lessons/${id}/publish`, { method: 'POST' })
+      const payload = await response.json() as { error?: string; title?: string; versionNo?: number; adminUrl?: string }
+      if (!response.ok) { setError(payload.error ?? 'Не удалось опубликовать'); return }
+      const course = platform.connected && platform.courseTitle ? ` Курс: ${platform.courseTitle}.` : ''
+      setNotice(`«${payload.title}» отправлен на платформу черновиком, версия ${payload.versionNo}.${course} ${payload.adminUrl ?? ''}`)
+    } finally {
+      setPublishing(null)
+    }
   }
 
   useEffect(() => {
@@ -87,16 +119,44 @@ export function StudioApp() {
       }
       await reloadPlatform()
       const infoResponse = await fetch('/api/studio-info')
-      if (infoResponse.ok) setStudioInfo(await infoResponse.json() as StudioInfo)
+      if (infoResponse.ok) {
+        const info = await infoResponse.json() as StudioInfo
+        setStudioInfo(info)
+        if (info.insideOneDrive && !info.oneDriveWarningDismissed) setOneDriveOpen(true)
+      }
     })()
     const source = new EventSource('/api/whisper/events')
     source.onmessage = (event) => setWhisper(JSON.parse(event.data) as Whisper)
+    const transcribeSource = new EventSource('/api/transcribe/events')
+    transcribeSource.onmessage = (event) => {
+      const payload = JSON.parse(event.data) as { lessonId: string; stepId: string; status: TranscribeStatus; error?: string; narration?: string }
+      setTranscribe((current) => ({
+        ...current,
+        [payload.lessonId]: { ...current[payload.lessonId], [payload.stepId]: { status: payload.status, error: payload.error } },
+      }))
+      if (payload.status === 'done' && payload.narration) {
+        setEditor((current) => {
+          if (!current || current.id !== payload.lessonId) return current
+          const step = current.steps.find((item) => item.id === payload.stepId)
+          if (!step) return current
+          if (localNarration.current.has(payload.stepId)) {
+            setPendingNarration((map) => ({ ...map, [payload.stepId]: payload.narration ?? '' }))
+            return current
+          }
+          return {
+            ...current,
+            steps: current.steps.map((item) => item.id === payload.stepId ? { ...item, narration: payload.narration ?? item.narration } : item),
+          }
+        })
+      }
+    }
     void fetch('/api/browsers').then(async (response) => {
       setBrowsersInfo(await response.json() as BrowsersPayload)
     }).catch(() => undefined)
     const stopUpdates = desktop?.onUpdateProgress(setUpdateProgress)
     return () => {
       source.close()
+      transcribeSource.close()
       stopUpdates?.()
     }
   }, [desktop])
@@ -150,31 +210,24 @@ export function StudioApp() {
             onBrowsers={setBrowsersInfo}
             onSelect={setSelected}
             onNew={() => { setError(null); setView('new') }}
-            onOpen={(id) => { setPreviewId(id); setView('preview') }}
+            onOpen={(id) => { setPreviewId(id); setView('preview'); void loadTranscription(id) }}
             onEdit={async (id) => {
               const response = await fetch(`/api/lessons/${id}`)
               const lesson = await response.json() as Lesson
               setEditor(lesson)
               setBaseline(JSON.stringify(lesson))
               setView('editor')
+              void loadTranscription(id)
             }}
             onDelete={(item) => setPendingDelete(item)}
             onPackage={(id) => { window.location.href = `/api/lessons/${id}/package` }}
             platformConnected={platform.connected}
             publishing={publishing}
-            onPublish={async (id) => {
-              setError(null)
-              setNotice(null)
-              setPublishing(id)
-              try {
-                const response = await fetch(`/api/lessons/${id}/publish`, { method: 'POST' })
-                const payload = await response.json() as { error?: string; title?: string; versionNo?: number; adminUrl?: string }
-                if (!response.ok) { setError(payload.error ?? 'Не удалось опубликовать'); return }
-                const course = platform.connected && platform.courseTitle ? ` Курс: ${platform.courseTitle}.` : ''
-                setNotice(`«${payload.title}» отправлен на платформу черновиком, версия ${payload.versionNo}.${course} ${payload.adminUrl ?? ''}`)
-              } finally {
-                setPublishing(null)
-              }
+            transcribe={transcribe}
+            onPublish={(id) => {
+              const pending = transcribe[id] ? Object.values(transcribe[id] ?? {}).filter((item) => item.status === 'queued' || item.status === 'running').length : 0
+              if (pending > 0) setPublishConfirm(id)
+              else void publishLesson(id)
             }}
             onImport={async (file) => {
               setError(null)
@@ -234,7 +287,7 @@ export function StudioApp() {
                   for (let index = 0; index < n; index += 1) {
                     const clip = clips[index]
                     const stepId = steps[index]?.id ?? `step-${index + 1}`
-                    progress(`Звук: ${index + 1} из ${n}`)
+                    progress(`Отправляю звук: ${index + 1} из ${n}`)
                     if (!clip?.size) continue
                     try {
                       const response = await fetch(`/api/lessons/${id}/steps/${encodeURIComponent(stepId)}/audio`, {
@@ -249,7 +302,7 @@ export function StudioApp() {
                       warnings.push(error instanceof Error ? error.message : `Клип ${index + 1}`)
                     }
                   }
-                  if (warnings.length) setError(warnings.join(' '))
+                  if (warnings.length) setError(uniqueWarningText(warnings))
                 } catch {
                   setError('Не удалось разобрать запись микрофона. Шаги сохранены без звука.')
                 }
@@ -257,6 +310,7 @@ export function StudioApp() {
               setPreviewId(id)
               setView('preview')
               await reload()
+              void loadTranscription(id)
             }}
           />
         )}
@@ -272,7 +326,11 @@ export function StudioApp() {
                 setBaseline(JSON.stringify(lesson))
                 setView('editor')
               }}>Править шаги</button>
+              <button type="button" className="tertiary" onClick={() => {
+                void fetch(`/api/lessons/${previewId}/transcribe-missing`, { method: 'POST' })
+              }}>Распознать шаги без текста</button>
             </div>
+            <TranscribeSummary lessonId={previewId} states={transcribe[previewId] ?? {}} />
             <iframe className="preview-frame" title="Просмотр" src={`/?play=${previewId}`} />
           </section>
         )}
@@ -280,7 +338,32 @@ export function StudioApp() {
           <StepEditor
             lesson={editor}
             dirty={dirty}
-            onChange={setEditor}
+            transcribe={transcribe[editor.id] ?? {}}
+            pendingNarration={pendingNarration}
+            onApplyNarration={(stepId) => {
+              const text = pendingNarration[stepId]
+              if (text == null) return
+              localNarration.current.delete(stepId)
+              setPendingNarration((map) => {
+                const next = { ...map }
+                delete next[stepId]
+                return next
+              })
+              setEditor({
+                ...editor,
+                steps: editor.steps.map((step) => step.id === stepId ? { ...step, narration: text } : step),
+              })
+            }}
+            onChange={(lesson) => {
+              if (editor) {
+                for (const step of lesson.steps) {
+                  const prev = editor.steps.find((item) => item.id === step.id)
+                  if (prev && prev.narration !== step.narration) localNarration.current.add(step.id)
+                }
+              }
+              setEditor(lesson)
+            }}
+            onTranscribeMissing={() => { void fetch(`/api/lessons/${editor.id}/transcribe-missing`, { method: 'POST' }) }}
             onBack={() => {
               if (dirty) setLeaveOpen(true)
               else { setPreviewId(editor.id); setView('preview') }
@@ -302,19 +385,12 @@ export function StudioApp() {
               await reload()
             }}
             onTranscribe={async (stepId) => {
+              localNarration.current.delete(stepId)
               const response = await fetch(`/api/lessons/${editor.id}/steps/${encodeURIComponent(stepId)}/transcribe`, { method: 'POST' })
-              const payload = await response.json() as Lesson & { error?: string }
-              if (!response.ok) { setError(payload.error ?? 'Не удалось распознать'); return }
-              setEditor((current) => {
-                if (!current) return payload
-                return {
-                  ...current,
-                  steps: current.steps.map((step) => {
-                    const next = payload.steps.find((item) => item.id === step.id)
-                    return step.id === stepId && next ? { ...step, hint: next.hint, narration: next.narration } : step
-                  }),
-                }
-              })
+              if (!response.ok) {
+                const payload = await response.json() as { error?: string }
+                setError(payload.error ?? 'Не удалось распознать')
+              }
             }}
           />
         )}
@@ -329,6 +405,34 @@ export function StudioApp() {
               await fetch(`/api/lessons/${pendingDelete.id}`, { method: 'DELETE' })
               setPendingDelete(null)
               await reload()
+            }}
+          />
+        )}
+        {publishConfirm && (
+          <ConfirmDialog
+            title="Распознавание ещё идёт"
+            message={`Распознавание ещё идёт (${Object.values(transcribe[publishConfirm] ?? {}).filter((item) => item.status === 'queued' || item.status === 'running').length} шагов); текст этих шагов не попадёт в отправку`}
+            confirmLabel="Опубликовать всё равно"
+            cancelLabel="Подождать"
+            onCancel={() => setPublishConfirm(null)}
+            onConfirm={() => void publishLesson(publishConfirm)}
+          />
+        )}
+        {oneDriveOpen && studioInfo && (
+          <ConfirmDialog
+            title="Папка данных в OneDrive"
+            message={`Папка данных лежит в OneDrive (${studioInfo.dataDir}). Синхронизация может замедлять запись и блокировать файлы. Рекомендуем выбрать папку вне OneDrive, например C:\\uitrainer.`}
+            confirmLabel="Выбрать другую папку"
+            cancelLabel="Позже"
+            extraLabel="Больше не показывать"
+            onCancel={() => setOneDriveOpen(false)}
+            onExtra={async () => {
+              await fetch('/api/studio-info/onedrive-dismiss', { method: 'POST' })
+              setOneDriveOpen(false)
+            }}
+            onConfirm={() => {
+              setOneDriveOpen(false)
+              setSettingsOpen(true)
             }}
           />
         )}
@@ -365,7 +469,41 @@ export function StudioApp() {
   )
 }
 
-function Catalog({ items, selected, whisper, browsers, onWhisper, onError, onBrowsers, onSelect, onNew, onOpen, onEdit, onDelete, onDownload, onPackage, onImport, platformConnected, publishing, onPublish }: {
+function uniqueWarningText(warnings: string[]): string {
+  const counts = new Map<string, number>()
+  for (const item of warnings) counts.set(item, (counts.get(item) ?? 0) + 1)
+  return [...counts].map(([text, n]) => (n > 1 ? `Не удалось распознать речь в ${n} шагах: ${text}` : text)).join(' ')
+}
+
+function transcribeLabel(state?: StepTranscribeState): string {
+  if (!state) return ''
+  if (state.status === 'queued') return 'В очереди'
+  if (state.status === 'running') return 'Распознаю…'
+  if (state.status === 'done') return 'Готово'
+  if (state.status === 'skipped') return state.error || 'Без речи'
+  return state.error ? `Ошибка: ${state.error}` : 'Ошибка'
+}
+
+function TranscribeSummary({ lessonId, states }: { lessonId: string; states: Record<string, StepTranscribeState> }) {
+  const items = Object.values(states)
+  if (items.length === 0) return null
+  const done = items.filter((item) => item.status === 'done' || item.status === 'skipped').length
+  const pending = items.filter((item) => item.status === 'queued' || item.status === 'running').length
+  const errors = uniqueWarningText(items.filter((item) => item.status === 'error' && item.error).map((item) => item.error ?? ''))
+  return (
+    <div>
+      <p className="meta">Распознано {done} из {items.length}{pending ? `, в очереди ${pending}` : ''}</p>
+      {errors && <p className="error" role="alert">{errors}</p>}
+      <ol className="live-steps">
+        {Object.entries(states).map(([stepId, state]) => (
+          <li key={`${lessonId}-${stepId}`}>{stepId}: {transcribeLabel(state)}</li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
+function Catalog({ items, selected, whisper, browsers, onWhisper, onError, onBrowsers, onSelect, onNew, onOpen, onEdit, onDelete, onDownload, onPackage, onImport, platformConnected, publishing, onPublish, transcribe }: {
   items: CatalogItem[]
   selected: string[]
   whisper: Whisper | null
@@ -384,6 +522,7 @@ function Catalog({ items, selected, whisper, browsers, onWhisper, onError, onBro
   platformConnected: boolean
   publishing: string | null
   onPublish: (id: string) => void
+  transcribe: Record<string, Record<string, StepTranscribeState>>
 }) {
   const systemBrowser = browsers?.options.find((item) => (item.id === 'chrome' || item.id === 'yandex') && item.available)
   const noBrowser = browsers != null && !browsers.chromium.installed && !systemBrowser
@@ -436,7 +575,7 @@ function Catalog({ items, selected, whisper, browsers, onWhisper, onError, onBro
             </label>
             <h2>{item.title}</h2>
             <p>{item.description}</p>
-            <p className="meta">{item.screens} экр. · {item.steps} шаг.</p>
+            <p className="meta">{item.screens} экр. · {item.steps} шаг.{transcribeBadge(item, transcribe)}</p>
             <div className="row">
               <button type="button" className="tertiary" onClick={() => onOpen(item.id)}>Открыть</button>
               <button type="button" className="tertiary" onClick={() => onPackage(item.id)}>Пакет</button>
@@ -453,6 +592,15 @@ function Catalog({ items, selected, whisper, browsers, onWhisper, onError, onBro
       </div>
     </section>
   )
+}
+
+function transcribeBadge(item: CatalogItem, transcribe: Record<string, Record<string, StepTranscribeState>>): string {
+  const states = Object.values(transcribe[item.id] ?? {})
+  const pending = states.filter((state) => state.status === 'queued' || state.status === 'running').length
+  const done = states.filter((state) => state.status === 'done' || state.status === 'skipped').length
+  if (pending === 0 && (item.transcribing ?? 0) === 0) return ''
+  const total = states.length || item.steps
+  return ` · Распознаю речь: ${done} из ${total}`
 }
 
 function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper, onStarted }: {
@@ -477,6 +625,8 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
   const [micGranted, setMicGranted] = useState(false)
   const [level, setLevel] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [startError, setStartError] = useState('')
+  const startErrorRef = useRef<HTMLParagraphElement | null>(null)
 
   async function refreshMics(prefer?: string) {
     const devices = await navigator.mediaDevices.enumerateDevices()
@@ -573,30 +723,65 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
       <form className="form lesson-form" onSubmit={async (event) => {
         event.preventDefault()
         setBusy(true)
+        setStartError('')
         onError('')
-        const response = await fetch('/api/record/start', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            url,
-            lessonName,
-            mode,
-            browser,
-            executablePath: browser === 'custom' ? customPath : '',
-          }),
-        })
-        const payload = await response.json() as { error?: string }
-        setBusy(false)
-        if (!response.ok) { onError(payload.error ?? 'Не удалось начать запись'); return }
-        if (micId) localStorage.setItem(MIC_KEY, micId)
-        onStarted({ lessonName, url, mode })
+        try {
+          const normalized = normalizeStartUrl(url)
+          if ('error' in normalized) {
+            setStartError(normalized.error)
+            requestAnimationFrame(() => startErrorRef.current?.scrollIntoView({ block: 'nearest' }))
+            return
+          }
+          setUrl(normalized.url)
+          const response = await fetch('/api/record/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              url: normalized.url,
+              lessonName,
+              mode,
+              browser,
+              executablePath: browser === 'custom' ? customPath : '',
+            }),
+          })
+          let payload: { error?: string } = {}
+          try {
+            payload = await response.json() as { error?: string }
+          } catch {
+            setStartError('Студия не отвечает. Перезапустите её.')
+            requestAnimationFrame(() => startErrorRef.current?.scrollIntoView({ block: 'nearest' }))
+            return
+          }
+          if (!response.ok) {
+            setStartError(payload.error ?? 'Не удалось начать запись')
+            requestAnimationFrame(() => startErrorRef.current?.scrollIntoView({ block: 'nearest' }))
+            return
+          }
+          if (micId) localStorage.setItem(MIC_KEY, micId)
+          onStarted({ lessonName, url: normalized.url, mode })
+        } catch {
+          setStartError('Студия не отвечает. Перезапустите её.')
+          requestAnimationFrame(() => startErrorRef.current?.scrollIntoView({ block: 'nearest' }))
+        } finally {
+          setBusy(false)
+        }
       }}>
         <label>Название урока
           <input name="lessonName" value={lessonName} onChange={(event) => setLessonName(event.target.value)} placeholder="Например: Поиск документа" />
         </label>
         <label>Стартовая страница
-          <input name="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="Например: https://…" />
+          <input
+            name="url"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            onBlur={() => {
+              const normalized = normalizeStartUrl(url)
+              if ('url' in normalized) setUrl(normalized.url)
+            }}
+            placeholder="Например: example.com"
+          />
         </label>
+        <p className="hint">Если сайт открывается по http://, укажите это явно.</p>
         <label>Режим захвата
           <select name="mode" value={mode} onChange={(event) => setMode(event.target.value as CaptureMode)}>
             <option value="auto">Авто</option>
@@ -675,6 +860,8 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
           <button type="submit" className="primary" disabled={busy || missing.length > 0}>{busy ? 'Открываю браузер…' : 'Начать запись'}</button>
           <button type="button" className="tertiary" onClick={onCancel}>Отмена</button>
           {missing.length > 0 && <p className="hint">Заполните: {missing.join(', ')}</p>}
+          {busy && <p className="hint">Первый запуск браузера может занять до минуты</p>}
+          {startError && <p className="error" role="alert" ref={startErrorRef}>{startError}</p>}
         </div>
       </form>
     </section>
@@ -704,14 +891,17 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
   const [level, setLevel] = useState(0)
   const [micOn, setMicOn] = useState(false)
   const [undoing, setUndoing] = useState(false)
+  const [stopped, setStopped] = useState(false)
   const marks = useRef<StepMark[]>([])
-  const started = useRef(performance.now())
+  const accumulatedMs = useRef(0)
+  const runningSince = useRef<number | null>(performance.now())
   const audioOrigin = useRef(performance.now())
   const recorder = useRef<MediaRecorder | null>(null)
   const chunks = useRef<Blob[]>([])
   const streamRef = useRef<MediaStream | null>(null)
   const contextRef = useRef<AudioContext | null>(null)
   const frameRef = useRef(0)
+  const timerRef = useRef(0)
   const busy = stopping || resetting
 
   function closeAudio(context: AudioContext | null) {
@@ -730,10 +920,26 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
     if (recorder.current && recorder.current.state !== 'inactive') recorder.current.stop()
     recorder.current = null
     setMicOn(false)
+    setLevel(0)
+  }
+
+  function syncClock() {
+    setSeconds(Math.floor(recordingElapsedMs(performance.now(), accumulatedMs.current, runningSince.current) / 1000))
+  }
+
+  function freezeTimer() {
+    if (runningSince.current != null) {
+      accumulatedMs.current = recordingElapsedMs(performance.now(), accumulatedMs.current, runningSince.current)
+      runningSince.current = null
+    }
+    window.clearInterval(timerRef.current)
+    timerRef.current = 0
+    syncClock()
+    setLevel(0)
   }
 
   useEffect(() => {
-    const timer = window.setInterval(() => setSeconds(Math.floor((performance.now() - started.current) / 1000)), 500)
+    timerRef.current = window.setInterval(syncClock, 500)
     const source = new EventSource('/api/record/events')
     source.onmessage = (event) => {
       const payload = JSON.parse(event.data) as { type: string; step?: LiveStep; steps?: LiveStep[] }
@@ -799,7 +1005,7 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
     })
     return () => {
       cancelled = true
-      window.clearInterval(timer)
+      window.clearInterval(timerRef.current)
       source.close()
       releaseMic()
     }
@@ -809,6 +1015,8 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
 
   async function stopRecording() {
     if (busy) return
+    freezeTimer()
+    setStopped(true)
     setStopping(true)
     setStatus('Собираю урок…')
     try {
@@ -819,7 +1027,10 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
       if (!response.ok || !payload.id) {
         onError(payload.error ?? 'Не удалось остановить запись')
         setStopping(false)
+        setStopped(false)
         setStatus('')
+        runningSince.current = performance.now()
+        timerRef.current = window.setInterval(syncClock, 500)
         return
       }
       await onStopped(
@@ -832,7 +1043,10 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
     } catch {
       onError('Не удалось остановить запись')
       setStopping(false)
+      setStopped(false)
       setStatus('')
+      runningSince.current = performance.now()
+      timerRef.current = window.setInterval(syncClock, 500)
     }
   }
 
@@ -872,9 +1086,7 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
     }
   }
 
-  const stopLabel = status.startsWith('Звук:') || status.startsWith('Распознаю')
-    ? (status.startsWith('Звук:') ? `Распознаю речь ${status.slice('Звук: '.length)}` : status)
-    : (stopping ? (status || 'Собираю урок…') : 'Стоп')
+  const stopLabel = stopping ? (status || 'Собираю урок…') : 'Стоп'
 
   const stopButton = (
     <button type="button" className="primary" disabled={busy} onClick={() => void stopRecording()}>
@@ -885,24 +1097,31 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
   return (
     <section>
       <div className="row">
-        <h1>Запись</h1>
-        <p className="timer">{clock}</p>
-        <p className={micOn ? 'mic on' : 'mic'}><i />{micOn ? 'Микрофон' : 'Без микрофона'}</p>
-        <div className="level" aria-hidden="true"><span style={{ width: `${level}%` }} /></div>
+        <h1>{stopped ? 'Запись остановлена' : 'Запись'}</h1>
+        <p className={stopped ? 'timer stopped' : 'timer'}>{clock}</p>
+        {!stopped && <p className={micOn ? 'mic on' : 'mic'}><i />{micOn ? 'Микрофон' : 'Без микрофона'}</p>}
+        {!stopped && <div className="level" aria-hidden="true"><span style={{ width: `${level}%` }} /></div>}
       </div>
-      <p>Сайт открыт в отдельном окне. Комментируйте действия вслух. После последнего шага подождите секунду.</p>
+      {stopped && <p>{status || 'Собираю урок…'}</p>}
+      {!stopped && <p>Сайт открыт в отдельном окне. Комментируйте действия вслух. После последнего шага подождите секунду.</p>}
       <ol className="live-steps">
         {steps.length === 0 && <li>Шагов пока нет — действуйте в окне сайта.</li>}
         {steps.map((step, index) => (
           <li key={`${step.id}-${index}`}>{index + 1}. {step.kind === 'fill' ? `Ввод «${step.value}»` : 'Нажатие'} — {step.label}</li>
         ))}
       </ol>
-      {bannerHost && createPortal(stopButton, bannerHost)}
-      <div className="row">
+      {bannerHost && !stopped && createPortal(stopButton, bannerHost)}
+      {!stopped && <div className="row">
         <button type="button" className="tertiary" disabled={busy} onClick={async () => {
           await fetch(paused ? '/api/record/resume' : '/api/record/pause', { method: 'POST' })
-          if (paused) recorder.current?.resume()
-          else recorder.current?.pause()
+          if (paused) {
+            runningSince.current = performance.now()
+            recorder.current?.resume()
+          } else {
+            accumulatedMs.current = recordingElapsedMs(performance.now(), accumulatedMs.current, runningSince.current)
+            runningSince.current = null
+            recorder.current?.pause()
+          }
         }}>{paused ? 'Продолжить' : 'Пауза'}</button>
         <button type="button" className="tertiary" disabled={busy} onClick={() => setConfirmReset(true)}>Сбросить урок</button>
         <div>
@@ -918,7 +1137,7 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
           <p className="hint">Отменяется только запись шага. Страница в браузере не откатывается: если шаг открыл другой экран, студия снимет текущий экран заново — при желании вернитесь в браузере назад.</p>
         </div>
         {!bannerHost && stopButton}
-      </div>
+      </div>}
       {confirmReset && (
         <ConfirmDialog
           title="Сбросить урок?"
@@ -947,6 +1166,11 @@ type StudioInfo = {
   studioApiVersion: number
   port: number
   dataDir: string
+  logsDir?: string
+  leftoverCacheMb?: number
+  leftoverCachePath?: string
+  insideOneDrive?: boolean
+  oneDriveWarningDismissed?: boolean
   platform: { connected: false } | { connected: true; server: string; platformVersion: string | null; apiVersion: number | null; compatible: boolean }
 }
 
@@ -992,6 +1216,10 @@ function SettingsDialog({ desktop, info, onClose }: {
         <label>Порт студии
           <input type="number" min={1024} max={65535} value={port} onChange={(event) => setPort(event.target.value)} />
         </label>
+        {info?.leftoverCacheMb ? (
+          <p className="hint">В папке данных остались старые копии модели и браузера ({info.leftoverCacheMb} МБ). Их можно удалить вручную: {info.leftoverCachePath}</p>
+        ) : null}
+        {info?.logsDir ? <p className="hint">Логи: {info.logsDir}</p> : null}
         <p className="hint">Изменения применятся после перезапуска студии.</p>
         {pendingMigrate ? (
           <div className="dialog-actions">
@@ -1026,6 +1254,7 @@ function AboutDialog({ info, desktop, onClose }: { info: StudioInfo; desktop?: W
         <h2 id="about-title">О программе</h2>
         <p>Студия {appVersion}</p>
         <p>API студии {info.studioApiVersion}</p>
+        {info.logsDir ? <p>Логи: {info.logsDir}</p> : null}
         {info.platform.connected ? (
           <p>
             Платформа {info.platform.server}

@@ -4,16 +4,22 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel,
-  tone,
+  cancelLabel = 'Отмена',
+  extraLabel,
+  tone = 'primary',
   onConfirm,
   onCancel,
+  onExtra,
 }: {
   title: string
   message: string
   confirmLabel: string
-  tone: 'danger' | 'primary'
+  cancelLabel?: string
+  extraLabel?: string
+  tone?: 'danger' | 'primary'
   onConfirm: () => void
   onCancel: () => void
+  onExtra?: () => void
 }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -35,7 +41,10 @@ export function ConfirmDialog({
         <h2 id="confirm-title">{title}</h2>
         <p>{message}</p>
         <div className="dialog-actions">
-          <button type="button" className="tertiary" onClick={onCancel}>Отмена</button>
+          {extraLabel && onExtra && (
+            <button type="button" className="tertiary" onClick={onExtra}>{extraLabel}</button>
+          )}
+          <button type="button" className="tertiary" onClick={onCancel}>{cancelLabel}</button>
           <button type="button" className={tone} onClick={onConfirm}>{confirmLabel}</button>
         </div>
       </div>

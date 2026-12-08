@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { decodeWav, resampleLinear } from '../../shared/wav.ts'
 import { summarizeDownload, type FileProgress } from './downloadProgress.ts'
+import { log } from './log.ts'
 
 const MODEL = 'Xenova/whisper-small'
 
@@ -43,7 +45,7 @@ let modelBytes = 0
 let modelBytesTried = false
 let asrPipeline: Promise<AsrFn> | null = null
 
-type AsrFn = (audio: string, options: { language: string; task: string }) => Promise<{ text?: string } | string>
+type AsrFn = (audio: Float32Array, options: { language: string; task: string }) => Promise<{ text?: string } | string>
 
 const MODEL_DIR = '.uitrainer/models'
 
@@ -204,6 +206,7 @@ async function runDownload(): Promise<void> {
     }
     live = { phase: 'idle', percent: 100, loadedBytes: live.loadedBytes, totalBytes: live.totalBytes, file: live.file, error: '' }
     resetAsrPipeline()
+    log.info('Модель распознавания установлена')
     emit()
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
@@ -262,10 +265,13 @@ export function resetAsrPipeline(): void {
 async function getAsrPipeline(): Promise<AsrFn> {
   if (!asrPipeline) {
     asrPipeline = (async () => {
+      const started = Date.now()
       const transformers = await loadTransformers()
       transformers.env.cacheDir = modelCache()
       transformers.env.allowRemoteModels = true
-      return transformers.pipeline('automatic-speech-recognition', MODEL)
+      const pipeline = await transformers.pipeline('automatic-speech-recognition', MODEL)
+      log.info('Модель распознавания загружена', { ms: Date.now() - started })
+      return pipeline
     })()
   }
   try {
@@ -282,15 +288,23 @@ export async function transcribeWav(wavPath: string): Promise<string> {
   if (!existsSync(markerFile())) throw new Error(whisperHint())
   const marker = await readFile(markerFile(), 'utf8')
   if (marker.trim() === 'simulate') return 'комментарий к шагу'
+  const bytes = new Uint8Array(await readFile(wavPath))
+  const decoded = decodeWav(bytes)
+  if (decoded.samples.length / decoded.sampleRate < 0.3) return ''
+  const samples = resampleLinear(decoded.samples, decoded.sampleRate, 16000)
+  return transcribeSamples(samples)
+}
+
+export async function transcribeSamples(samples: Float32Array): Promise<string> {
+  const fake = process.env.UITRAINER_FAKE_TRANSCRIPT
+  if (fake !== undefined) return fake
+  if (samples.length < 16000 * 0.3) return ''
+  const started = Date.now()
   const asr = await getAsrPipeline()
-  try {
-    const result = await asr(wavPath, { language: 'russian', task: 'transcribe' })
-    const text = typeof result === 'object' && result && 'text' in result ? String(result.text) : String(result)
-    return text.trim()
-  } catch (error) {
-    asrPipeline = null
-    throw error
-  }
+  const result = await asr(samples, { language: 'russian', task: 'transcribe' })
+  const text = typeof result === 'object' && result && 'text' in result ? String(result.text) : String(result)
+  log.info('Распознавание клипа завершено', { ms: Date.now() - started, samples: samples.length })
+  return text.trim()
 }
 
 function wait(ms: number): Promise<void> {
@@ -303,7 +317,7 @@ async function loadTransformers(): Promise<{
     task: string,
     model: string,
     options?: { progress_callback?: (event: HubProgress) => void },
-  ) => Promise<(audio: string, options: { language: string; task: string }) => Promise<{ text?: string } | string>>
+  ) => Promise<(audio: Float32Array, options: { language: string; task: string }) => Promise<{ text?: string } | string>>
 }> {
   try {
     return await import('@xenova/transformers') as never

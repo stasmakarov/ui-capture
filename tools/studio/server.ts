@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import { createRequire } from 'node:module'
@@ -6,6 +6,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { STUDIO_API_VERSION, fetchPlatformVersion, isApiCompatible } from './apiVersion.ts'
 import { parseLesson, type Lesson, type LessonStep } from '../../shared/lesson.ts'
+import { normalizeStartUrl } from '../../shared/startUrl.ts'
 import { lessonIdFromName, recordInteractive, type RecordingControls } from '../capture/interactive.ts'
 import { buildCapture, writeCatalog } from '../builder/build.ts'
 import { serveLessons } from '../builder/staticServer.ts'
@@ -14,7 +15,11 @@ import { exportLessonPackage, importLessonPackage } from '../package/lessonPacka
 import { assertRecordingBrowser, chromiumInstalled, detectBrowsers, gostBrowserHint, launchHeadless, settingsFromSaved, type BrowserId, type BrowserLaunch, type StudioSettings } from './browsers.ts'
 import { exchangeTicket, forgetPlatformLink, normalizeServer, publicLink, publishLesson, readPlatformLink } from './platform.ts'
 import { attachStepAudio, lessonFile } from './attachAudio.ts'
-import { downloadWhisper, onWhisperStatus, refreshWhisperModelBytes, transcribeWav, whisperStatus } from './transcribe.ts'
+import { withLessonLock, writeLessonAtomic } from './lessonLock.ts'
+import { log } from './log.ts'
+import { isInsideOneDrive } from './studioPaths.ts'
+import { configureTranscribeQueue, transcribeQueue } from './transcribeQueue.ts'
+import { downloadWhisper, onWhisperStatus, refreshWhisperModelBytes, whisperModelDir, whisperStatus } from './transcribe.ts'
 import { loadInpageScript } from '../capture/inpageBundle.ts'
 import { handlePresence, sendJson, studioVersionOf } from './presence.ts'
 
@@ -33,6 +38,8 @@ export type StudioOptions = {
   staticDir?: string
   studioVersion?: string
   dev?: DevMiddleware
+  oneDriveWarningDismissed?: boolean
+  onConfigPatch?: (patch: { oneDriveWarningDismissed: boolean }) => Promise<void>
 }
 
 type ChromiumInstallPhase = 'idle' | 'installing' | 'ready' | 'error'
@@ -159,6 +166,7 @@ async function lessonList(lessonsDir: string) {
     const file = path.join(lessonsDir, entry.name, 'lesson.json')
     if (!existsSync(file)) continue
     const lesson = JSON.parse(await readFile(file, 'utf8')) as Lesson
+    const pending = transcribeQueue().snapshot(lesson.id).pending
     items.push({
       id: lesson.id,
       title: lesson.title,
@@ -167,6 +175,7 @@ async function lessonList(lessonsDir: string) {
       screens: lesson.screens.length,
       steps: lesson.steps.length,
       autoStepRatio: lesson.meta.autoStepRatio,
+      transcribing: pending,
     })
   }
   items.sort((a, b) => a.title.localeCompare(b.title, 'ru'))
@@ -216,6 +225,7 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
   void refreshWhisperModelBytes()
   const lessonsDir = options.lessonsDir
   await mkdir(lessonsDir, { recursive: true })
+  configureTranscribeQueue(lessonsDir)
 
   const server = http.createServer(async (request, response) => {
     try {
@@ -252,6 +262,7 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
       response.writeHead(404)
       response.end('not found')
     } catch (error) {
+      log.error('Ошибка запроса', { method: request.method, path: request.url, error })
       sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
     }
   })
@@ -293,11 +304,23 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
   if (request.method === 'GET' && url.pathname === '/api/studio-info') {
     const link = await readPlatformLink(lessonsDir)
     const platform = link ? await fetchPlatformVersion(link.server) : null
+    const dataDir = path.dirname(lessonsDir)
+    const leftoverModels = dirSizeSync(path.join(dataDir, 'models'))
+    const leftoverBrowsers = dirSizeSync(path.join(dataDir, 'playwright-browsers'))
     sendJson(response, 200, {
       studioVersion: studioVersionOf(options),
       studioApiVersion: STUDIO_API_VERSION,
       port: options.port,
-      dataDir: path.dirname(lessonsDir),
+      dataDir,
+      logsDir: process.env.UITRAINER_LOG_DIR ?? '',
+      modelDir: whisperModelDir(),
+      browsersDir: process.env.PLAYWRIGHT_BROWSERS_PATH ?? '',
+      insideOneDrive: isInsideOneDrive(dataDir),
+      oneDriveWarningDismissed: Boolean(options.oneDriveWarningDismissed),
+      leftoverCacheMb: Math.round((leftoverModels + leftoverBrowsers) / (1024 * 1024)),
+      leftoverCachePath: leftoverModels + leftoverBrowsers > 0
+        ? `${path.join(dataDir, 'models')} и ${path.join(dataDir, 'playwright-browsers')}`
+        : '',
       platform: link
         ? {
             connected: true,
@@ -308,6 +331,12 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
           }
         : { connected: false },
     })
+    return
+  }
+  if (request.method === 'POST' && url.pathname === '/api/studio-info/onedrive-dismiss') {
+    options.oneDriveWarningDismissed = true
+    await options.onConfigPatch?.({ oneDriveWarningDismissed: true })
+    sendJson(response, 200, { ok: true })
     return
   }
   if (request.method === 'GET' && url.pathname === '/api/settings') {
@@ -428,7 +457,9 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
     if (request.method === 'PUT' && rest === '') {
       const parsed = parseLesson(JSON.parse(await readBody(request)))
       if (parsed.id !== id) throw new Error('Идентификатор урока менять нельзя')
-      await writeFile(lessonFile(lessonsDir, id), JSON.stringify(parsed, null, 2))
+      await withLessonLock(id, async () => {
+        await writeLessonAtomic(lessonFile(lessonsDir, id), parsed)
+      })
       await writeCatalog(lessonsDir)
       sendJson(response, 200, parsed)
       return
@@ -452,13 +483,37 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
       const lesson = parseLesson(JSON.parse(await readFile(file, 'utf8')))
       const step = lesson.steps.find((item) => item.id === stepId)
       if (!step?.audio) throw new Error('У шага нет аудио')
-      const text = await transcribeWav(path.join(lessonsDir, id, step.audio))
-      step.narration = text
-      step.hint = text
-      await writeFile(file, JSON.stringify(lesson, null, 2))
-      sendJson(response, 200, lesson)
+      await transcribeQueue().enqueue({
+        lessonId: id,
+        stepId,
+        wavPath: path.join(lessonsDir, id, step.audio),
+        force: true,
+        front: true,
+      })
+      sendJson(response, 202, { queued: true })
       return
     }
+    if (request.method === 'POST' && rest === '/transcribe-missing') {
+      const count = await transcribeQueue().enqueueMissing(id)
+      sendJson(response, 202, { queued: count })
+      return
+    }
+    if (request.method === 'GET' && rest === '/transcription') {
+      sendJson(response, 200, transcribeQueue().snapshot(id))
+      return
+    }
+  }
+  if (request.method === 'GET' && url.pathname === '/api/transcribe/events') {
+    response.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    })
+    const stop = transcribeQueue().onEvent((event) => {
+      if (!response.writableEnded) response.write(`data: ${JSON.stringify(event)}\n\n`)
+    })
+    request.on('close', stop)
+    return
   }
   if (request.method === 'POST' && url.pathname === '/api/export') {
     const body = JSON.parse(await readBody(request)) as { ids?: string[] }
@@ -494,16 +549,23 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
       browser?: string
       executablePath?: string
     }
-    if (!body.url) throw new Error('Укажите адрес сайта')
+    const normalized = normalizeStartUrl(body.url ?? '')
+    if ('error' in normalized) {
+      sendJson(response, 400, { error: normalized.error })
+      return
+    }
     const settings: StudioSettings = {
       browser: browserChoice(body.browser),
       executablePath: body.executablePath ?? '',
     }
     await writeFile(settingsFile(lessonsDir), JSON.stringify(settings, null, 2))
     const launch = assertRecordingBrowser(settings.browser, settings.executablePath)
-    const lessonName = body.lessonName?.trim() || new URL(body.url).hostname
+    const lessonName = body.lessonName?.trim() || new URL(normalized.url).hostname
+    const startedAt = Date.now()
+    log.info('Старт записи', { url: normalized.url, browser: launch.channel ?? launch.executablePath, lessonName })
+    try {
     const lessonId = await openRecording({
-      url: body.url,
+      url: normalized.url,
       lessonName,
       mode: body.mode ?? 'auto',
       launch,
@@ -512,6 +574,11 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
       event: 'ready',
     })
     sendJson(response, 200, { ok: true, lessonId })
+    log.info('Запись открыта', { lessonId, ms: Date.now() - startedAt })
+    } catch (error) {
+      log.error('Не удалось начать запись', error)
+      throw error
+    }
     return
   }
   if (request.method === 'POST' && url.pathname === '/api/record/pause') {
@@ -535,6 +602,8 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
     const current = session
     session = null
     broadcast(current, { type: 'stopping' })
+    const startedAt = Date.now()
+    log.info('Стоп записи', { lessonId: current.lessonId, url: current.url })
     await current.controls.stop()
     const captureDir = await current.done
     const preview = await serveLessons(lessonsDir)
@@ -543,6 +612,13 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
     try {
       lesson = await buildCapture(captureDir, browser, preview.url, lessonsDir)
       await writeCatalog(lessonsDir)
+      log.info('Сборка урока', {
+        lessonId: lesson.id,
+        screens: lesson.screens.length,
+        steps: lesson.steps.length,
+        ms: Date.now() - startedAt,
+        warnings: lesson.meta.warnings,
+      })
     } finally {
       await browser.close()
       await preview.close()
@@ -653,15 +729,29 @@ function summarizeStep(step: LessonStep) {
   return { id: step.id, instruction: step.instruction, action: step.action }
 }
 
+function dirSizeSync(dir: string): number {
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) return 0
+  let total = 0
+  for (const name of readdirSync(dir)) {
+    const full = path.join(dir, name)
+    const info = statSync(full)
+    total += info.isDirectory() ? dirSizeSync(full) : info.size
+  }
+  return total
+}
+
 function installPlaywrightChromium(): Promise<void> {
   const require = createRequire(typeof __filename === 'string' ? __filename : import.meta.url)
   const cli = path.join(path.dirname(require.resolve('playwright/package.json')), 'cli.js')
   const node = process.env.ELECTRON_RUN_AS_NODE === '1' ? process.execPath : process.execPath
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: process.versions.electron ? '1' : process.env.ELECTRON_RUN_AS_NODE ?? '' }
   return new Promise((resolve, reject) => {
-    const child = spawn(node, [cli, 'install', 'chromium'], { env, stdio: 'ignore' })
+    const child = spawn(node, [cli, 'install', 'chromium'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    child.stdout?.on('data', (chunk: Buffer) => log.info(`Chromium: ${chunk.toString().trim()}`))
+    child.stderr?.on('data', (chunk: Buffer) => log.warn(`Chromium: ${chunk.toString().trim()}`))
     child.on('error', reject)
     child.on('exit', (code) => {
+      log.info('Установка Chromium завершена', { code })
       if (code === 0) resolve()
       else reject(new Error('Не удалось скачать Chromium'))
     })
