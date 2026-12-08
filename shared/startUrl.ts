@@ -44,6 +44,7 @@ function isHostname(part: string): boolean {
   const host = part.toLowerCase()
   if (BLOCKED_SCHEMES.has(host)) return false
   if (host === 'localhost') return true
+  if (/^[a-z0-9-]+$/.test(host)) return true
   if (part.includes('.')) return true
   if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(part)) return true
   if (part.startsWith('[') && part.endsWith(']')) return true

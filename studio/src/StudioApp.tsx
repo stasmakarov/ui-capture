@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { Lesson } from '../../shared/lesson.ts'
 import { recordingElapsedMs } from '../../shared/recordingTime.ts'
 import { normalizeStartUrl } from '../../shared/startUrl.ts'
+import { mergeAutoNarrationBaseline, pendingForLesson } from '../../shared/transcribeUi.ts'
 import { sliceRecording, type StepMark } from './sliceAudio.ts'
 import { downloadLabel } from '../../tools/studio/downloadProgress.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
@@ -165,30 +166,19 @@ export function StudioApp() {
             setPendingNarration((map) => ({ ...map, [payload.stepId]: payload.narration ?? '' }))
             return current
           }
+          const hintApplied = Boolean(!step.hint.trim() && !localHint.current.has(key) && payload.hint)
           const next = {
             ...current,
             steps: current.steps.map((item) => {
               if (item.id !== payload.stepId) return item
-              const hint = !item.hint.trim() && !localHint.current.has(key) && payload.hint ? payload.hint : item.hint
+              const hint = hintApplied ? (payload.hint ?? item.hint) : item.hint
               return { ...item, narration: payload.narration ?? item.narration, hint }
             }),
           }
-          setBaseline((prev) => {
-            try {
-              const parsed = JSON.parse(prev) as Lesson
-              if (parsed.id !== current.id) return prev
-              return JSON.stringify({
-                ...parsed,
-                steps: parsed.steps.map((item) => {
-                  if (item.id !== payload.stepId) return item
-                  const patched = next.steps.find((stepItem) => stepItem.id === item.id)
-                  return patched ?? item
-                }),
-              })
-            } catch {
-              return prev
-            }
-          })
+          setBaseline((prev) => mergeAutoNarrationBaseline(prev, payload.lessonId, payload.stepId, {
+            narration: payload.narration ?? '',
+            ...(hintApplied ? { hint: payload.hint } : {}),
+          }))
           return next
         })
       }
@@ -275,9 +265,7 @@ export function StudioApp() {
             publishing={publishing}
             transcribe={transcribe}
             onPublish={(id) => {
-              const fromSse = transcribe[id] ? Object.values(transcribe[id] ?? {}).filter((item) => item.status === 'queued' || item.status === 'running').length : 0
-              const fromList = catalog.find((item) => item.id === id)?.transcribing ?? 0
-              if (Math.max(fromSse, fromList) > 0) setPublishConfirm(id)
+              if (pendingForLesson(transcribe[id], catalog.find((item) => item.id === id)) > 0) setPublishConfirm(id)
               else void publishLesson(id)
             }}
             onImport={async (file) => {
@@ -468,10 +456,7 @@ export function StudioApp() {
         {publishConfirm && (
           <ConfirmDialog
             title="Распознавание ещё идёт"
-            message={`Распознавание ещё идёт (${Math.max(
-              Object.values(transcribe[publishConfirm] ?? {}).filter((item) => item.status === 'queued' || item.status === 'running').length,
-              catalog.find((item) => item.id === publishConfirm)?.transcribing ?? 0,
-            )} шагов); текст этих шагов не попадёт в отправку`}
+            message={`Распознавание ещё идёт (${pendingForLesson(transcribe[publishConfirm], catalog.find((item) => item.id === publishConfirm))} шагов); текст этих шагов не попадёт в отправку`}
             confirmLabel="Опубликовать всё равно"
             cancelLabel="Подождать"
             onCancel={() => setPublishConfirm(null)}
@@ -656,9 +641,9 @@ function Catalog({ items, selected, whisper, browsers, onWhisper, onError, onBro
 
 function transcribeBadge(item: CatalogItem, transcribe: Record<string, Record<string, StepTranscribeState>>): string {
   const states = Object.values(transcribe[item.id] ?? {})
-  const pending = states.filter((state) => state.status === 'queued' || state.status === 'running').length
+  const pending = pendingForLesson(transcribe[item.id], item)
+  if (pending === 0) return ''
   const done = states.filter((state) => state.status === 'done' || state.status === 'skipped').length
-  if (pending === 0 && (item.transcribing ?? 0) === 0) return ''
   const total = states.length || item.steps
   return ` · Распознаю речь: ${done} из ${total}`
 }

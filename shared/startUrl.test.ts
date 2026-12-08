@@ -41,5 +41,7 @@ describe('normalizeStartUrl', () => {
     expect(normalizeStartUrl('example.com:8443')).toEqual({ url: 'https://example.com:8443/' })
     expect(normalizeStartUrl('10.0.0.5:3000/x')).toEqual({ url: 'https://10.0.0.5:3000/x' })
     expect(normalizeStartUrl('[::1]:8080')).toEqual({ url: 'https://[::1]:8080/' })
+    expect(normalizeStartUrl('myserver:8080')).toEqual({ url: 'https://myserver:8080/' })
+    expect(normalizeStartUrl('intranet:80')).toEqual({ url: 'https://intranet:80/' })
   })
 })
