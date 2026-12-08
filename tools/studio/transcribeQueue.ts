@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parseLesson } from '../../shared/lesson.ts'
@@ -6,7 +6,7 @@ import { hasSpeech } from '../../shared/speech.ts'
 import { decodeWav, resampleLinear } from '../../shared/wav.ts'
 import { lessonFile, withLessonLock, writeLessonAtomic } from './lessonLock.ts'
 import { log } from './log.ts'
-import { transcribeSamples, transcribeWav, whisperHint, whisperReady } from './transcribe.ts'
+import { transcribeSamples, transcribeWav, whisperHint, whisperRunnable } from './transcribe.ts'
 
 export type TranscribeStatus = 'queued' | 'running' | 'done' | 'skipped' | 'error'
 
@@ -22,6 +22,7 @@ export type TranscribeEvent = {
   status: TranscribeStatus
   error?: string
   narration?: string
+  hint?: string
 }
 
 type Job = {
@@ -42,16 +43,48 @@ type Deps = {
 const defaultDeps: Deps = {
   transcribeWav,
   transcribeSamples,
-  whisperReady,
+  whisperReady: whisperRunnable,
   whisperHint,
 }
 
 export function createTranscribeQueue(lessonsDir: string, deps: Deps = defaultDeps) {
   const queue: Job[] = []
   const states = new Map<string, Map<string, StepTranscribeState>>()
+  const wavStamps = new Map<string, { mtimeMs: number; size: number }>()
   const listeners = new Set<(event: TranscribeEvent) => void>()
   let running = false
   const skipNotice = new Set<string>()
+
+  function wavStamp(wavPath: string): { mtimeMs: number; size: number } {
+    try {
+      const info = statSync(wavPath)
+      return { mtimeMs: info.mtimeMs, size: info.size }
+    } catch {
+      return { mtimeMs: 0, size: 0 }
+    }
+  }
+
+  function hasQueuedJob(lessonId: string, stepId: string): boolean {
+    return queue.some((job) => job.lessonId === lessonId && job.stepId === stepId)
+  }
+
+  function dropStepState(lessonId: string, stepId: string) {
+    const map = states.get(lessonId)
+    if (!map) return
+    map.delete(stepId)
+    if (map.size === 0) states.delete(lessonId)
+  }
+
+  function completeOrKeepQueued(job: Job, patch: StepTranscribeState, event: TranscribeEvent | null) {
+    if (hasQueuedJob(job.lessonId, job.stepId)) {
+      setState(job.lessonId, job.stepId, { status: 'queued', updatedAt: Date.now() })
+      emit({ lessonId: job.lessonId, stepId: job.stepId, status: 'queued' })
+      return
+    }
+    if (!event) return
+    setState(job.lessonId, job.stepId, patch)
+    emit(event)
+  }
 
   function lessonStates(lessonId: string): Map<string, StepTranscribeState> {
     let map = states.get(lessonId)
@@ -114,8 +147,24 @@ export function createTranscribeQueue(lessonsDir: string, deps: Deps = defaultDe
       return
     }
     const current = lessonStates(input.lessonId).get(input.stepId)
-    if (current?.status === 'running' && !input.force) {
+    const stamp = wavStamp(input.wavPath)
+    const stampKey = `${input.lessonId}:${input.stepId}`
+    if (current?.status === 'running') {
+      const prev = wavStamps.get(stampKey)
+      if (!input.force && prev && prev.mtimeMs === stamp.mtimeMs && prev.size === stamp.size) return
       queue.splice(0, queue.length, ...queue.filter((job) => !(job.lessonId === input.lessonId && job.stepId === input.stepId)))
+      const follow: Job = {
+        lessonId: input.lessonId,
+        stepId: input.stepId,
+        wavPath: input.wavPath,
+        force: Boolean(input.force),
+        narrationAtEnqueue,
+      }
+      if (input.front) queue.unshift(follow)
+      else queue.push(follow)
+      wavStamps.set(stampKey, stamp)
+      log.info('Распознавание поставлено в очередь', { lessonId: input.lessonId, stepId: input.stepId, force: follow.force, afterRunning: true })
+      void pump()
       return
     }
     queue.splice(0, queue.length, ...queue.filter((job) => !(job.lessonId === input.lessonId && job.stepId === input.stepId)))
@@ -128,6 +177,7 @@ export function createTranscribeQueue(lessonsDir: string, deps: Deps = defaultDe
     }
     if (input.front) queue.unshift(job)
     else queue.push(job)
+    wavStamps.set(stampKey, stamp)
     setState(input.lessonId, input.stepId, { status: 'queued', updatedAt: now })
     emit({ lessonId: input.lessonId, stepId: input.stepId, status: 'queued' })
     log.info('Распознавание поставлено в очередь', { lessonId: input.lessonId, stepId: input.stepId, force: job.force })
@@ -169,24 +219,36 @@ export function createTranscribeQueue(lessonsDir: string, deps: Deps = defaultDe
     emit({ lessonId: job.lessonId, stepId: job.stepId, status: 'running' })
     log.info('Распознавание шага начато', { lessonId: job.lessonId, stepId: job.stepId })
     try {
-      if (!existsSync(job.wavPath) || !existsSync(lessonFile(lessonsDir, job.lessonId))) return
+      const file = lessonFile(lessonsDir, job.lessonId)
+      if (!existsSync(file)) {
+        if (!hasQueuedJob(job.lessonId, job.stepId)) dropStepState(job.lessonId, job.stepId)
+        else completeOrKeepQueued(job, { status: 'queued', updatedAt: Date.now() }, null)
+        return
+      }
+      if (!existsSync(job.wavPath)) {
+        const error = 'Нет файла звука'
+        completeOrKeepQueued(job, { status: 'error', error, updatedAt: Date.now() }, {
+          lessonId: job.lessonId, stepId: job.stepId, status: 'error', error,
+        })
+        return
+      }
       const bytes = new Uint8Array(await readFile(job.wavPath))
       const decoded = decodeWav(bytes)
       if (!hasSpeech(decoded.samples, decoded.sampleRate)) {
         const error = job.force ? 'Речи не найдено' : undefined
-        setState(job.lessonId, job.stepId, { status: 'skipped', error, updatedAt: Date.now() })
-        emit({ lessonId: job.lessonId, stepId: job.stepId, status: 'skipped', error })
+        completeOrKeepQueued(job, { status: 'skipped', error, updatedAt: Date.now() }, {
+          lessonId: job.lessonId, stepId: job.stepId, status: 'skipped', error,
+        })
         log.info('Распознавание пропущено', { lessonId: job.lessonId, stepId: job.stepId, ms: Date.now() - started, skipped: true })
         return
       }
       const samples = resampleLinear(decoded.samples, decoded.sampleRate, 16000)
       const text = (await deps.transcribeSamples(samples)).trim()
-      await withLessonLock(job.lessonId, async () => {
-        const file = lessonFile(lessonsDir, job.lessonId)
-        if (!existsSync(file)) return
+      const saved = await withLessonLock(job.lessonId, async () => {
+        if (!existsSync(file)) return { applied: 'missing' as const, hint: undefined as string | undefined, narration: undefined as string | undefined }
         const lesson = parseLesson(JSON.parse(await readFile(file, 'utf8')))
         const step = lesson.steps.find((item) => item.id === job.stepId)
-        if (!step) return
+        if (!step) return { applied: 'gone' as const, hint: undefined, narration: undefined }
         if (job.force) {
           step.narration = text
           step.hint = text
@@ -197,14 +259,25 @@ export function createTranscribeQueue(lessonsDir: string, deps: Deps = defaultDe
           }
         }
         await writeLessonAtomic(file, lesson)
+        return { applied: 'saved' as const, hint: step.hint, narration: step.narration }
       })
-      setState(job.lessonId, job.stepId, { status: 'done', updatedAt: Date.now() })
-      emit({ lessonId: job.lessonId, stepId: job.stepId, status: 'done', narration: text })
+      if (saved.applied === 'missing' || saved.applied === 'gone') {
+        if (hasQueuedJob(job.lessonId, job.stepId)) {
+          completeOrKeepQueued(job, { status: 'queued', updatedAt: Date.now() }, null)
+        } else {
+          dropStepState(job.lessonId, job.stepId)
+        }
+        return
+      }
+      completeOrKeepQueued(job, { status: 'done', updatedAt: Date.now() }, {
+        lessonId: job.lessonId, stepId: job.stepId, status: 'done', narration: saved.narration ?? text, hint: saved.hint,
+      })
       log.info('Распознавание шага готово', { lessonId: job.lessonId, stepId: job.stepId, ms: Date.now() - started })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      setState(job.lessonId, job.stepId, { status: 'error', error: message, updatedAt: Date.now() })
-      emit({ lessonId: job.lessonId, stepId: job.stepId, status: 'error', error: message })
+      completeOrKeepQueued(job, { status: 'error', error: message, updatedAt: Date.now() }, {
+        lessonId: job.lessonId, stepId: job.stepId, status: 'error', error: message,
+      })
       log.error('Распознавание шага ошибка', error)
     }
   }

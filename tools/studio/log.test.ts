@@ -2,7 +2,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { flushLog, listLogFiles, log, rotateIfNeeded } from './log.ts'
+import { flushLog, formatLogLine, installConsoleFileHook, listLogFiles, log, rotateIfNeeded } from './log.ts'
 
 describe('log', () => {
   const previous = process.env.UITRAINER_LOG_DIR
@@ -47,6 +47,23 @@ describe('log', () => {
     log.error('не должно упасть')
     await expect(flushLog()).resolves.toBeUndefined()
     await rm(file, { force: true })
+  })
+
+  it('сериализует Error внутри extra', () => {
+    const line = formatLogLine('error', 'x', { error: new Error('boom') })
+    expect(line).toContain('boom')
+    expect(line).toContain('stack')
+  })
+
+  it('подмена console не дублирует строку log.info', async () => {
+    const dir = path.join(tmpdir(), `ui-log-once-${Date.now()}`)
+    process.env.UITRAINER_LOG_DIR = dir
+    installConsoleFileHook()
+    log.info('once')
+    await flushLog()
+    const text = await readFile(path.join(dir, 'studio.log'), 'utf8')
+    expect(text.match(/INFO once/g)).toHaveLength(1)
+    await rm(dir, { recursive: true, force: true })
   })
 
   it('пишет файл', async () => {

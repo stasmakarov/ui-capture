@@ -28,7 +28,18 @@ describe('normalizeStartUrl', () => {
 
   it('запрещённые схемы', () => {
     expect(normalizeStartUrl('javascript:alert(1)')).toEqual({ error: 'Поддерживаются адреса http:// и https://' })
+    expect(normalizeStartUrl('javascript:1')).toEqual({ error: 'Поддерживаются адреса http:// и https://' })
+    expect(normalizeStartUrl('vbscript:12')).toEqual({ error: 'Поддерживаются адреса http:// и https://' })
+    expect(normalizeStartUrl('data:text/html,x')).toEqual({ error: 'Поддерживаются адреса http:// и https://' })
+    expect(normalizeStartUrl('about:blank')).toEqual({ error: 'Поддерживаются адреса http:// и https://' })
     expect(normalizeStartUrl('file:///c:/x')).toEqual({ error: 'Поддерживаются адреса http:// и https://' })
     expect(normalizeStartUrl('ftp://x')).toEqual({ error: 'Поддерживаются адреса http:// и https://' })
+  })
+
+  it('host:port без схемы', () => {
+    expect(normalizeStartUrl('localhost:8080/app')).toEqual({ url: 'https://localhost:8080/app' })
+    expect(normalizeStartUrl('example.com:8443')).toEqual({ url: 'https://example.com:8443/' })
+    expect(normalizeStartUrl('10.0.0.5:3000/x')).toEqual({ url: 'https://10.0.0.5:3000/x' })
+    expect(normalizeStartUrl('[::1]:8080')).toEqual({ url: 'https://[::1]:8080/' })
   })
 })

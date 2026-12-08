@@ -7,7 +7,7 @@ import path from 'node:path'
 import { applyDataEnv, cacheRoot, readConfig, writeConfig, type StudioConfig } from './config.ts'
 import { checkUpdatesNow, startUpdater } from './updater.ts'
 import { parseLaunchUrl } from '../../tools/studio/launchUrl.ts'
-import { log } from '../../tools/studio/log.ts'
+import { flushLog, installConsoleFileHook, log } from '../../tools/studio/log.ts'
 import { isInsideOneDrive } from '../../tools/studio/studioPaths.ts'
 
 type StudioServer = { url: string; close: () => Promise<void> }
@@ -102,31 +102,23 @@ async function askPort(busy: number): Promise<number | null> {
   })
 }
 
+let processHooks = false
+
 function hookConsole() {
-  const orig = {
-    log: console.log.bind(console),
-    warn: console.warn.bind(console),
-    error: console.error.bind(console),
-  }
-  console.log = (...args: unknown[]) => {
-    orig.log(...args)
-    log.info(args.map(String).join(' '))
-  }
-  console.warn = (...args: unknown[]) => {
-    orig.warn(...args)
-    log.warn(args.map(String).join(' '))
-  }
-  console.error = (...args: unknown[]) => {
-    orig.error(...args)
-    log.error(args.map(String).join(' '))
-  }
+  installConsoleFileHook()
 }
 
 async function startHttp(current: StudioConfig): Promise<StudioServer> {
   process.env.UITRAINER_LOG_DIR = app.getPath('logs')
   hookConsole()
-  process.on('uncaughtException', (error) => log.error('uncaughtException', error))
-  process.on('unhandledRejection', (reason) => log.error('unhandledRejection', reason))
+  if (!processHooks) {
+    processHooks = true
+    process.on('uncaughtException', (error) => {
+      log.error('uncaughtException', error)
+      void flushLog().finally(() => app.exit(1))
+    })
+    process.on('unhandledRejection', (reason) => log.error('unhandledRejection', reason))
+  }
   const dirs = applyDataEnv(current)
   lessonsDir = dirs.lessonsDir
   await mkdir(dirs.lessonsDir, { recursive: true })

@@ -64,7 +64,21 @@ export function StudioApp() {
   const [oneDriveOpen, setOneDriveOpen] = useState(false)
   const [pendingNarration, setPendingNarration] = useState<Record<string, string>>({})
   const localNarration = useRef(new Set<string>())
+  const localHint = useRef(new Set<string>())
+  const previewRef = useRef(previewId)
+  const editorRef = useRef(editor)
+  previewRef.current = previewId
+  editorRef.current = editor
   const dirty = !!editor && JSON.stringify(editor) !== baseline
+
+  function stepKey(lessonId: string, stepId: string) {
+    return `${lessonId}:${stepId}`
+  }
+
+  function clearLocalEdits() {
+    localNarration.current.clear()
+    localHint.current.clear()
+  }
   const desktop = window.uitrainerDesktop
 
   async function reloadPlatform() {
@@ -91,10 +105,13 @@ export function StudioApp() {
     setPublishing(id)
     try {
       const response = await fetch(`/api/lessons/${id}/publish`, { method: 'POST' })
-      const payload = await response.json() as { error?: string; title?: string; versionNo?: number; adminUrl?: string }
+      const payload = await response.json() as { error?: string; title?: string; versionNo?: number; adminUrl?: string; status?: string }
       if (!response.ok) { setError(payload.error ?? 'Не удалось опубликовать'); return }
       const course = platform.connected && platform.courseTitle ? ` Курс: ${platform.courseTitle}.` : ''
-      setNotice(`«${payload.title}» отправлен на платформу черновиком, версия ${payload.versionNo}.${course} ${payload.adminUrl ?? ''}`)
+      const published = payload.status === 'PUBLISHED'
+      setNotice(published
+        ? `Загружена версия ${payload.versionNo}. Ученики пока видят прежнюю — опубликуйте новую в карточке урока.${course} ${payload.adminUrl ?? ''}`
+        : `«${payload.title}» отправлен на платформу черновиком, версия ${payload.versionNo}.${course} ${payload.adminUrl ?? ''}`)
     } finally {
       setPublishing(null)
     }
@@ -128,25 +145,51 @@ export function StudioApp() {
     const source = new EventSource('/api/whisper/events')
     source.onmessage = (event) => setWhisper(JSON.parse(event.data) as Whisper)
     const transcribeSource = new EventSource('/api/transcribe/events')
+    transcribeSource.onopen = () => {
+      const openId = editorRef.current?.id ?? previewRef.current
+      if (openId) void loadTranscription(openId)
+    }
     transcribeSource.onmessage = (event) => {
-      const payload = JSON.parse(event.data) as { lessonId: string; stepId: string; status: TranscribeStatus; error?: string; narration?: string }
+      const payload = JSON.parse(event.data) as { lessonId: string; stepId: string; status: TranscribeStatus; error?: string; narration?: string; hint?: string }
       setTranscribe((current) => ({
         ...current,
         [payload.lessonId]: { ...current[payload.lessonId], [payload.stepId]: { status: payload.status, error: payload.error } },
       }))
       if (payload.status === 'done' && payload.narration) {
+        const key = `${payload.lessonId}:${payload.stepId}`
         setEditor((current) => {
           if (!current || current.id !== payload.lessonId) return current
           const step = current.steps.find((item) => item.id === payload.stepId)
           if (!step) return current
-          if (localNarration.current.has(payload.stepId)) {
+          if (localNarration.current.has(key)) {
             setPendingNarration((map) => ({ ...map, [payload.stepId]: payload.narration ?? '' }))
             return current
           }
-          return {
+          const next = {
             ...current,
-            steps: current.steps.map((item) => item.id === payload.stepId ? { ...item, narration: payload.narration ?? item.narration } : item),
+            steps: current.steps.map((item) => {
+              if (item.id !== payload.stepId) return item
+              const hint = !item.hint.trim() && !localHint.current.has(key) && payload.hint ? payload.hint : item.hint
+              return { ...item, narration: payload.narration ?? item.narration, hint }
+            }),
           }
+          setBaseline((prev) => {
+            try {
+              const parsed = JSON.parse(prev) as Lesson
+              if (parsed.id !== current.id) return prev
+              return JSON.stringify({
+                ...parsed,
+                steps: parsed.steps.map((item) => {
+                  if (item.id !== payload.stepId) return item
+                  const patched = next.steps.find((stepItem) => stepItem.id === item.id)
+                  return patched ?? item
+                }),
+              })
+            } catch {
+              return prev
+            }
+          })
+          return next
         })
       }
     }
@@ -169,7 +212,12 @@ export function StudioApp() {
           <strong>Учебный тренажёр</strong>
           <span>Студия записи</span>
         </div>
-        <button type="button" className="tertiary" onClick={() => setSettingsOpen(true)}>Настройки</button>
+        <button type="button" className="tertiary" onClick={() => {
+          setSettingsOpen(true)
+          void fetch('/api/studio-info?refresh=1').then(async (response) => {
+            if (response.ok) setStudioInfo(await response.json() as StudioInfo)
+          }).catch(() => undefined)
+        }}>Настройки</button>
         <button type="button" className="tertiary" onClick={() => setAboutOpen(true)}>О программе</button>
         <div className="banner-end">
           {updateProgress && (
@@ -214,6 +262,8 @@ export function StudioApp() {
             onEdit={async (id) => {
               const response = await fetch(`/api/lessons/${id}`)
               const lesson = await response.json() as Lesson
+              clearLocalEdits()
+              setPendingNarration({})
               setEditor(lesson)
               setBaseline(JSON.stringify(lesson))
               setView('editor')
@@ -225,8 +275,9 @@ export function StudioApp() {
             publishing={publishing}
             transcribe={transcribe}
             onPublish={(id) => {
-              const pending = transcribe[id] ? Object.values(transcribe[id] ?? {}).filter((item) => item.status === 'queued' || item.status === 'running').length : 0
-              if (pending > 0) setPublishConfirm(id)
+              const fromSse = transcribe[id] ? Object.values(transcribe[id] ?? {}).filter((item) => item.status === 'queued' || item.status === 'running').length : 0
+              const fromList = catalog.find((item) => item.id === id)?.transcribing ?? 0
+              if (Math.max(fromSse, fromList) > 0) setPublishConfirm(id)
               else void publishLesson(id)
             }}
             onImport={async (file) => {
@@ -322,6 +373,8 @@ export function StudioApp() {
               <button type="button" className="primary" onClick={async () => {
                 const response = await fetch(`/api/lessons/${previewId}`)
                 const lesson = await response.json() as Lesson
+                clearLocalEdits()
+                setPendingNarration({})
                 setEditor(lesson)
                 setBaseline(JSON.stringify(lesson))
                 setView('editor')
@@ -343,7 +396,8 @@ export function StudioApp() {
             onApplyNarration={(stepId) => {
               const text = pendingNarration[stepId]
               if (text == null) return
-              localNarration.current.delete(stepId)
+              localNarration.current.delete(stepKey(editor.id, stepId))
+              localHint.current.delete(stepKey(editor.id, stepId))
               setPendingNarration((map) => {
                 const next = { ...map }
                 delete next[stepId]
@@ -358,7 +412,8 @@ export function StudioApp() {
               if (editor) {
                 for (const step of lesson.steps) {
                   const prev = editor.steps.find((item) => item.id === step.id)
-                  if (prev && prev.narration !== step.narration) localNarration.current.add(step.id)
+                  if (prev && prev.narration !== step.narration) localNarration.current.add(stepKey(editor.id, step.id))
+                  if (prev && prev.hint !== step.hint) localHint.current.add(stepKey(editor.id, step.id))
                 }
               }
               setEditor(lesson)
@@ -380,12 +435,14 @@ export function StudioApp() {
                 return
               }
               const saved = await response.json() as Lesson
+              clearLocalEdits()
               setEditor(saved)
               setBaseline(JSON.stringify(saved))
               await reload()
             }}
             onTranscribe={async (stepId) => {
-              localNarration.current.delete(stepId)
+              localNarration.current.delete(stepKey(editor.id, stepId))
+              localHint.current.delete(stepKey(editor.id, stepId))
               const response = await fetch(`/api/lessons/${editor.id}/steps/${encodeURIComponent(stepId)}/transcribe`, { method: 'POST' })
               if (!response.ok) {
                 const payload = await response.json() as { error?: string }
@@ -411,7 +468,10 @@ export function StudioApp() {
         {publishConfirm && (
           <ConfirmDialog
             title="Распознавание ещё идёт"
-            message={`Распознавание ещё идёт (${Object.values(transcribe[publishConfirm] ?? {}).filter((item) => item.status === 'queued' || item.status === 'running').length} шагов); текст этих шагов не попадёт в отправку`}
+            message={`Распознавание ещё идёт (${Math.max(
+              Object.values(transcribe[publishConfirm] ?? {}).filter((item) => item.status === 'queued' || item.status === 'running').length,
+              catalog.find((item) => item.id === publishConfirm)?.transcribing ?? 0,
+            )} шагов); текст этих шагов не попадёт в отправку`}
             confirmLabel="Опубликовать всё равно"
             cancelLabel="Подождать"
             onCancel={() => setPublishConfirm(null)}
@@ -1029,8 +1089,10 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
         setStopping(false)
         setStopped(false)
         setStatus('')
-        runningSince.current = performance.now()
-        timerRef.current = window.setInterval(syncClock, 500)
+        if (!paused) {
+          runningSince.current = performance.now()
+          timerRef.current = window.setInterval(syncClock, 500)
+        }
         return
       }
       await onStopped(
@@ -1045,8 +1107,10 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
       setStopping(false)
       setStopped(false)
       setStatus('')
-      runningSince.current = performance.now()
-      timerRef.current = window.setInterval(syncClock, 500)
+      if (!paused) {
+        runningSince.current = performance.now()
+        timerRef.current = window.setInterval(syncClock, 500)
+      }
     }
   }
 
@@ -1169,6 +1233,7 @@ type StudioInfo = {
   logsDir?: string
   leftoverCacheMb?: number
   leftoverCachePath?: string
+  leftoverCachePaths?: string[]
   insideOneDrive?: boolean
   oneDriveWarningDismissed?: boolean
   platform: { connected: false } | { connected: true; server: string; platformVersion: string | null; apiVersion: number | null; compatible: boolean }
@@ -1217,7 +1282,12 @@ function SettingsDialog({ desktop, info, onClose }: {
           <input type="number" min={1024} max={65535} value={port} onChange={(event) => setPort(event.target.value)} />
         </label>
         {info?.leftoverCacheMb ? (
-          <p className="hint">В папке данных остались старые копии модели и браузера ({info.leftoverCacheMb} МБ). Их можно удалить вручную: {info.leftoverCachePath}</p>
+          <>
+            <p className="hint">В папке данных остались старые копии модели и браузера ({info.leftoverCacheMb} МБ). Их можно удалить вручную:</p>
+            {(info.leftoverCachePaths?.length ? info.leftoverCachePaths : info.leftoverCachePath ? [info.leftoverCachePath] : []).map((item) => (
+              <p key={item} className="hint">{item}</p>
+            ))}
+          </>
         ) : null}
         {info?.logsDir ? <p className="hint">Логи: {info.logsDir}</p> : null}
         <p className="hint">Изменения применятся после перезапуска студии.</p>

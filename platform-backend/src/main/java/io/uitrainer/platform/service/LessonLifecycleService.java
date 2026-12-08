@@ -152,7 +152,7 @@ public class LessonLifecycleService {
             return trainerAuthor ? null : "Опубликовать черновик может преподаватель — автор урока";
         }
         if (from == LessonStatus.PUBLISHED && to == LessonStatus.PUBLISHED) {
-            return trainerAuthor ? null : "Опубликовать черновик может преподаватель — автор урока";
+            return trainerAuthor ? null : "Опубликовать новую версию может преподаватель — автор урока";
         }
         if (from == LessonStatus.DRAFT && to == LessonStatus.REVIEW) {
             return trainerAuthor ? null : "Отправить на проверку может только автор урока";

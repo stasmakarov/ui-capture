@@ -25,12 +25,27 @@ export function normalizeStartUrl(input: string): { url: string } | { error: str
   return { url: parsed.href }
 }
 
+const BLOCKED_SCHEMES = new Set([
+  'javascript', 'vbscript', 'data', 'file', 'ftp', 'mailto', 'blob', 'about', 'chrome', 'view-source',
+])
+
 function looksLikeNonHttpScheme(value: string): boolean {
   const match = value.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$/)
   if (!match) return false
   const scheme = (match[1] ?? '').toLowerCase()
   const rest = match[2] ?? ''
   if (rest.startsWith('//')) return scheme !== 'http' && scheme !== 'https'
-  if (/^\d{1,5}([/?#]|$)/.test(rest)) return false
+  if (BLOCKED_SCHEMES.has(scheme)) return true
+  if (/^\d{1,5}([/?#]|$)/.test(rest) && isHostname(scheme)) return false
   return true
+}
+
+function isHostname(part: string): boolean {
+  const host = part.toLowerCase()
+  if (BLOCKED_SCHEMES.has(host)) return false
+  if (host === 'localhost') return true
+  if (part.includes('.')) return true
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(part)) return true
+  if (part.startsWith('[') && part.endsWith(']')) return true
+  return false
 }

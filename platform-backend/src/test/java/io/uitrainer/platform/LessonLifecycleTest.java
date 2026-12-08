@@ -102,7 +102,8 @@ class LessonLifecycleTest {
                 .isInstanceOf(IllegalStateException.class);
         auth.withUser("trainer", () -> importService.importPackage(TestPackages.validZip(externalId, "Версия 2"), null, "test"));
         assertThatThrownBy(() -> auth.withUser("trainer2", () -> lifecycle.publishCurrentVersion(lessonId)))
-                .isInstanceOf(AccessException.class);
+                .isInstanceOf(AccessException.class)
+                .hasMessageContaining("Опубликовать новую версию может преподаватель — автор урока");
         assertThatThrownBy(() -> auth.withUser("reviewer", () -> lifecycle.publishCurrentVersion(lessonId)))
                 .isInstanceOf(AccessException.class);
         assertThatThrownBy(() -> auth.withUser("student", () -> lifecycle.publishCurrentVersion(lessonId)))

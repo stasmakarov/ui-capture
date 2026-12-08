@@ -1,5 +1,5 @@
-import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createReadStream, existsSync, statSync } from 'node:fs'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -225,6 +225,7 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
   void refreshWhisperModelBytes()
   const lessonsDir = options.lessonsDir
   await mkdir(lessonsDir, { recursive: true })
+  leftoverCachePromise = refreshLeftoverCache(path.dirname(lessonsDir))
   configureTranscribeQueue(lessonsDir)
 
   const server = http.createServer(async (request, response) => {
@@ -305,8 +306,10 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
     const link = await readPlatformLink(lessonsDir)
     const platform = link ? await fetchPlatformVersion(link.server) : null
     const dataDir = path.dirname(lessonsDir)
-    const leftoverModels = dirSizeSync(path.join(dataDir, 'models'))
-    const leftoverBrowsers = dirSizeSync(path.join(dataDir, 'playwright-browsers'))
+    if (url.searchParams.get('refresh') === '1' || leftoverCache === null) {
+      leftoverCachePromise = refreshLeftoverCache(dataDir)
+    }
+    const leftover = leftoverCache ?? (await leftoverCachePromise) ?? emptyLeftover()
     sendJson(response, 200, {
       studioVersion: studioVersionOf(options),
       studioApiVersion: STUDIO_API_VERSION,
@@ -317,10 +320,9 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
       browsersDir: process.env.PLAYWRIGHT_BROWSERS_PATH ?? '',
       insideOneDrive: isInsideOneDrive(dataDir),
       oneDriveWarningDismissed: Boolean(options.oneDriveWarningDismissed),
-      leftoverCacheMb: Math.round((leftoverModels + leftoverBrowsers) / (1024 * 1024)),
-      leftoverCachePath: leftoverModels + leftoverBrowsers > 0
-        ? `${path.join(dataDir, 'models')} и ${path.join(dataDir, 'playwright-browsers')}`
-        : '',
+      leftoverCacheMb: leftover.mb,
+      leftoverCachePath: leftover.paths.join(' и '),
+      leftoverCachePaths: leftover.paths,
       platform: link
         ? {
             connected: true,
@@ -729,15 +731,55 @@ function summarizeStep(step: LessonStep) {
   return { id: step.id, instruction: step.instruction, action: step.action }
 }
 
-function dirSizeSync(dir: string): number {
-  if (!existsSync(dir) || !statSync(dir).isDirectory()) return 0
+type LeftoverCache = { mb: number; paths: string[] }
+
+let leftoverCache: LeftoverCache | null = null
+let leftoverCachePromise: Promise<LeftoverCache> = Promise.resolve({ mb: 0, paths: [] })
+
+function emptyLeftover(): LeftoverCache {
+  return { mb: 0, paths: [] }
+}
+
+function isExternalCachePath(dir: string, envName: 'UITRAINER_MODEL_DIR' | 'PLAYWRIGHT_BROWSERS_PATH'): boolean {
+  const env = process.env[envName]
+  if (!env) return false
+  return path.resolve(dir) === path.resolve(env)
+}
+
+async function dirSize(dir: string): Promise<number> {
+  try {
+    const info = await stat(dir)
+    if (!info.isDirectory()) return 0
+  } catch {
+    return 0
+  }
   let total = 0
-  for (const name of readdirSync(dir)) {
-    const full = path.join(dir, name)
-    const info = statSync(full)
-    total += info.isDirectory() ? dirSizeSync(full) : info.size
+  try {
+    for (const name of await readdir(dir)) {
+      const full = path.join(dir, name)
+      try {
+        const info = await stat(full)
+        total += info.isDirectory() ? await dirSize(full) : info.size
+      } catch {
+        /* пропускаем недоступные файлы */
+      }
+    }
+  } catch {
+    return 0
   }
   return total
+}
+
+async function refreshLeftoverCache(dataDir: string): Promise<LeftoverCache> {
+  const modelsDir = path.join(dataDir, 'models')
+  const browsersDir = path.join(dataDir, 'playwright-browsers')
+  const modelsSize = isExternalCachePath(modelsDir, 'UITRAINER_MODEL_DIR') ? 0 : await dirSize(modelsDir)
+  const browsersSize = isExternalCachePath(browsersDir, 'PLAYWRIGHT_BROWSERS_PATH') ? 0 : await dirSize(browsersDir)
+  const paths: string[] = []
+  if (modelsSize > 0) paths.push(modelsDir)
+  if (browsersSize > 0) paths.push(browsersDir)
+  leftoverCache = { mb: Math.round((modelsSize + browsersSize) / (1024 * 1024)), paths }
+  return leftoverCache
 }
 
 function installPlaywrightChromium(): Promise<void> {

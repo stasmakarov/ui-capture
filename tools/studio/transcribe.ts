@@ -71,6 +71,12 @@ export function whisperReady(): boolean {
   return existsSync(markerFile())
 }
 
+/** Очередь: fake/simulate работают без установленной модели. */
+export function whisperRunnable(): boolean {
+  if (process.env.UITRAINER_FAKE_TRANSCRIPT !== undefined) return true
+  return whisperReady()
+}
+
 export function whisperHint(): string {
   if (whisperReady()) return 'Распознавание речи установлено'
   return 'Распознавание речи не установлено. Голос запишется, но текст шагов придётся вводить вручную.'
@@ -298,6 +304,14 @@ export async function transcribeWav(wavPath: string): Promise<string> {
 export async function transcribeSamples(samples: Float32Array): Promise<string> {
   const fake = process.env.UITRAINER_FAKE_TRANSCRIPT
   if (fake !== undefined) return fake
+  if (existsSync(markerFile())) {
+    try {
+      const marker = await readFile(markerFile(), 'utf8')
+      if (marker.trim() === 'simulate') return 'комментарий к шагу'
+    } catch {
+      /* нет маркера — обычный путь */
+    }
+  }
   if (samples.length < 16000 * 0.3) return ''
   const started = Date.now()
   const asr = await getAsrPipeline()

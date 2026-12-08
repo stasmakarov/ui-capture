@@ -1,16 +1,35 @@
 import { mkdir, readdir, rename, stat, unlink, appendFile } from 'node:fs/promises'
 import path from 'node:path'
+import { inspect } from 'node:util'
 
 const MAX_BYTES = 5 * 1024 * 1024
 const KEEP = 3
 
 type Level = 'info' | 'warn' | 'error'
 
+export const NATIVE_CONSOLE = Symbol.for('uitrainer.nativeConsole')
+
+type NativeConsole = {
+  log: typeof console.log
+  warn: typeof console.warn
+  error: typeof console.error
+}
+
 let chain: Promise<void> = Promise.resolve()
-const native = {
-  log: console.log.bind(console),
-  warn: console.warn.bind(console),
-  error: console.error.bind(console),
+let consoleHooked = false
+
+export function nativeConsole(): NativeConsole {
+  const g = globalThis as unknown as Record<symbol, NativeConsole | undefined>
+  let orig = g[NATIVE_CONSOLE]
+  if (!orig) {
+    orig = {
+      log: console.log.bind(console),
+      warn: console.warn.bind(console),
+      error: console.error.bind(console),
+    }
+    g[NATIVE_CONSOLE] = orig
+  }
+  return orig
 }
 
 export const log = {
@@ -25,6 +44,13 @@ export const log = {
   },
 }
 
+export function jsonReplacer(_key: string, value: unknown): unknown {
+  if (value instanceof Error) {
+    return { name: value.name, message: value.message, stack: value.stack }
+  }
+  return value
+}
+
 export function formatLogLine(level: Level, message: string, extra?: unknown, now = new Date()): string {
   const time = now.toISOString()
   let line = `${time} ${level.toUpperCase()} ${message}`
@@ -32,12 +58,35 @@ export function formatLogLine(level: Level, message: string, extra?: unknown, no
     line += ` ${extra.stack ?? extra.message}`
   } else if (extra !== undefined) {
     try {
-      line += ` ${JSON.stringify(extra)}`
+      line += ` ${JSON.stringify(extra, jsonReplacer)}`
     } catch {
       line += ` ${String(extra)}`
     }
   }
   return `${line}\n`
+}
+
+export function formatConsoleArgs(args: unknown[]): string {
+  return args.map((arg) => (typeof arg === 'string' ? arg : inspect(arg, { depth: 6, breakLength: Infinity }))).join(' ')
+}
+
+/** Один хук на процесс: файл пишет тот же native console, что и log.ts в любом бандле. */
+export function installConsoleFileHook(): void {
+  if (consoleHooked) return
+  consoleHooked = true
+  const orig = nativeConsole()
+  console.log = (...args: unknown[]) => {
+    orig.log(...args)
+    log.info(formatConsoleArgs(args))
+  }
+  console.warn = (...args: unknown[]) => {
+    orig.warn(...args)
+    log.warn(formatConsoleArgs(args))
+  }
+  console.error = (...args: unknown[]) => {
+    orig.error(...args)
+    log.error(formatConsoleArgs(args))
+  }
 }
 
 function logDir(): string | undefined {
@@ -47,6 +96,7 @@ function logDir(): string | undefined {
 
 async function write(level: Level, message: string, extra?: unknown) {
   const line = formatLogLine(level, message, extra)
+  const native = nativeConsole()
   if (level === 'error') native.error(message, extra ?? '')
   else if (level === 'warn') native.warn(message, extra ?? '')
   else native.log(message, extra ?? '')

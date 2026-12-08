@@ -167,7 +167,7 @@ export async function buildPublishPackage(lessonsDir: string, id: string, option
   return buildPackageBytes(files, new Date().toISOString())
 }
 
-/** «Опубликовать на сервер»: .lesson.zip → POST /api/lessons/import, на платформе появляется черновик. */
+/** «Опубликовать на сервер»: .lesson.zip → POST /api/lessons/import; status из ответа (черновик или опубликованный). */
 export async function publishLesson(lessonsDir: string, id: string, options: { withTrainer?: boolean; studioVersion?: string } = {}): Promise<PublishResult> {
   const link = await readPlatformLink(lessonsDir)
   if (!link) throw new Error('Студия не связана с платформой. Нажмите «Записать в студии» в кабинете платформы или выполните npx uitrainer platform-login')

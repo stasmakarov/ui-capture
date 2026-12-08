@@ -258,4 +258,102 @@ describe('transcribeQueue', () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+
+  it('нет wav — error и pending 0', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'ui-q7-'))
+    const id = 'q-nowav'
+    await mkdir(path.join(root, id, 'audio'), { recursive: true })
+    await writeFile(path.join(root, id, 'lesson.json'), JSON.stringify(lessonJson(id, [{ id: 'step-1', audio: 'audio/step-1.wav' }])))
+    const queue = createTranscribeQueue(root, {
+      transcribeWav: async () => '',
+      transcribeSamples: async () => 'нет',
+      whisperReady: () => true,
+      whisperHint: () => '',
+    })
+    try {
+      await queue.enqueue({ lessonId: id, stepId: 'step-1', wavPath: path.join(root, id, 'audio/step-1.wav') })
+      await waitFor(queue, id, 'step-1', 'error')
+      expect(queue.snapshot(id).steps['step-1']?.error).toContain('Нет файла звука')
+      expect(queue.pendingCount()).toBe(0)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('новый wav во время running ставит задачу после текущей', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'ui-q8-'))
+    const id = 'q-rewav'
+    const wav = path.join(root, id, 'audio/step-1.wav')
+    await mkdir(path.join(root, id, 'audio'), { recursive: true })
+    await writeFile(path.join(root, id, 'lesson.json'), JSON.stringify(lessonJson(id, [{ id: 'step-1', audio: 'audio/step-1.wav' }])))
+    await writeFile(wav, voicedWav())
+    let n = 0
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const queue = createTranscribeQueue(root, {
+      transcribeWav: async () => '',
+      transcribeSamples: async () => {
+        n += 1
+        if (n === 1) await gate
+        return `текст ${n}`
+      },
+      whisperReady: () => true,
+      whisperHint: () => '',
+    })
+    try {
+      await queue.enqueue({ lessonId: id, stepId: 'step-1', wavPath: wav })
+      await waitFor(queue, id, 'step-1', 'running')
+      const rate = 16000
+      const longer = new Float32Array(rate * 2)
+      for (let i = 0; i < longer.length; i += 1) longer[i] = 0.2 * Math.sin((i / rate) * Math.PI * 2 * 220)
+      const wav2 = path.join(root, id, 'audio/step-1b.wav')
+      await writeFile(wav2, Buffer.from(encodeWavMono(longer, rate)))
+      await queue.enqueue({ lessonId: id, stepId: 'step-1', wavPath: wav2 })
+      expect(queue.snapshot(id).steps['step-1']?.status).toBe('running')
+      release()
+      await waitFor(queue, id, 'step-1', 'done')
+      expect(n).toBe(2)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('force во время running не ставит done, пока есть следующая задача', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'ui-q9-'))
+    const id = 'q-force-run'
+    const wav = path.join(root, id, 'audio/step-1.wav')
+    await mkdir(path.join(root, id, 'audio'), { recursive: true })
+    await writeFile(path.join(root, id, 'lesson.json'), JSON.stringify(lessonJson(id, [{ id: 'step-1', audio: 'audio/step-1.wav' }])))
+    await writeFile(wav, voicedWav())
+    let n = 0
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const seen: string[] = []
+    const queue = createTranscribeQueue(root, {
+      transcribeWav: async () => '',
+      transcribeSamples: async () => {
+        n += 1
+        if (n === 1) await gate
+        return `текст ${n}`
+      },
+      whisperReady: () => true,
+      whisperHint: () => '',
+    })
+    queue.onEvent((event) => {
+      if (event.stepId === 'step-1') seen.push(event.status)
+    })
+    try {
+      await queue.enqueue({ lessonId: id, stepId: 'step-1', wavPath: wav })
+      await waitFor(queue, id, 'step-1', 'running')
+      await queue.enqueue({ lessonId: id, stepId: 'step-1', wavPath: wav, force: true })
+      expect(queue.snapshot(id).steps['step-1']?.status).toBe('running')
+      release()
+      await waitFor(queue, id, 'step-1', 'done')
+      expect(n).toBe(2)
+      expect(seen.filter((status) => status === 'done')).toHaveLength(1)
+      expect(seen).toContain('queued')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })
