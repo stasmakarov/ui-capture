@@ -32,6 +32,8 @@ jobs:
             exit 1
           fi
       - run: npm run build --workspace @uitrainer/desktop
+        env:
+          UITRAINER_UPDATE_URL: ${{ vars.UITRAINER_PLATFORM_URL }}/api/studio/releases/win
       - name: electron-builder
         working-directory: desktop
         env:

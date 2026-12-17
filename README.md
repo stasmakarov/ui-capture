@@ -157,7 +157,7 @@ cd platform-backend
 
 У `trainer` в демо-курсе уже есть черновик, опубликованный урок, урок на проверке и возвращённый черновик. Это строки без файла студии, поэтому предпросмотр пустой.
 
-Профили: `dev` — демо-данные, автосоздание БД, подсказка логина; `local` — личные переопределения из `application-local.properties` (файл в `.gitignore`, образец — `application-local.properties.example`). Для IDE включайте `dev,local`. На сервере профили `dev`/`local` не включают: только переменные `UITRAINER_DB_URL`, `UITRAINER_DB_USER`, `UITRAINER_DB_PASSWORD`, `UITRAINER_FILES_DIR`, `UITRAINER_PUBLIC_URL`, `UITRAINER_STUDIO_*`, `PORT`.
+Профили: `dev` — демо-данные, автосоздание БД, подсказка логина; `local` — личные переопределения из `application-local.properties` (файл в `.gitignore`, образец — `application-local.properties.example`). Для IDE включайте `dev,local`. На сервере профили `dev`/`local` не включают: только переменные `UITRAINER_DB_URL`, `UITRAINER_DB_USER`, `UITRAINER_DB_PASSWORD`, `UITRAINER_ADMIN_PASSWORD`, `UITRAINER_FILES_DIR`, `UITRAINER_PUBLIC_URL`, `UITRAINER_STUDIO_*`, `PORT`.
 
 Без Docker подойдёт любой PostgreSQL 16. Адрес задаётся переменными `UITRAINER_DB_URL` (например `jdbc:postgresql://localhost:5432/uicapture?stringtype=unspecified`), `UITRAINER_DB_USER` и `UITRAINER_DB_PASSWORD`. Имя базы по умолчанию остаётся `uicapture`. Файлы пакетов хранятся в Jmix FileStorage, каталог задаёт `UITRAINER_FILES_DIR` (по умолчанию `platform-backend/.jmix/files`). Если сервер стоит за прокси, укажите его внешний адрес в `UITRAINER_PUBLIC_URL`: этот адрес попадает в ссылку для студии.
 
@@ -171,7 +171,7 @@ cd platform-backend && ./gradlew build
 
 Ubuntu: systemd + bootJar по SSH, без Docker для приложения. Разовая подготовка `./scripts/server-setup.sh`, дальше из IDE задача `deployProd` (группа deploy) или `./scripts/build-prod-jar.sh`. Хост задаётся `UITRAINER_DEPLOY_HOST=user@ip` или файлом `deploy/deploy.local.env` (не в git). Подробности: [docs/deploy.md](docs/deploy.md).
 
-На сервере нет демо-сида (`dev`/`local` не включать). После первого старта вход `admin` / `admin`. Преподавателя создайте на платформе. Без HTTPS пароли и токены студии идут открытым текстом.
+На сервере профили `dev` и `local` не включают, демо-сид и подсказка на экране входа остаются в профиле `dev`. Перед первым стартом и до открытия порта 8090 задайте `UITRAINER_ADMIN_PASSWORD`: логин `admin`, пароль из этой переменной. Преподавателя создайте на платформе. Без HTTPS пароли и токены студии идут открытым текстом.
 
 ### Связать студию с сервером
 
