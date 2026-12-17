@@ -39,3 +39,6 @@ deploy/deploy.local.env
 # Локальный тестовый захват (не для репозитория)
 captures/multi-reestr-helper/
 lessons/multi-reestr-helper/
+
+# Сгенерированный офлайн-тренажёр (собирается студией / uitrainer pack)
+lessons/trainer.html
