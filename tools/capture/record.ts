@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { chromium, type Locator, type Page } from 'playwright';
+import { readPageScroll } from '../../shared/frozenDom.ts';
 import { loadInpageScript } from './inpageBundle.ts';
 import type { Scenario } from './scenarios.ts';
 import type { CaptureAction, CaptureBundle, CaptureScreen, DescribedElement, SavedAsset } from './types.ts';
@@ -13,6 +14,7 @@ type TrainerApi = {
   listInteractive: () => DescribedElement[];
   freeze: () => string;
   takeSnapshot: () => unknown;
+  query?: (selector: string) => Element | null;
 };
 
 function assetFileName(url: string, contentType: string): string {
@@ -76,6 +78,7 @@ async function captureScreen(
   await flushAssets();
   const screenshotFile = `screens/${screenId}.original.png`;
   await page.screenshot({ path: path.join(captureDir, screenshotFile), fullPage: false });
+  const scroll = await page.evaluate(readPageScroll).catch(() => ({ x: 0, y: 0 }));
   const elements = await page.evaluate(() => {
     const api = (window as Window & { __trainer?: TrainerApi }).__trainer;
     if (!api) throw new Error('Скрипт снимка не установлен');
@@ -109,6 +112,7 @@ async function captureScreen(
     url: page.url(),
     pageTitle: await page.title(),
     viewport: VIEWPORT,
+    scroll,
     screenshotFile,
     rrwebFile,
     frozenHtmlFile,
@@ -123,14 +127,23 @@ async function preferScreenElement(
   const handle = await locator.elementHandle();
   if (!handle) return describeTarget(locator);
   const matched = await handle.evaluate((el, candidates) => {
-    for (const candidate of candidates) {
-      let found: Element | null = null;
-      try {
-        found = document.querySelector(candidate.selector);
-      } catch {
-        found = null;
+    const query = (selector: string): Element | null => {
+      const api = (window as Window & { __trainer?: { query?: (selector: string) => Element | null } }).__trainer;
+      if (api?.query) {
+        try {
+          return api.query(selector);
+        } catch {
+          return null;
+        }
       }
-      if (found === el) return candidate;
+      try {
+        return document.querySelector(selector);
+      } catch {
+        return null;
+      }
+    };
+    for (const candidate of candidates) {
+      if (query(candidate.selector) === el) return candidate;
     }
     return null;
   }, elements);

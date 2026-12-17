@@ -131,6 +131,23 @@ describe('плеер select', () => {
     expect(judge(step, attempts[0]!)).toBe('correct');
   });
 
+  it('клик по кнопке внутри shadow root считается попыткой', () => {
+    const dom = new JSDOM('<!DOCTYPE html><div id="host"></div>', { url: 'https://example.test/' });
+    const host = dom.window.document.querySelector('#host');
+    if (!host) throw new Error('нет host');
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<button id="go" data-hotspot="go"><span>Дальше</span></button>';
+    const attempts: Attempt[] = [];
+    bindDocument(
+      dom.window.document,
+      { current: (attempt) => { attempts.push(attempt); } },
+      { current: true },
+    );
+    const span = shadow.querySelector('span');
+    span?.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, composed: true }));
+    expect(attempts).toEqual([{ type: 'click', hotspotId: 'go' }]);
+  });
+
   it('старый урок на скриншоте принимается по видимому тексту', async () => {
     const step = selectStep({ expectedValue: '44-ФЗ' });
     delete step.expectedText;

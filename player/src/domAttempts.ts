@@ -1,4 +1,5 @@
 import type { RefObject } from 'react';
+import { closestComposed, composedEventElement } from '../../shared/frozenDom.ts';
 import { selectAttempt, type Attempt } from '../../shared/lesson.ts';
 
 export function bindDocument(
@@ -13,9 +14,9 @@ export function bindDocument(
   doc.head.appendChild(style);
   doc.addEventListener('submit', (event) => event.preventDefault(), true);
   doc.addEventListener('click', (event) => {
-    const target = asElement(event.target);
+    const target = composedEventElement(event);
     if (!target) return;
-    const host = target.closest('[data-hotspot]');
+    const host = closestComposed(target, '[data-hotspot]');
     if (host?.tagName === 'SELECT') return;
     event.preventDefault();
     event.stopPropagation();
@@ -30,17 +31,19 @@ export function bindDocument(
   }, true);
   doc.addEventListener('input', (event) => {
     if (!interactiveRef.current) return;
-    const target = asElement(event.target);
+    const target = composedEventElement(event);
     if (!target || (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA')) return;
-    const id = target.closest('[data-hotspot]')?.getAttribute('data-hotspot');
+    const id = closestComposed(target, '[data-hotspot]')?.getAttribute('data-hotspot');
     if (!id || !('value' in target)) return;
     attemptRef.current?.({ type: 'input', hotspotId: id, value: String(target.value), confirm: 'input' });
   }, true);
   doc.addEventListener('change', (event) => {
     if (!interactiveRef.current) return;
-    const target = asElement(event.target);
+    const start = composedEventElement(event);
+    if (!start) return;
+    const target = start.tagName === 'SELECT' ? start : closestComposed(start, 'select');
     if (!target || target.tagName !== 'SELECT' || !('value' in target)) return;
-    const id = target.closest('[data-hotspot]')?.getAttribute('data-hotspot');
+    const id = closestComposed(target, '[data-hotspot]')?.getAttribute('data-hotspot');
     if (!id) return;
     const select = target as HTMLSelectElement;
     const option = select.selectedOptions?.[0] ?? select.options?.[select.selectedIndex];
@@ -49,16 +52,12 @@ export function bindDocument(
   }, true);
   doc.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || !interactiveRef.current) return;
-    const target = asElement(event.target);
+    const target = composedEventElement(event);
     if (!target || (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA') || !('value' in target)) return;
-    const id = target.closest('[data-hotspot]')?.getAttribute('data-hotspot');
+    const id = closestComposed(target, '[data-hotspot]')?.getAttribute('data-hotspot');
     if (!id) return;
     event.preventDefault();
     attemptRef.current?.({ type: 'input', hotspotId: id, value: String(target.value), confirm: 'enter' });
   }, true);
 }
 
-function asElement(target: EventTarget | null): (Element & { value?: string }) | null {
-  if (!target || typeof target !== 'object' || !('tagName' in target)) return null;
-  return target as Element & { value?: string };
-}

@@ -48,6 +48,13 @@ const screen = {
       required: ['width', 'height'],
       properties: { width: { type: 'number' }, height: { type: 'number' } },
     },
+    scroll: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['x', 'y'],
+      description: 'Смещение окна при записи. Нет поля — старый урок, прокрутка только из data-trainer-scroll-*.',
+      properties: { x: { type: 'number' }, y: { type: 'number' } },
+    },
   },
 }
 

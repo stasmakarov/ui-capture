@@ -9,6 +9,7 @@ import {
   type RenderMode,
   type SelectOption,
 } from '../../shared/lesson.ts';
+import { querySelectorDeep, restoreFrozenScroll } from '../../shared/frozenDom.ts';
 import { bindDocument } from './domAttempts.ts';
 
 type StageProps = {
@@ -68,10 +69,13 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
     };
   }, [wantsSelectHtml, documentHtml, lessonId, screen.html, fetchKey]);
 
+  const scrollX = screen.scroll?.x;
+  const scrollY = screen.scroll?.y;
   useEffect(() => {
     if (renderMode !== 'dom') return;
     const iframe = iframeRef.current;
     if (!iframe) return;
+    const pageScroll = scrollX == null || scrollY == null ? null : { x: scrollX, y: scrollY };
     const onLoad = () => {
       const doc = iframe.contentDocument;
       if (!doc?.documentElement || !doc.body) return;
@@ -80,6 +84,7 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
       if (inline && doc.body.childElementCount === 0) return;
       if (doc.documentElement.dataset.trainerBound === 'yes') return;
       bindDocument(doc, attemptRef, interactiveRef);
+      restoreFrozenScroll(doc, pageScroll);
       paintDom(doc, stepRef.current, demoRef.current);
       onReady(token);
     };
@@ -91,7 +96,7 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
       window.clearInterval(timer);
       window.clearTimeout(stop);
     };
-  }, [documentHtml, lessonId, screen.html, renderMode, token, onReady]);
+  }, [documentHtml, lessonId, screen.html, scrollX, scrollY, renderMode, token, onReady]);
 
   useEffect(() => {
     if (renderMode !== 'dom') return;
@@ -286,7 +291,7 @@ function ScreenshotField({
 function paintDom(doc: Document, step: LessonStep | null, demoValue: string | null) {
   doc.querySelectorAll('.trainer-target').forEach((node) => node.classList.remove('trainer-target'));
   if (!step) return;
-  const target = doc.querySelector(`[data-hotspot="${CSS.escape(step.hotspotId)}"]`);
+  const target = querySelectorDeep(doc, `[data-hotspot="${CSS.escape(step.hotspotId)}"]`);
   if (!target || !('classList' in target)) return;
   const node = target as HTMLElement;
   node.classList.add('trainer-target');

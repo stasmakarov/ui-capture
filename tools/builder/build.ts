@@ -15,6 +15,7 @@ import {
   type LessonStep,
   type ScreenFidelity,
 } from '../../shared/lesson.ts';
+import { restoreFrozenScroll } from '../../shared/frozenDom.ts';
 import type { CaptureBundle, CaptureScreen } from '../capture/types.ts';
 import { applyHotspots, localizeHtml, readSnapshot, rebuildRrweb } from './html.ts';
 
@@ -80,12 +81,13 @@ async function prepareVariant(
   }
 }
 
-async function shoot(page: Page, url: string, file: string) {
+async function shoot(page: Page, url: string, file: string, scroll?: { x: number; y: number }) {
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 });
   await page.evaluate(() => Promise.race([
     document.fonts.ready,
     new Promise((resolve) => setTimeout(resolve, 2000)),
   ]));
+  await page.evaluate(restoreFrozenScroll, scroll ?? null).catch(() => undefined);
   await page.waitForTimeout(250);
   await page.screenshot({ path: file, fullPage: false });
 }
@@ -235,7 +237,7 @@ export async function buildCapture(
         const replayFile = path.join(lessonDir, 'replay', `${screen.id}.${name}.png`);
         let similarity: number | null = null;
         try {
-          await shoot(page, `${origin}/${bundle.id}/screens/${tempName}`, replayFile);
+          await shoot(page, `${origin}/${bundle.id}/screens/${tempName}`, replayFile, screen.scroll);
           similarity = similarityOf(path.join(captureDir, screen.screenshotFile), replayFile);
         } catch (error) {
           warnings.push(`${screen.id}/${name}/screenshot: ${error instanceof Error ? error.message : String(error)}`);
@@ -323,6 +325,7 @@ export async function buildCapture(
       screenshot: `original/${screen.id}.png`,
       hotspots: hotspotsFor(screen),
       viewport: screen.viewport,
+      ...(screen.scroll ? { scroll: screen.scroll } : {}),
     })),
     steps,
     meta: {
