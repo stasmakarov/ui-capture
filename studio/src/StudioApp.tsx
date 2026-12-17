@@ -504,7 +504,7 @@ export function StudioApp() {
         )}
         {aboutOpen && (
           <AboutDialog
-            info={studioInfo ?? { studioVersion: '0.6.0', studioApiVersion: 1, port: 44731, dataDir: '', platform: { connected: false } }}
+            info={studioInfo ?? { studioVersion: '0.7.0', studioApiVersion: 1, port: 44731, dataDir: '', platform: { connected: false } }}
             desktop={desktop}
             onClose={() => setAboutOpen(false)}
           />

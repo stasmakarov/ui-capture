@@ -2,7 +2,7 @@ import type http from 'node:http'
 import { STUDIO_API_VERSION } from './apiVersion.ts'
 
 export function studioVersionOf(options: { studioVersion?: string }): string {
-  return options.studioVersion ?? process.env.UITRAINER_STUDIO_VERSION ?? '0.6.0'
+  return options.studioVersion ?? process.env.UITRAINER_STUDIO_VERSION ?? '0.7.0'
 }
 
 export function sendJson(response: http.ServerResponse, status: number, body: unknown) {

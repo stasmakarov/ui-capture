@@ -175,7 +175,7 @@ export async function publishLesson(lessonsDir: string, id: string, options: { w
   const headers: Record<string, string> = {
     'Content-Type': 'application/zip',
     Authorization: `Bearer ${link.token}`,
-    'X-Studio-Version': options.studioVersion ?? '0.6.0',
+    'X-Studio-Version': options.studioVersion ?? '0.7.0',
   }
   if (link.courseId) headers['X-Course-Id'] = link.courseId
   const response = await fetch(`${link.server}/api/lessons/import`, { method: 'POST', headers, body: Buffer.from(bytes) })
