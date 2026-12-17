@@ -125,6 +125,7 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
       ref={iframeRef}
       className="frame"
       title={screen.title}
+      sandbox="allow-same-origin"
       {...(documentHtml ? { srcDoc: documentHtml } : { src: `/lessons/${lessonId}/${screen.html}` })}
     />
   );
