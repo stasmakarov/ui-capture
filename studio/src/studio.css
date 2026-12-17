@@ -226,6 +226,21 @@
 
 .whisper p { margin: 0; }
 
+.recovery {
+  background: var(--lumo-warning-color-10pct);
+  border: 1px solid var(--lumo-warning-color-50pct, #e6d3a3);
+  border-radius: var(--lumo-border-radius-m);
+  padding: 12px 14px;
+  margin: 0 0 var(--lumo-space-m);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.recovery p { margin: 0; color: #6d5310; font-weight: 700; }
+
 .installed {
   background: var(--lumo-success-color-10pct);
   color: #146c12;

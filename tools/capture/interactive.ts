@@ -9,6 +9,7 @@ import { collectScreenFingerprint } from './screenFingerprint.ts';
 import { waitForScreenStable } from './screenStable.ts';
 import { parseAutoRenderMatchThreshold } from '../../shared/lesson.ts';
 import type { CaptureAction, CaptureBundle, CaptureScreen, DescribedElement, SavedAsset } from './types.ts';
+import { CheckpointStore, discardUnstartedCapture, scheduleCheckpoint } from './checkpoint.ts';
 import { removeScreenFiles, shouldRecaptureAfterUndo, undoLastAction } from './undo.ts';
 
 const VIEWPORT = { width: 1280, height: 800 };
@@ -428,6 +429,7 @@ export async function prepareCaptureDir(capturesDir: string, lessonId: string): 
 
 export async function recordInteractive(options: RecordOptions): Promise<string> {
   const captureDir = await prepareCaptureDir(options.capturesDir, options.lessonId);
+  const checkpoint = new CheckpointStore(captureDir);
   const netDir = path.join(captureDir, 'net');
   const script = await loadInpageScript();
   const assets: SavedAsset[] = [];
@@ -450,6 +452,30 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
   let timer: NodeJS.Timeout | undefined;
   let chain = Promise.resolve();
   let schedule = () => {};
+  const bundleNow = (): CaptureBundle => ({
+    id: options.lessonId,
+    title: options.lessonName,
+    description: `Запись ${options.url}. Пройдите шаги так же, как при записи.`,
+    sourceSite: new URL(options.url).origin,
+    startUrl: options.url,
+    viewport: VIEWPORT,
+    capturedAt: new Date().toISOString(),
+    screens,
+    actions,
+    assets,
+    preferredRender: options.mode,
+    ...(options.mode === 'auto'
+      ? { autoRenderMatchThreshold: parseAutoRenderMatchThreshold(options.autoRenderMatchThreshold) }
+      : {}),
+  });
+  const saveCheckpoint = () => {
+    if (!recordingStarted || screens.length === 0) return;
+    try {
+      scheduleCheckpoint(checkpoint, true, bundleNow());
+    } catch (error) {
+      console.error('Не удалось подготовить промежуточную запись', error instanceof Error ? error.message : error);
+    }
+  };
   let nextScreenSeq = 1;
   const prints = new Map<string, string>();
   const rememberEvent = (from: Page, payload: Reported) => {
@@ -526,6 +552,8 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
   };
 
   const flush = async () => {
+    const screensBefore = screens.length;
+    const actionsBefore = actions.length;
     for (const target of [...pages]) await pullQueue(target);
     if (!current) return;
     const batch = pending.splice(0);
@@ -586,6 +614,7 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
       const after = await fingerprint(target).catch(() => currentPrint);
       if (after !== currentPrint) await adopt(target);
     }
+    if (screens.length !== screensBefore || actions.length !== actionsBefore) saveCheckpoint();
     if (pending.length) schedule();
   };
 
@@ -654,6 +683,7 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
         await discardQueues();
         await captureStartScreen(target);
         recordingStarted = true;
+        saveCheckpoint();
         await discardQueues();
         paused = false;
       } finally {
@@ -675,6 +705,7 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
     if (!options.waitForStart) {
       await captureStartScreen(page);
       recordingStarted = true;
+      saveCheckpoint();
       if (pending.length) schedule();
     }
     options.onSession?.({
@@ -713,8 +744,10 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
                 recapturedScreenId = recaptured?.id ?? null;
               }
             }
+            saveCheckpoint();
             return { undone: true, removedScreenId: result.removedScreen.id, recapturedScreenId };
           }
+          saveCheckpoint();
           return { undone: true, removedScreenId: null, recapturedScreenId: null };
         };
         const queued = chain.then(run);
@@ -746,27 +779,14 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
   }
 
   if (!recordingStarted) {
-    await rm(captureDir, { recursive: true, force: true }).catch(() => undefined);
+    await discardUnstartedCapture(captureDir, checkpoint);
     return captureDir;
   }
-  if (!current || screens.length === 0) throw new Error('Не удалось сохранить ни одного экрана');
-  const bundle: CaptureBundle = {
-    id: options.lessonId,
-    title: options.lessonName,
-    description: `Запись ${options.url}. Пройдите шаги так же, как при записи.`,
-    sourceSite: new URL(options.url).origin,
-    startUrl: options.url,
-    viewport: VIEWPORT,
-    capturedAt: new Date().toISOString(),
-    screens,
-    actions,
-    assets,
-    preferredRender: options.mode,
-    ...(options.mode === 'auto'
-      ? { autoRenderMatchThreshold: parseAutoRenderMatchThreshold(options.autoRenderMatchThreshold) }
-      : {}),
-  };
-  await writeFile(path.join(captureDir, 'capture.json'), JSON.stringify(bundle, null, 2));
+  if (!current || screens.length === 0) {
+    await checkpoint.abandon();
+    throw new Error('Не удалось сохранить ни одного экрана');
+  }
+  await checkpoint.finalize(bundleNow());
   console.log(`Запись сохранена: ${screens.length} экранов, ${actions.length} действий, ${assets.length} ресурсов`);
   return captureDir;
 }

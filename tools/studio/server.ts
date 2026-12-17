@@ -8,6 +8,7 @@ import { STUDIO_API_VERSION, fetchPlatformVersion, isApiCompatible } from './api
 import { parseAutoRenderMatchThreshold, parseLesson, type Lesson, type LessonStep } from '../../shared/lesson.ts'
 import { normalizeStartUrl } from '../../shared/startUrl.ts'
 import { lessonIdFromName, recordInteractive, type RecordingControls } from '../capture/interactive.ts'
+import { discardInterruptedCapture, listInterruptedCaptures, RecoveryHttpError, restoreInterruptedCapture } from './recovery.ts'
 import { buildCapture, writeCatalog } from '../builder/build.ts'
 import { serveLessons } from '../builder/staticServer.ts'
 import { packHtml } from '../pack/packHtml.ts'
@@ -94,6 +95,35 @@ type Session = {
 }
 
 let session: Session | null = null
+
+/** Только для тестов: отмечает идущую запись, не открывая браузер. */
+export function setActiveRecordingForTests(lessonId: string | null): void {
+  if (!lessonId) {
+    session = null
+    return
+  }
+  session = {
+    controls: {
+      stop: async () => undefined,
+      setPaused: () => undefined,
+      undoLast: async () => ({ undone: false, removedScreenId: null, recapturedScreenId: null }),
+      beginRecording: async () => undefined,
+    },
+    done: Promise.resolve(lessonId),
+    steps: [],
+    listeners: [],
+    paused: false,
+    state: 'recording',
+    waitForStart: false,
+    persistentProfile: false,
+    launch: {},
+    url: 'https://example.com/',
+    lessonName: lessonId,
+    mode: 'auto',
+    autoRenderMatchThreshold: 85,
+    lessonId,
+  }
+}
 
 function settingsFile(lessonsDir: string): string {
   return path.join(lessonsDir, '.studio-settings.json')
@@ -791,6 +821,45 @@ async function handleApi(
     })
     sendJson(response, 200, { ok: true, undone: result.undone, steps: session.steps })
     return
+  }
+  if (request.method === 'GET' && url.pathname === '/api/record/recoveries') {
+    sendJson(response, 200, await listInterruptedCaptures(capturesDir, session?.lessonId ?? null))
+    return
+  }
+  const recoveryMatch = url.pathname.match(/^\/api\/record\/recoveries\/([^/]+)(\/restore)?$/)
+  if (recoveryMatch) {
+    let id = ''
+    try {
+      id = decodeURIComponent(recoveryMatch[1] ?? '')
+    } catch {
+      sendJson(response, 400, { error: 'Некорректный идентификатор записи' })
+      return
+    }
+    const action = recoveryMatch[2] ?? ''
+    const recordingActive = session !== null
+    try {
+      if (request.method === 'POST' && action === '/restore') {
+        const lesson = await restoreInterruptedCapture({ capturesDir, lessonsDir, id, recordingActive })
+        sendJson(response, 200, {
+          id: lesson.id,
+          title: lesson.title,
+          screens: lesson.screens.length,
+          steps: lesson.steps.length,
+        })
+        return
+      }
+      if (request.method === 'DELETE' && action === '') {
+        await discardInterruptedCapture(capturesDir, id, recordingActive)
+        sendJson(response, 200, { ok: true })
+        return
+      }
+    } catch (error) {
+      if (error instanceof RecoveryHttpError) {
+        sendJson(response, error.status, { error: error.message })
+        return
+      }
+      throw error
+    }
   }
   sendJson(response, 404, { error: 'Неизвестный запрос' })
 }
