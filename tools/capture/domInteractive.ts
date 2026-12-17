@@ -8,60 +8,287 @@ import {
   isShadowRootNode,
 } from '../../shared/frozenDom.ts';
 
-const CLICKABLE = 'a, button, input, select, textarea, [role="tab"], [role="button"]';
+const INTERACTIVE_SELECTOR = [
+  'a',
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'summary',
+  'label',
+  '[role="tab"]',
+  '[role="button"]',
+  '[role="menuitem"]',
+  '[role="menuitemcheckbox"]',
+  '[role="menuitemradio"]',
+  '[role="option"]',
+  '[role="combobox"]',
+  '[role="listbox"]',
+  '[role="checkbox"]',
+  '[role="radio"]',
+  '[role="switch"]',
+  '[role="link"]',
+  '[role="treeitem"]',
+  '[role="gridcell"]',
+  '[role="row"]',
+  '[tabindex]',
+].join(', ');
 
-export function isPasswordInput(el: Element): boolean {
-  if (el.tagName !== 'INPUT') return false;
-  const type = (el.getAttribute('type') || '').toLowerCase();
-  if (type === 'password') return true;
-  const autocomplete = (el.getAttribute('autocomplete') || '').toLowerCase();
-  return autocomplete.includes('current-password') || autocomplete.includes('new-password');
+function cssEscape(doc: Document, value: string): string {
+  const escape = doc.defaultView?.CSS?.escape;
+  if (typeof escape === 'function') return escape(value);
+  return value.replace(/([^a-zA-Z0-9_-])/g, '\\$1');
+}
+
+function tabIndexValue(el: Element): number | null {
+  const raw = el.getAttribute('tabindex');
+  if (raw === null || !/^-?\d+$/.test(raw)) return null;
+  return Number(raw);
+}
+
+function isUserTabStop(el: Element): boolean {
+  if (el === el.ownerDocument.body || el === el.ownerDocument.documentElement) return false;
+  const index = tabIndexValue(el);
+  return index !== null && index >= 0;
+}
+
+/** Клик или фокус: для gridcell и role=row, не для обычного текста. */
+function hasWidgetAffordance(el: Element): boolean {
+  if (isUserTabStop(el)) return true;
+  const index = tabIndexValue(el);
+  if (index !== null) return true;
+  if (el.hasAttribute('onclick')) return true;
+  if (el.hasAttribute('aria-selected') || el.hasAttribute('aria-checked') || el.hasAttribute('aria-expanded')) return true;
+  const editable = (el.getAttribute('contenteditable') || '').toLowerCase();
+  return editable === 'true' || editable === 'plaintext-only' || (editable === '' && el.hasAttribute('contenteditable'));
+}
+
+export function controlOfLabel(label: Element): Element | null {
+  if (label.tagName !== 'LABEL') return null;
+  const labeled = 'control' in label ? (label as HTMLLabelElement).control : null;
+  const doc = label.ownerDocument;
+  const forId = label.getAttribute('for');
+  let control: Element | null = labeled;
+  if (!control && forId) {
+    const rootNode = label.getRootNode();
+    const scope: ParentNode = isShadowRootNode(rootNode) ? rootNode : doc;
+    try {
+      control = scope.querySelector(`#${cssEscape(doc, forId)}`);
+    } catch {
+      control = doc.getElementById(forId);
+    }
+  }
+  if (!control) control = label.querySelector('button, input:not([type="hidden"]), select, textarea');
+  if (!control || control === label) return null;
+  if (control.tagName === 'INPUT' && (control.getAttribute('type') || '').toLowerCase() === 'hidden') return null;
+  return control;
+}
+
+function isLooseControl(el: Element): boolean {
+  if (el.getAttribute('role') === 'row') return true;
+  if (el.getAttribute('role')) return false;
+  const tag = el.tagName;
+  if (tag === 'A' || tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'SUMMARY' || tag === 'LABEL') {
+    return false;
+  }
+  return isUserTabStop(el);
+}
+
+function isWidgetRole(role: string): boolean {
+  return role === 'menuitemcheckbox'
+    || role === 'menuitemradio'
+    || role === 'option'
+    || role === 'combobox'
+    || role === 'listbox'
+    || role === 'checkbox'
+    || role === 'radio'
+    || role === 'switch'
+    || role === 'treeitem';
+}
+
+function isStrongControl(el: Element): boolean {
+  const tag = el.tagName;
+  if (tag === 'A' || tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'SUMMARY' || tag === 'LABEL') {
+    return true;
+  }
+  const role = el.getAttribute('role');
+  return role === 'button'
+    || role === 'link'
+    || role === 'tab'
+    || role === 'checkbox'
+    || role === 'radio'
+    || role === 'switch'
+    || role === 'menuitem'
+    || role === 'menuitemcheckbox'
+    || role === 'menuitemradio'
+    || role === 'option'
+    || role === 'treeitem';
+}
+
+export function kindOf(el: Element): HotspotKind | null {
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA') return 'textarea';
+  if (tag === 'SELECT') return 'select';
+  if (tag === 'INPUT') {
+    const type = (el.getAttribute('type') || 'text').toLowerCase();
+    if (type === 'hidden') return null;
+    if (type === 'submit' || type === 'button' || type === 'image' || type === 'reset') return 'button';
+    if (type === 'checkbox' || type === 'radio') return 'clickable';
+    return 'input';
+  }
+  if (tag === 'BUTTON') return 'button';
+  const role = el.getAttribute('role');
+  if (role === 'tab') return 'tab';
+  if (tag === 'A') {
+    const parentId = el.parentElement?.id ?? '';
+    if (parentId.startsWith('ca-')) return 'tab';
+    return 'link';
+  }
+  if (role === 'button' || role === 'menuitem') return 'button';
+  if (role === 'link') return 'link';
+  if (role && isWidgetRole(role)) return 'clickable';
+  if (role === 'gridcell') return hasWidgetAffordance(el) ? 'clickable' : null;
+  if (tag === 'SUMMARY') return 'clickable';
+  if (tag === 'LABEL' && controlOfLabel(el)) return 'clickable';
+  if (role === 'row') return hasWidgetAffordance(el) ? 'clickable' : null;
+  if (isUserTabStop(el)) return 'clickable';
+  return null;
+}
+
+/**
+ * Самый узкий интерактивный элемент под курсором.
+ * tabindex=0 и role=row берутся только если клик не попал в обычный контрол.
+ * Вложенный tabindex внутри button/ссылки не перехватывает клик у этого контрола.
+ */
+function isShadowRootLike(node: unknown): node is ShadowRoot {
+  if (!node || typeof node !== 'object') return false;
+  const root = node as ShadowRoot;
+  return root.nodeType === 11 && !!root.host && typeof root.mode === 'string';
+}
+
+/**
+ * Самый узкий интерактивный элемент под курсором.
+ * tabindex=0 и role=row берутся только если клик не попал в обычный контрол.
+ * Вложенный tabindex внутри button/ссылки не перехватывает клик у этого контрола.
+ * Принимает элемент или событие: для события берётся composedPath, чтобы видеть внутрь shadow DOM.
+ * Подъём идёт через границу shadow root к его host.
+ */
+export function findClickTarget(target: Element | Event): Element | null {
+  if (!target) return null;
+  let start: Element | null = null;
+  if ((target as Node).nodeType === 1) {
+    start = target as Element;
+  } else {
+    const event = target as Event;
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+    for (const node of path) {
+      if (node && typeof node === 'object' && (node as Node).nodeType === 1) {
+        start = node as Element;
+        break;
+      }
+    }
+    if (!start && event.target && typeof event.target === 'object' && (event.target as Node).nodeType === 1) {
+      start = event.target as Element;
+    }
+  }
+  if (!start) return null;
+  let loose: Element | null = null;
+  let node: Element | null = start;
+  const seen = new Set<Element>();
+  while (node && !seen.has(node)) {
+    seen.add(node);
+    const doc: Document = node.ownerDocument;
+    if (node === doc.body || node === doc.documentElement) break;
+    if (kindOf(node)) {
+      if (isLooseControl(node)) {
+        if (!loose) loose = node;
+      } else if (loose && !isStrongControl(node)) {
+        return loose;
+      } else {
+        return node;
+      }
+    }
+    if (node.parentElement) {
+      node = node.parentElement;
+      continue;
+    }
+    const root: Node | null = typeof node.getRootNode === 'function' ? node.getRootNode() : null;
+    if (isShadowRootLike(root) && root.host !== node) {
+      node = root.host;
+      continue;
+    }
+    break;
+  }
+  return loose;
 }
 
 function stableId(id: string): boolean {
   return /^[A-Za-z][\w:.-]{0,80}$/.test(id);
 }
 
-function countMatches(root: ParentNode, selector: string): number {
+function uniqueIn(scope: ParentNode, selector: string): boolean {
   try {
-    return root.querySelectorAll(selector).length;
+    return scope.querySelectorAll(selector).length === 1;
   } catch {
-    return 0;
+    return false;
   }
 }
 
+function ariaRoleSelector(el: Element, tag: string, doc: Document, scope: ParentNode): string | null {
+  const aria = el.getAttribute('aria-label')?.trim();
+  const role = el.getAttribute('role')?.trim();
+  const candidates: string[] = [];
+  if (aria) {
+    const escaped = cssEscape(doc, aria);
+    if (role) candidates.push(`[role="${cssEscape(doc, role)}"][aria-label="${escaped}"]`);
+    candidates.push(`${tag}[aria-label="${escaped}"]`);
+    candidates.push(`[aria-label="${escaped}"]`);
+  }
+  if (role) {
+    const escapedRole = cssEscape(doc, role);
+    candidates.push(`${tag}[role="${escapedRole}"]`);
+    candidates.push(`[role="${escapedRole}"]`);
+  }
+  for (const selector of candidates) {
+    if (uniqueIn(scope, selector)) return selector;
+  }
+  return null;
+}
+
 function selectorWithin(el: Element, scope: ParentNode): string {
+  const doc = el.ownerDocument;
   if (el.id && stableId(el.id)) {
-    const sel = `#${CSS.escape(el.id)}`;
-    if (countMatches(scope, sel) === 1) return sel;
+    const sel = `#${cssEscape(doc, el.id)}`;
+    if (uniqueIn(scope, sel)) return sel;
   }
   const testId = el.getAttribute('data-testid');
   if (testId) {
-    const sel = `[data-testid="${CSS.escape(testId)}"]`;
-    if (countMatches(scope, sel) === 1) return sel;
+    const sel = `[data-testid="${cssEscape(doc, testId)}"]`;
+    if (uniqueIn(scope, sel)) return sel;
   }
   const tag = el.tagName.toLowerCase();
   const name = el.getAttribute('name');
   if (name && (tag === 'input' || tag === 'textarea' || tag === 'select')) {
-    const sel = `${tag}[name="${CSS.escape(name)}"]`;
-    if (countMatches(scope, sel) === 1) return sel;
+    const sel = `${tag}[name="${cssEscape(doc, name)}"]`;
+    if (uniqueIn(scope, sel)) return sel;
   }
   for (const className of el.classList) {
     if (!/^[A-Za-z][\w-]{1,80}$/.test(className)) continue;
-    const sel = `${tag}.${CSS.escape(className)}`;
-    if (countMatches(scope, sel) === 1) return sel;
+    const sel = `${tag}.${cssEscape(doc, className)}`;
+    if (uniqueIn(scope, sel)) return sel;
   }
   const parentId = el.parentElement?.id;
   if (parentId && stableId(parentId) && (tag === 'a' || tag === 'button')) {
-    const sel = `#${CSS.escape(parentId)} ${tag}`;
-    if (countMatches(scope, sel) === 1) return sel;
+    const sel = `#${cssEscape(doc, parentId)} ${tag}`;
+    if (uniqueIn(scope, sel)) return sel;
   }
+  const ariaSel = ariaRoleSelector(el, tag, doc, scope);
+  if (ariaSel) return ariaSel;
   const parts: string[] = [];
   let node: Element | null = el;
-  const doc = el.ownerDocument;
   while (node && node !== doc.body && node !== doc.documentElement) {
     if (node.id && stableId(node.id)) {
-      parts.unshift(`#${CSS.escape(node.id)}`);
+      parts.unshift(`#${cssEscape(doc, node.id)}`);
       break;
     }
     const nodeTag = node.tagName.toLowerCase();
@@ -70,8 +297,7 @@ function selectorWithin(el: Element, scope: ParentNode): string {
       const rootNode = node.getRootNode();
       if (isShadowRootNode(rootNode)) {
         const same = [...rootNode.children].filter((child) => child.tagName === node?.tagName);
-        const part = same.length > 1 ? `${nodeTag}:nth-of-type(${same.indexOf(node) + 1})` : nodeTag;
-        parts.unshift(part);
+        parts.unshift(same.length > 1 ? `${nodeTag}:nth-of-type(${same.indexOf(node) + 1})` : nodeTag);
       } else {
         parts.unshift(nodeTag);
       }
@@ -119,6 +345,69 @@ export function selectorFor(el: Element): string {
   return chainFrame(el);
 }
 
+export function isPasswordInput(el: Element): boolean {
+  if (el.tagName !== 'INPUT') return false;
+  const type = (el.getAttribute('type') || '').toLowerCase();
+  if (type === 'password') return true;
+  const autocomplete = (el.getAttribute('autocomplete') || '').toLowerCase();
+  return autocomplete.includes('current-password') || autocomplete.includes('new-password');
+}
+
+function clean(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().slice(0, 140);
+}
+
+function labelRoot(el: Element): ParentNode {
+  const root = el.getRootNode();
+  if (isShadowRootNode(root) || root.nodeType === 9) return root as ParentNode;
+  return el.ownerDocument;
+}
+
+export function labelOf(el: Element): string {
+  const doc = el.ownerDocument;
+  const aria = el.getAttribute('aria-label');
+  if (aria?.trim()) return clean(aria);
+  const labelledBy = el.getAttribute('aria-labelledby');
+  if (labelledBy) {
+    const root = labelRoot(el);
+    const text = labelledBy.split(/\s+/).map((id) => {
+      try {
+        return root.querySelector(`#${cssEscape(doc, id)}`)?.textContent ?? '';
+      } catch {
+        return '';
+      }
+    }).join(' ');
+    if (text.trim()) return clean(text);
+  }
+  if (el.id) {
+    let lab: Element | null = null;
+    try {
+      lab = labelRoot(el).querySelector(`label[for="${cssEscape(doc, el.id)}"]`);
+    } catch {
+      lab = null;
+    }
+    const text = lab?.textContent;
+    if (text?.trim()) return clean(text);
+  }
+  const own = clean(el.textContent || '');
+  if (own) return own;
+  const placeholder = el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name');
+  if (placeholder) return clean(placeholder);
+  if (!isPasswordInput(el) && 'value' in el && typeof (el as HTMLInputElement).value === 'string' && (el as HTMLInputElement).value) {
+    return clean((el as HTMLInputElement).value);
+  }
+  return el.tagName.toLowerCase();
+}
+
+function hotspotId(selector: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < selector.length; i += 1) {
+    hash ^= selector.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `h${(hash >>> 0).toString(16)}`;
+}
+
 export function viewportBox(el: Element): Box {
   const rect = el.getBoundingClientRect();
   let x = rect.x;
@@ -147,72 +436,7 @@ export function viewportBox(el: Element): Box {
   return { x, y, width: rect.width, height: rect.height };
 }
 
-function kindOf(el: Element): HotspotKind | null {
-  const tag = el.tagName;
-  if (tag === 'TEXTAREA') return 'textarea';
-  if (tag === 'SELECT') return 'select';
-  if (tag === 'INPUT') {
-    const type = (el.getAttribute('type') || 'text').toLowerCase();
-    if (type === 'hidden') return null;
-    if (type === 'submit' || type === 'button' || type === 'image' || type === 'reset') return 'button';
-    if (type === 'checkbox' || type === 'radio') return 'clickable';
-    return 'input';
-  }
-  if (tag === 'BUTTON') return 'button';
-  const role = el.getAttribute('role');
-  if (role === 'tab') return 'tab';
-  if (tag === 'A') {
-    const parentId = el.parentElement?.id ?? '';
-    if (parentId.startsWith('ca-')) return 'tab';
-    return 'link';
-  }
-  if (role === 'button') return 'button';
-  return null;
-}
-
-function clean(value: string): string {
-  return value.replace(/\s+/g, ' ').trim().slice(0, 140);
-}
-
-function labelRoot(el: Element): ParentNode {
-  const root = el.getRootNode();
-  if (isShadowRootNode(root) || root.nodeType === 9) return root as ParentNode;
-  return el.ownerDocument;
-}
-
-function labelOf(el: Element): string {
-  const aria = el.getAttribute('aria-label');
-  if (aria?.trim()) return clean(aria);
-  if (el.id) {
-    let lab: Element | null = null;
-    try {
-      lab = labelRoot(el).querySelector(`label[for="${CSS.escape(el.id)}"]`);
-    } catch {
-      lab = null;
-    }
-    const text = lab?.textContent;
-    if (text?.trim()) return clean(text);
-  }
-  const own = clean(el.textContent || '');
-  if (own) return own;
-  const placeholder = el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name');
-  if (placeholder) return clean(placeholder);
-  if (!isPasswordInput(el) && 'value' in el && typeof (el as HTMLInputElement).value === 'string' && (el as HTMLInputElement).value) {
-    return clean((el as HTMLInputElement).value);
-  }
-  return el.tagName.toLowerCase();
-}
-
-function hotspotId(selector: string): string {
-  let hash = 2166136261;
-  for (let i = 0; i < selector.length; i += 1) {
-    hash ^= selector.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `h${(hash >>> 0).toString(16)}`;
-}
-
-export function describeElement(el: Element): DescribedElement {
+export function describe(el: Element): DescribedElement {
   const selector = selectorFor(el);
   const autocomplete = el.getAttribute('autocomplete') ?? undefined;
   return {
@@ -227,6 +451,8 @@ export function describeElement(el: Element): DescribedElement {
   };
 }
 
+export const describeElement = describe;
+
 function topInnerHeight(doc: Document): number {
   let view: Window | null = doc.defaultView;
   if (!view) return 0;
@@ -240,14 +466,15 @@ function topInnerHeight(doc: Document): number {
   return Number.isFinite(height) ? height : 0;
 }
 
-export function listInteractive(doc: Document): DescribedElement[] {
-  const height = topInnerHeight(doc);
+export function listInteractive(root?: Document): DescribedElement[] {
+  const doc = root ?? document;
   const found: DescribedElement[] = [];
   const seen = new Set<string>();
+  const height = topInnerHeight(doc);
   forEachComposedElement(doc, (el) => {
     let listed = false;
     try {
-      listed = el.matches('input, textarea, select, button, a, [role="tab"]');
+      listed = el.matches(INTERACTIVE_SELECTOR);
     } catch {
       listed = false;
     }
@@ -260,7 +487,7 @@ export function listInteractive(doc: Document): DescribedElement[] {
     }
     if (box.width < 2 || box.height < 2) return;
     if (box.y + box.height < 0 || box.y > height) return;
-    const item = describeElement(el);
+    const item = describe(el);
     if (seen.has(item.hotspotId)) return;
     seen.add(item.hotspotId);
     found.push(item);
@@ -268,45 +495,15 @@ export function listInteractive(doc: Document): DescribedElement[] {
   return found;
 }
 
-export function findClickTarget(event: Event): Element | null {
-  const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
-  let start: Element | null = null;
-  for (const node of path) {
-    if (node && typeof node === 'object' && (node as Node).nodeType === 1) {
-      start = node as Element;
-      break;
-    }
+/** Тот же код, что исполняется внутри страницы при записи кликов. */
+export function recorderHelperSource(): string {
+  const source = [tabIndexValue, isUserTabStop, hasWidgetAffordance, controlOfLabel, isLooseControl, isWidgetRole, isStrongControl, kindOf, isShadowRootLike, findClickTarget]
+    .map((fn) => fn.toString())
+    .join('\n');
+  if (!source.includes('function findClickTarget') || !source.includes('function controlOfLabel') || !source.includes('function kindOf')) {
+    throw new Error('Не удалось встроить распознавание контролов в скрипт записи');
   }
-  if (!start && event.target && typeof event.target === 'object' && (event.target as Node).nodeType === 1) {
-    start = event.target as Element;
-  }
-  if (!start) return null;
-  let node: Node | null = start;
-  const seen = new Set<Node>();
-  while (node && !seen.has(node)) {
-    seen.add(node);
-    if (node.nodeType === 1) {
-      const el = node as Element;
-      let matched = false;
-      try {
-        matched = el.matches(CLICKABLE);
-      } catch {
-        matched = false;
-      }
-      if (matched) return el;
-      if (el.parentElement) {
-        node = el.parentElement;
-        continue;
-      }
-    }
-    const root: Node | null = typeof node.getRootNode === 'function' ? node.getRootNode() : null;
-    if (isShadowRootNode(root) && root.host !== node) {
-      node = root.host;
-      continue;
-    }
-    break;
-  }
-  return null;
+  return source;
 }
 
 function bakeScroll(live: Element, clone: Element): void {

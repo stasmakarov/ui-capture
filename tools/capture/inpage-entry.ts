@@ -1,7 +1,22 @@
 import { snapshot } from 'rrweb-snapshot';
 import { querySelectorPiercing } from '../../shared/frozenDom.ts';
-import { blankSecretInputs, describeElement, freezeDocument, listInteractive } from './domInteractive.ts';
+import { blankSecretInputs, controlOfLabel, describe, findClickTarget, freezeDocument, listInteractive } from './domInteractive.ts';
 import type { DescribedElement } from './types.ts';
+
+export type { DescribedElement, HotspotKind } from './types.ts';
+export {
+  controlOfLabel,
+  describe,
+  describeElement,
+  findClickTarget,
+  freezeDocument,
+  isPasswordInput,
+  kindOf,
+  labelOf,
+  listInteractive,
+  selectorFor,
+  viewportBox,
+} from './domInteractive.ts';
 
 function takeSnapshot() {
   const restore = blankSecretInputs(document);
@@ -20,11 +35,13 @@ function takeSnapshot() {
 }
 
 window.__trainer = {
-  describe: describeElement,
+  describe,
   listInteractive: () => listInteractive(document),
   freeze: () => freezeDocument(document),
   takeSnapshot,
   query: (selector: string) => querySelectorPiercing(document, selector),
+  findClickTarget,
+  controlOfLabel,
 };
 
 declare global {
@@ -35,6 +52,8 @@ declare global {
       freeze: () => string;
       takeSnapshot: () => ReturnType<typeof takeSnapshot>;
       query: (selector: string) => Element | null;
+      findClickTarget: (target: Element | Event) => Element | null;
+      controlOfLabel: (el: Element) => Element | null;
     };
   }
 }
