@@ -31,7 +31,11 @@ import java.util.Optional;
 
 /**
  * Демо-пользователи, демо-курс и уроки для кабинетов в профилях dev и test.
- * Пароль совпадает с логином. Учётная запись admin уже есть в Liquibase — здесь она не дублируется.
+ * Пароль совпадает с логином.
+ * В профиле dev Liquibase (контекст {@code dev}) уже создаёт admin с паролем {@code {noop}admin} —
+ * здесь пароль существующего пользователя не перезаписывается.
+ * В профиле test этого changeset нет, и admin создаётся здесь.
+ * На проде класс не запускается: первого admin создаёт {@link InitialAdminBootstrap}.
  * Вход: admin/admin, trainer/trainer, trainer2/trainer2, reviewer/reviewer, student/student, director/director.
  */
 @Component

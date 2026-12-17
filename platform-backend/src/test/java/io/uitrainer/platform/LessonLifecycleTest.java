@@ -197,6 +197,23 @@ class LessonLifecycleTest {
     }
 
     @Test
+    void cannotChangeStatusOutsideLifecycleService() {
+        UUID lessonId = importAs("trainer", TestPackages.uniqueId("lc-save"));
+        assertThatThrownBy(() -> auth.withUser("trainer", () -> {
+            Lesson lesson = dataManager.load(Lesson.class).id(lessonId).one();
+            lesson.setStatus(LessonStatus.PUBLISHED);
+            return dataManager.save(lesson);
+        })).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("жизненный цикл");
+        assertThatThrownBy(() -> auth.withUser("trainer", () -> {
+            Lesson lesson = dataManager.load(Lesson.class).id(lessonId).one();
+            lesson.setStatus(LessonStatus.ARCHIVED);
+            return dataManager.save(lesson);
+        })).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("не предусмотрен");
+    }
+
+    @Test
     void lessonVersionIsImmutable() {
         UUID lessonId = importAs("trainer", TestPackages.uniqueId("lc-immutable"));
         LessonVersion version = auth.withSystem(() -> dataManager.load(LessonVersion.class)

@@ -23,6 +23,12 @@ import java.util.zip.ZipInputStream;
 @Component
 public class LessonPackageReader {
 
+    private final LessonJsonValidator lessonJsonValidator;
+
+    public LessonPackageReader(LessonJsonValidator lessonJsonValidator) {
+        this.lessonJsonValidator = lessonJsonValidator;
+    }
+
     /** Идентификатор архива .lesson.zip. Строка не меняется: уже собранные пакеты остаются читаемыми. */
     public static final String FORMAT = "ui-capture-lesson";
     public static final int FORMAT_VERSION = 1;
@@ -71,6 +77,7 @@ public class LessonPackageReader {
         byte[] lessonBytes = files.get("lesson.json");
         if (lessonBytes == null) throw new PackageException("В пакете нет lesson.json");
         JsonNode lesson = parseJson(lessonBytes, "lesson.json");
+        lessonJsonValidator.validate(lesson);
         String id = lesson.path("id").asText("");
         if (!LESSON_ID.matcher(id).matches()) throw new PackageException("Некорректный id урока в lesson.json: " + id);
         if (lesson.path("title").asText("").isBlank()) throw new PackageException("В lesson.json нет title");
