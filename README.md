@@ -210,7 +210,7 @@ curl --fail -X POST "$PLATFORM_URL/api/studio/releases/win" \
 
 | Запрос | Что делает |
 |---|---|
-| `POST /api/lessons/import` | `.lesson.zip` в теле (`application/zip`) или в multipart-поле `file`. Заголовки: `Authorization: Bearer uicst_…` и необязательный `X-Course-Id`. Ответ 201 с `lessonId` и `versionNo`. Ответ 400, если хэш или размер не совпадает с `manifest.json`, в архиве есть лишний файл или нет файла, на который ссылается урок. Ответ 401 без токена или с отозванным токеном, 403 при попытке загрузить чужой урок |
+| `POST /api/lessons/import` | `.lesson.zip` в теле (`application/zip`) или в multipart-поле `file`. Заголовки: `Authorization: Bearer uicst_…` и необязательный `X-Course-Id`. Токен проверяется до чтения тела. Ответ 201 с `lessonId` и `versionNo`. Ответ 400, если хэш или размер не совпадает с `manifest.json`, в архиве есть лишний файл или нет файла, на который ссылается урок. Ответ 401 без токена или с неверным/отозванным токеном (тело не читается). Ответ 413, если запрос больше лимита (по умолчанию 300 МБ, `uitrainer.import.max-upload-size` / `UITRAINER_IMPORT_MAX_UPLOAD_SIZE`). Ответ 403 при попытке загрузить чужой урок |
 | `POST /api/studio/exchange` | `{"ticket":"uictk_…","port":44731}` → `{token, username, courseId, courseTitle}`. Порт запоминается у пользователя для запасного пинга. Второй обмен того же тикета и просроченный тикет → 403 |
 | `GET /api/studio/whoami` | проверка токена |
 | `GET /api/version` | `{ platformVersion, apiVersion, studioLatestRelease }` без авторизации |

@@ -6,11 +6,20 @@ import io.jmix.core.DataManager;
 import io.jmix.core.security.SystemAuthenticator;
 import io.uitrainer.platform.app.DemoDataInitializer;
 import io.uitrainer.platform.entity.*;
+import io.uitrainer.platform.api.ImportUploadLimit;
+import io.uitrainer.platform.api.LessonImportGuardFilter;
+import io.uitrainer.platform.api.LimitedByteReader;
 import io.uitrainer.platform.service.StudioTokenService;
+import jakarta.servlet.ReadListener;
+import jakarta.servlet.ServletInputStream;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -18,19 +27,25 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "uitrainer.import.max-upload-size=32KB")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class StudioApiTest {
 
     @Autowired
     MockMvc mvc;
+    @Autowired
+    LessonImportGuardFilter importGuard;
+    @Autowired
+    ImportUploadLimit uploadLimit;
     @Autowired
     StudioTokenService tokenService;
     @Autowired
@@ -73,10 +88,157 @@ class StudioApiTest {
     void importWithoutTokenIs401() throws Exception {
         mvc.perform(post("/api/lessons/import").contentType("application/zip").content(TestPackages.validZip("api-noauth", "x")))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error").exists());
+                .andExpect(jsonPath("$.error").value(LessonImportGuardFilter.UNAUTHORIZED_MESSAGE))
+                .andExpect(jsonPath("$.status").value(401));
         mvc.perform(post("/api/lessons/import").header("Authorization", "Bearer uicst_wrong")
                         .contentType("application/zip").content(TestPackages.validZip("api-noauth", "x")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value(LessonImportGuardFilter.UNAUTHORIZED_MESSAGE));
+        mvc.perform(multipart("/api/lessons/import")
+                        .file(new MockMultipartFile("file", "no-token.lesson.zip", "application/zip", TestPackages.validZip("api-noauth-mp", "x"))))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void missingOrBadTokenDoesNotReadBody() throws Exception {
+        byte[] zip = TestPackages.validZip("api-unread", "x");
+        assertRejectedWithoutReadingBody(null, zip, 401);
+        assertRejectedWithoutReadingBody("Bearer uicst_wrong", zip, 401);
+        byte[] tooBig = new byte[(int) uploadLimit.maxBytes() + 1];
+        // Неверный токен важнее размера: огромный Content-Length тоже не читаем и отвечаем 401, не 413.
+        assertRejectedWithoutReadingBody("Bearer uicst_wrong", tooBig, 401);
+        mvc.perform(post("/api/lessons/import").header("Authorization", "Bearer uicst_wrong")
+                        .contentType("application/zip").content(tooBig))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(multipart("/api/lessons/import")
+                        .file(new MockMultipartFile("file", "big.lesson.zip", "application/zip", tooBig)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void oversizedImportIs413WithoutReadingBody() throws Exception {
+        String token = tokenFor("trainer");
+        byte[] tooBig = new byte[(int) uploadLimit.maxBytes() + 1];
+        assertRejectedWithoutReadingBody("Bearer " + token, tooBig, 413);
+
+        mvc.perform(post("/api/lessons/import").header("Authorization", "Bearer " + token)
+                        .contentType("application/zip").content(tooBig))
+                .andExpect(status().is(413))
+                .andExpect(jsonPath("$.status").value(413))
+                .andExpect(jsonPath("$.error").value(uploadLimit.tooLargeMessage()));
+
+        mvc.perform(multipart("/api/lessons/import")
+                        .file(new MockMultipartFile("file", "big.lesson.zip", "application/zip", tooBig))
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().is(413))
+                .andExpect(jsonPath("$.error").value(uploadLimit.tooLargeMessage()));
+    }
+
+    @Test
+    void importAtExactLimitIsNot413() throws Exception {
+        byte[] exact = new byte[(int) uploadLimit.maxBytes()];
+        mvc.perform(post("/api/lessons/import").header("Authorization", "Bearer " + tokenFor("trainer"))
+                        .contentType("application/zip").content(exact))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void chunkedUploadStopsAtConfiguredLimit() throws Exception {
+        long max = uploadLimit.maxBytes();
+        AtomicInteger pulled = new AtomicInteger();
+        ServletInputStream raw = new ServletInputStream() {
+            long left = max + 100;
+
+            @Override
+            public int read() {
+                if (left == 0) return -1;
+                left--;
+                pulled.incrementAndGet();
+                return 1;
+            }
+
+            @Override
+            public boolean isFinished() {
+                return left == 0;
+            }
+
+            @Override
+            public boolean isReady() {
+                return true;
+            }
+
+            @Override
+            public void setReadListener(ReadListener readListener) {
+            }
+        };
+        MockHttpServletRequest base = new MockHttpServletRequest("POST", "/api/lessons/import");
+        base.setContentType("application/zip");
+        base.addHeader("Authorization", "Bearer " + tokenFor("trainer"));
+        HttpServletRequest request = new HttpServletRequestWrapper(base) {
+            @Override
+            public long getContentLengthLong() {
+                return -1L;
+            }
+
+            @Override
+            public int getContentLength() {
+                return -1;
+            }
+
+            @Override
+            public ServletInputStream getInputStream() {
+                return raw;
+            }
+        };
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        importGuard.doFilter(request, response, (req, res) -> LimitedByteReader.read(req.getInputStream(), Long.MAX_VALUE));
+        assertThat(response.getStatus()).isEqualTo(413);
+        assertThat(pulled).hasValue((int) max + 1);
+        assertThat(mapper.readTree(response.getContentAsByteArray()).path("error").asText()).isEqualTo(uploadLimit.tooLargeMessage());
+    }
+
+    @Test
+    void validImportStillCreatesLesson() throws Exception {
+        String id = TestPackages.uniqueId("api-limit-ok");
+        byte[] zip = TestPackages.validZip(id, "В пределах лимита");
+        assertThat((long) zip.length).isLessThan(uploadLimit.maxBytes());
+        JsonNode body = importZip(tokenFor("trainer"), zip, 201);
+        assertThat(body.path("externalId").asText()).isEqualTo(id);
+        assertThat(body.path("newLesson").asBoolean()).isTrue();
+    }
+
+    private void assertRejectedWithoutReadingBody(String authorization, byte[] body, int expectedStatus) throws Exception {
+        MockHttpServletRequest base = new MockHttpServletRequest("POST", "/api/lessons/import");
+        base.setContentType("application/zip");
+        base.setContent(body);
+        if (authorization != null) base.addHeader("Authorization", authorization);
+        AtomicBoolean chained = new AtomicBoolean();
+        HttpServletRequest request = new HttpServletRequestWrapper(base) {
+            @Override
+            public ServletInputStream getInputStream() {
+                throw new AssertionError("тело запроса прочитано");
+            }
+
+            @Override
+            public java.io.BufferedReader getReader() {
+                throw new AssertionError("тело запроса прочитано");
+            }
+
+            @Override
+            public java.util.Collection<jakarta.servlet.http.Part> getParts() {
+                throw new AssertionError("тело запроса прочитано");
+            }
+
+            @Override
+            public jakarta.servlet.http.Part getPart(String name) {
+                throw new AssertionError("тело запроса прочитано");
+            }
+        };
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        importGuard.doFilter(request, response, (req, res) -> chained.set(true));
+        assertThat(chained).isFalse();
+        assertThat(response.getStatus()).isEqualTo(expectedStatus);
+        assertThat(mapper.readTree(response.getContentAsByteArray()).path("status").asInt()).isEqualTo(expectedStatus);
     }
 
     @Test
