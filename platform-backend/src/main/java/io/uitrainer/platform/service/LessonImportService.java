@@ -158,11 +158,13 @@ public class LessonImportService {
 
         save.saving(lesson, version, transition);
         children.forEach(save::saving);
-        dataManager.unconstrained().save(save);
+        LessonAccessListener.runLifecycleSave(() -> dataManager.unconstrained().save(save));
         // ссылку на текущую версию ставим вторым шагом: Lesson и LessonVersion ссылаются друг на друга
         Lesson saved = dataManager.unconstrained().load(Lesson.class).id(lesson.getId()).one();
         saved.setCurrentVersion(dataManager.unconstrained().getReference(LessonVersion.class, version.getId()));
-        saved = dataManager.unconstrained().save(saved);
+        Lesson finalSaved = saved;
+        LessonAccessListener.runLifecycleSave(() -> dataManager.unconstrained().save(finalSaved));
+        saved = dataManager.unconstrained().load(Lesson.class).id(lesson.getId()).one();
         LessonVersion savedVersion = dataManager.unconstrained().load(LessonVersion.class).id(version.getId()).one();
         return new ImportResult(saved, savedVersion, newLesson);
     }
