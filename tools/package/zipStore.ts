@@ -92,7 +92,11 @@ export function zipStore(entries: ZipEntry[], modified = new Date('2026-11-04T00
   return out
 }
 
-export function unzipStore(archive: Uint8Array): Map<string, Uint8Array> {
+export const MAX_TOTAL_BYTES = 300 * 1024 * 1024
+
+export type UnzipOptions = { validatePath?: (name: string) => void }
+
+export function unzipStore(archive: Uint8Array, options: UnzipOptions = {}): Map<string, Uint8Array> {
   const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength)
   let end = -1
   for (let index = archive.length - 22; index >= 0; index -= 1) {
@@ -105,6 +109,7 @@ export function unzipStore(archive: Uint8Array): Map<string, Uint8Array> {
   const count = view.getUint16(end + 10, true)
   let cursor = view.getUint32(end + 16, true)
   const files = new Map<string, Uint8Array>()
+  let total = 0
   for (let index = 0; index < count; index += 1) {
     if (view.getUint32(cursor, true) !== 0x02014b50) throw new Error('Повреждён каталог zip')
     const method = view.getUint16(cursor + 10, true)
@@ -116,13 +121,17 @@ export function unzipStore(archive: Uint8Array): Map<string, Uint8Array> {
     const name = new TextDecoder().decode(archive.subarray(cursor + 46, cursor + 46 + nameLength))
     cursor += 46 + nameLength + extra + comment
     if (name.endsWith('/')) continue
+    if (name !== 'manifest.json') options.validatePath?.(name)
     if (view.getUint32(localOffset, true) !== 0x04034b50) throw new Error(`Нет локального заголовка для ${name}`)
     const localName = view.getUint16(localOffset + 26, true)
     const localExtra = view.getUint16(localOffset + 28, true)
     const start = localOffset + 30 + localName + localExtra
-    const bytes = archive.subarray(start, start + compressed)
     if (method !== 0) throw new Error(`Файл ${name} сжат способом, который пакет урока не использует`)
+    total += compressed
+    if (total > MAX_TOTAL_BYTES) throw new Error(`Пакет больше ${MAX_TOTAL_BYTES >> 20} МБ после распаковки`)
+    const bytes = archive.subarray(start, start + compressed)
     if (crc32(bytes) !== view.getUint32(localOffset + 14, true)) throw new Error(`Контрольная сумма ${name} не сходится`)
+    if (files.has(name)) throw new Error(`Повтор файла в архиве: ${name}`)
     files.set(name, bytes)
   }
   return files
