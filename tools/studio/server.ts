@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { STUDIO_API_VERSION, fetchPlatformVersion, isApiCompatible } from './apiVersion.ts'
-import { parseLesson, type Lesson, type LessonStep } from '../../shared/lesson.ts'
+import { parseAutoRenderMatchThreshold, parseLesson, type Lesson, type LessonStep } from '../../shared/lesson.ts'
 import { normalizeStartUrl } from '../../shared/startUrl.ts'
 import { lessonIdFromName, recordInteractive, type RecordingControls } from '../capture/interactive.ts'
 import { buildCapture, writeCatalog } from '../builder/build.ts'
@@ -84,6 +84,7 @@ type Session = {
   url: string
   lessonName: string
   mode: 'dom' | 'screenshot' | 'auto'
+  autoRenderMatchThreshold: number
   lessonId: string
 }
 
@@ -95,10 +96,15 @@ function settingsFile(lessonsDir: string): string {
 
 async function readSettings(lessonsDir: string): Promise<StudioSettings> {
   try {
-    const parsed = JSON.parse(await readFile(settingsFile(lessonsDir), 'utf8')) as { browser?: string; channel?: string; executablePath?: string }
+    const parsed = JSON.parse(await readFile(settingsFile(lessonsDir), 'utf8')) as {
+      browser?: string
+      channel?: string
+      executablePath?: string
+      autoRenderMatchThreshold?: unknown
+    }
     return settingsFromSaved(parsed)
   } catch {
-    return { browser: 'chromium', executablePath: '' }
+    return settingsFromSaved({})
   }
 }
 
@@ -386,11 +392,19 @@ async function handleApi(
     return
   }
   if (request.method === 'PUT' && url.pathname === '/api/settings') {
-    const body = JSON.parse(await readBody(request)) as { browser?: string; executablePath?: string }
-    const settings: StudioSettings = {
+    const body = JSON.parse(await readBody(request)) as {
+      browser?: string
+      executablePath?: string
+      autoRenderMatchThreshold?: unknown
+    }
+    // Сохранение пути браузера из формы записи не передаёт порог — тогда оставляем сохранённый.
+    const prior = await readSettings(lessonsDir)
+    const settings: StudioSettings = settingsFromSaved({
       browser: browserChoice(body.browser),
       executablePath: body.executablePath ?? '',
-    }
+      autoRenderMatchThreshold:
+        body.autoRenderMatchThreshold !== undefined ? body.autoRenderMatchThreshold : prior.autoRenderMatchThreshold,
+    })
     await writeFile(settingsFile(lessonsDir), JSON.stringify(settings, null, 2))
     sendJson(response, 200, settings)
     return
@@ -588,6 +602,7 @@ async function handleApi(
       url?: string
       lessonName?: string
       mode?: 'dom' | 'screenshot' | 'auto'
+      autoRenderMatchThreshold?: unknown
       browser?: string
       executablePath?: string
     }
@@ -598,7 +613,14 @@ async function handleApi(
     }
     let settings: StudioSettings
     try {
-      settings = resolveRecordingRequest(body, await readSettings(lessonsDir))
+      const prior = await readSettings(lessonsDir)
+      const resolved = resolveRecordingRequest(body, prior)
+      settings = {
+        ...resolved,
+        autoRenderMatchThreshold: parseAutoRenderMatchThreshold(
+          body.autoRenderMatchThreshold !== undefined ? body.autoRenderMatchThreshold : prior.autoRenderMatchThreshold,
+        ),
+      }
     } catch (error) {
       sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) })
       return
@@ -613,6 +635,7 @@ async function handleApi(
       url: normalized.url,
       lessonName,
       mode: body.mode ?? 'auto',
+      autoRenderMatchThreshold: settings.autoRenderMatchThreshold,
       launch,
       capturesDir,
       listeners: [],
@@ -687,6 +710,7 @@ async function handleApi(
       url: current.url,
       lessonName: current.lessonName,
       mode: current.mode,
+      autoRenderMatchThreshold: current.autoRenderMatchThreshold,
       launch: current.launch,
       capturesDir,
       listeners: [],
@@ -715,6 +739,7 @@ async function openRecording(input: {
   url: string
   lessonName: string
   mode: 'dom' | 'screenshot' | 'auto'
+  autoRenderMatchThreshold?: number
   launch: BrowserLaunch
   capturesDir: string
   listeners: http.ServerResponse[]
@@ -728,6 +753,7 @@ async function openRecording(input: {
       lessonName: input.lessonName,
       lessonId,
       mode: input.mode,
+      autoRenderMatchThreshold: input.autoRenderMatchThreshold,
       capturesDir: input.capturesDir,
       headless: process.env.UITRAINER_HEADLESS === '1',
       channel: input.launch.channel,
@@ -756,6 +782,8 @@ async function openRecording(input: {
           url: input.url,
           lessonName: input.lessonName,
           mode: input.mode,
+          autoRenderMatchThreshold:
+            input.autoRenderMatchThreshold ?? settingsFromSaved({}).autoRenderMatchThreshold,
           lessonId,
         }
         broadcast(session, { type: input.event, steps: [] })

@@ -4,7 +4,17 @@ import path from 'node:path';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import type { Browser, Page } from 'playwright';
-import { buildInstruction, chooseRenderMode, selectExpectationFromRecording, type Hotspot, type Lesson, type LessonStep, type ScreenFidelity } from '../../shared/lesson.ts';
+import {
+  buildInstruction,
+  chooseRenderMode,
+  DEFAULT_AUTO_RENDER_MATCH_THRESHOLD,
+  parseAutoRenderMatchThreshold,
+  selectExpectationFromRecording,
+  type Hotspot,
+  type Lesson,
+  type LessonStep,
+  type ScreenFidelity,
+} from '../../shared/lesson.ts';
 import type { CaptureBundle, CaptureScreen } from '../capture/types.ts';
 import { applyHotspots, localizeHtml, readSnapshot, rebuildRrweb } from './html.ts';
 
@@ -294,6 +304,10 @@ export async function buildCapture(
   }
 
   const steps = lessonSteps(bundle);
+  const matchThreshold =
+    bundle.preferredRender === 'auto'
+      ? parseAutoRenderMatchThreshold(bundle.autoRenderMatchThreshold ?? DEFAULT_AUTO_RENDER_MATCH_THRESHOLD)
+      : undefined;
   const lesson: Lesson = {
     schemaVersion: 1,
     id: bundle.id,
@@ -322,7 +336,9 @@ export async function buildCapture(
       defaultRenderMode: chooseRenderMode(
         bundle.preferredRender ?? 'auto',
         fidelity.map((item) => item.chosenSimilarity),
+        matchThreshold ?? DEFAULT_AUTO_RENDER_MATCH_THRESHOLD,
       ),
+      ...(matchThreshold !== undefined ? { autoRenderMatchThreshold: matchThreshold } : {}),
     },
   };
   await writeFile(path.join(lessonDir, 'lesson.json'), JSON.stringify(lesson, null, 2));

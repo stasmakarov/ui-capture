@@ -127,7 +127,13 @@ npx uitrainer "https://zakupki.gov.ru/epz/main/public/home.html" \
   --executable-path "/Applications/Yandex.app/Contents/MacOS/Yandex"
 ```
 
-`--mode auto` (по умолчанию) оставляет разметку, если повтор похож на оригинал, и сам включает скриншоты, если среднее сходство по экранам урока ниже 85%.
+`--mode auto` (по умолчанию) оставляет разметку, если среднее сходство повторов по экранам не ниже порога, и сам включает скриншоты, если оно ниже. Порог по умолчанию **85%** (диапазон 0–100).
+
+```bash
+npx uitrainer "https://example.com" --lesson-name "Пример" --match-threshold 90
+```
+
+В студии то же значение задаётся при записи урока в режиме «Авто» (сохраняется в `lessons/.studio-settings.json` вместе с выбором браузера). В `lesson.json` поле `meta.autoRenderMatchThreshold` фиксирует порог, с которым собран урок.
 
 ## Платформа (M2): Jmix, публикация из студии
 

@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { parseAutoRenderMatchThreshold } from '../shared/lesson.ts'
 import { lessonIdFromName, recordInteractive } from './capture/interactive.ts'
 import { defaultHtml, publishCapture } from './pipeline/publish.ts'
 import { packHtml } from './pack/packHtml.ts'
@@ -10,7 +11,7 @@ type Mode = 'dom' | 'screenshot' | 'auto'
 const HELP = `uitrainer — запись урока с живого сайта и сборка тренажёра
 
 Запись (откроется окно браузера; остановите закрытием окна или Ctrl+C):
-  npx uitrainer <url> [--lesson-name "Найти извещение"] [--mode auto|dom|screenshot] [--out ./lessons]
+  npx uitrainer <url> [--lesson-name "Найти извещение"] [--mode auto|dom|screenshot] [--match-threshold 0-100] [--out ./lessons]
   npm run capture -- <url> --lesson-name "Найти извещение"
 
 Студия в браузере (запись, голос, правки, скачивание trainer.html):
@@ -166,6 +167,7 @@ async function main() {
   const lessonName = flag(argv, '--lesson-name') ?? parsed.hostname
   const lessonsDir = path.resolve(flag(argv, '--out') ?? './lessons')
   const mode = parseMode(flag(argv, '--mode'))
+  const autoRenderMatchThreshold = parseAutoRenderMatchThreshold(flag(argv, '--match-threshold'))
   const lessonId = lessonIdFromName(lessonName)
   console.log(`Запись «${lessonName}»`)
   console.log(url)
@@ -176,6 +178,7 @@ async function main() {
     lessonName,
     lessonId,
     mode,
+    autoRenderMatchThreshold: mode === 'auto' ? autoRenderMatchThreshold : undefined,
     capturesDir: path.resolve('captures'),
     headless: has(argv, '--headless'),
     channel: flag(argv, '--channel'),

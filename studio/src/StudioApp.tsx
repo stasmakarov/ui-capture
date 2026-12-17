@@ -665,6 +665,7 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
   const [chromium, setChromium] = useState<ChromiumStatus | null>(null)
   const [browser, setBrowser] = useState<BrowserChoice>('chromium')
   const [customPath, setCustomPath] = useState('')
+  const [matchThreshold, setMatchThreshold] = useState('85')
   const [browserHint, setBrowserHint] = useState(GOST_HINT)
   const [mics, setMics] = useState<MediaDeviceInfo[]>([])
   const [micId, setMicId] = useState('')
@@ -699,9 +700,16 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
       if (payload.hint) setBrowserHint(payload.hint)
     }).catch(() => undefined)
     void fetch('/api/settings').then(async (response) => {
-      const settings = await response.json() as { browser: BrowserChoice; executablePath: string }
+      const settings = await response.json() as {
+        browser: BrowserChoice
+        executablePath: string
+        autoRenderMatchThreshold?: number
+      }
       setBrowser(settings.browser)
       setCustomPath(settings.executablePath)
+      if (typeof settings.autoRenderMatchThreshold === 'number') {
+        setMatchThreshold(String(settings.autoRenderMatchThreshold))
+      }
     }).catch(() => undefined)
     return () => navigator.mediaDevices?.removeEventListener('devicechange', onChange)
   }, [])
@@ -779,6 +787,12 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
             return
           }
           setUrl(normalized.url)
+          const threshold = Number(matchThreshold)
+          if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100) {
+            setStartError('Порог сходства для режима «Авто» должен быть от 0 до 100')
+            requestAnimationFrame(() => startErrorRef.current?.scrollIntoView({ block: 'nearest' }))
+            return
+          }
           if (browser === 'custom') {
             const saved = await studioFetch('/api/settings', {
               method: 'PUT',
@@ -799,6 +813,7 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
               url: normalized.url,
               lessonName,
               mode,
+              autoRenderMatchThreshold: Math.round(threshold),
               browser,
             }),
           })
@@ -847,6 +862,21 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
             <option value="screenshot">Только скриншоты</option>
           </select>
         </label>
+        {mode === 'auto' && (
+          <label>Порог сходства для «Авто», %
+            <input
+              type="number"
+              name="matchThreshold"
+              min={0}
+              max={100}
+              value={matchThreshold}
+              onChange={(event) => setMatchThreshold(event.target.value)}
+            />
+          </label>
+        )}
+        {mode === 'auto' && (
+          <p className="hint wide">Среднее сходство повторов по экранам ниже порога — урок соберётся со скриншотами. По умолчанию 85.</p>
+        )}
         <label>Браузер для записи
           <select name="browser" value={browser} onChange={(event) => setBrowser(event.target.value as BrowserChoice)}>
             {browsers.map((item) => (

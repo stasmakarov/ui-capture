@@ -348,6 +348,11 @@
             "dom",
             "screenshot"
           ]
+        },
+        "autoRenderMatchThreshold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
         }
       }
     }

@@ -1,5 +1,17 @@
 export const LESSON_SCHEMA_VERSION = 1 as const;
 
+/** Порог среднего сходства (0–100 %) для режима `auto`: ниже — скриншоты, иначе DOM. */
+export const DEFAULT_AUTO_RENDER_MATCH_THRESHOLD = 85;
+
+export function parseAutoRenderMatchThreshold(value: unknown): number {
+  if (value === undefined || value === null || value === '') return DEFAULT_AUTO_RENDER_MATCH_THRESHOLD;
+  const numeric = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(numeric) || numeric < 0 || numeric > 100) {
+    throw new Error('Порог сходства для режима auto должен быть числом от 0 до 100');
+  }
+  return Math.round(numeric);
+}
+
 export type StepAction = 'input' | 'click' | 'select' | 'key';
 export type ConfirmKind = 'match' | 'enter';
 export type HotspotKind =
@@ -76,6 +88,8 @@ export type LessonMeta = {
   fidelity: ScreenFidelity[];
   warnings: string[];
   defaultRenderMode: 'dom' | 'screenshot';
+  /** Порог среднего сходства экранов (0–100 %) при сборке в режиме auto. */
+  autoRenderMatchThreshold?: number;
 };
 
 export type Lesson = {
@@ -549,6 +563,9 @@ export function parseLesson(data: unknown): Lesson {
       fidelity: Array.isArray(meta.fidelity) ? (meta.fidelity as ScreenFidelity[]) : [],
       warnings: Array.isArray(meta.warnings) ? meta.warnings.filter((item) => typeof item === 'string') : [],
       defaultRenderMode: meta.defaultRenderMode === 'screenshot' ? 'screenshot' : 'dom',
+      ...(typeof meta.autoRenderMatchThreshold === 'number'
+        ? { autoRenderMatchThreshold: parseAutoRenderMatchThreshold(meta.autoRenderMatchThreshold) }
+        : {}),
     },
   };
 }
@@ -556,10 +573,12 @@ export function parseLesson(data: unknown): Lesson {
 export function chooseRenderMode(
   preferred: 'dom' | 'screenshot' | 'auto',
   scores: number[],
+  matchThresholdPercent: number = DEFAULT_AUTO_RENDER_MATCH_THRESHOLD,
 ): 'dom' | 'screenshot' {
   if (preferred === 'screenshot') return 'screenshot';
   if (preferred === 'dom') return 'dom';
   if (scores.length === 0) return 'dom';
+  const threshold = parseAutoRenderMatchThreshold(matchThresholdPercent) / 100;
   const average = scores.reduce((sum, score) => sum + score, 0) / scores.length;
-  return average < 0.85 ? 'screenshot' : 'dom';
+  return average < threshold ? 'screenshot' : 'dom';
 }
