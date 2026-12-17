@@ -10,7 +10,7 @@ import { parseLaunchUrl } from '../../tools/studio/launchUrl.ts'
 import { flushLog, installConsoleFileHook, log } from '../../tools/studio/log.ts'
 import { isInsideOneDrive } from '../../tools/studio/studioPaths.ts'
 
-type StudioServer = { url: string; close: () => Promise<void> }
+type StudioServer = { url: string; secret: string; close: () => Promise<void> }
 
 let mainWindow: BrowserWindow | null = null
 let studio: StudioServer | null = null
@@ -179,7 +179,11 @@ async function handleLaunchUrl(raw: string): Promise<void> {
     if (!studio) return
     await fetch(new URL('/api/platform/link', studio.url), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Studio-Secret': studio.secret,
+        Origin: new URL(task.server).origin,
+      },
       body: JSON.stringify({ server: task.server, ticket: task.ticket, course: task.course }),
     })
     mainWindow?.loadURL(studio.url)
@@ -279,7 +283,7 @@ ipcMain.handle('desktop:saveSettings', async (_event, payload: { dataDir: string
         if (confirm.response !== 1) return { error: 'Перенос отменён' }
       }
       await mkdir(nextDir, { recursive: true })
-      for (const name of ['lessons', 'captures']) {
+      for (const name of ['lessons', 'captures', '.studio-platform.json']) {
         const from = path.join(config.dataDir, name)
         if (existsSync(from)) await cp(from, path.join(nextDir, name), { recursive: true })
       }

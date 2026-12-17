@@ -27,8 +27,9 @@ import java.util.UUID;
 public class StudioLaunch {
 
     /**
-     * Сначала схема uitrainer://, затем (если окно не потеряло фокус) пинг локальной студии
-     * и передача ей того же задания через её API. Возвращает scheme | local | none.
+     * Сначала схема uitrainer://, затем (если окно не потеряло фокус) пинг локальной студии.
+     * Задание передаётся в адресе страницы студии: чужая страница не может вызвать изменяющий API,
+     * у студии свой секрет на этот запуск. Возвращает scheme | local | none.
      */
     static final String LAUNCH_JS = """
             const link = $0, server = $1, ticket = $2, course = $3, studio = $4, forceFallback = $5;
@@ -49,11 +50,11 @@ public class StudioLaunch {
                 if (left && !forceFallback) { resolve('scheme'); return; }
                 try {
                   await fetch(studio + '/api/health', { mode: 'no-cors', cache: 'no-store' });
-                  await fetch(studio + '/api/platform/link', {
-                    method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' },
-                    body: JSON.stringify({ server, ticket, course })
-                  });
-                  window.open(studio + '/?linked=1', '_blank');
+                  const target = new URL(studio);
+                  target.searchParams.set('server', server);
+                  target.searchParams.set('ticket', ticket);
+                  target.searchParams.set('course', course || '');
+                  window.open(target.toString(), '_blank');
                   resolve('local');
                 } catch (e) {
                   resolve('none');

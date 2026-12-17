@@ -2,7 +2,7 @@ import { autoUpdater, type UpdateInfo, type ProgressInfo } from 'electron-update
 import { app, BrowserWindow, dialog } from 'electron'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import path from 'node:path'
+import { legacyPlatformFile, platformFile } from '../../tools/studio/platformFile.ts'
 
 const SIX_HOURS = 6 * 60 * 60 * 1000
 
@@ -109,14 +109,17 @@ function sendProgress(payload: { version: string; percent: number } | null): voi
 }
 
 async function platformServer(lessonsDir: string): Promise<string | null> {
-  const file = path.join(lessonsDir, '.studio-platform.json')
-  if (!existsSync(file)) return null
-  try {
-    const parsed = JSON.parse(await readFile(file, 'utf8')) as { server?: string }
-    return parsed.server?.replace(/\/+$/, '') || null
-  } catch {
-    return null
+  for (const file of [platformFile(lessonsDir), legacyPlatformFile(lessonsDir)]) {
+    if (!existsSync(file)) continue
+    try {
+      const parsed = JSON.parse(await readFile(file, 'utf8')) as { server?: string }
+      const server = parsed.server?.replace(/\/+$/, '')
+      if (server) return server
+    } catch {
+      /* пробуем следующее место */
+    }
   }
+  return null
 }
 
 async function applyFeed(lessonsDir: string): Promise<void> {
