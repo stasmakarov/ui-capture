@@ -139,6 +139,39 @@ export function resolveHeadlessLaunch(
   return first
 }
 
+function requestedBrowser(value: string | undefined): BrowserId {
+  if (value === 'chrome' || value === 'yandex' || value === 'custom' || value === 'chromium') return value
+  return 'chromium'
+}
+
+/**
+ * Путь к браузеру для записи не берётся произвольно из тела HTTP-запроса.
+ * Для chrome/yandex/chromium — только путь из списка найденных браузеров.
+ * Для «другого» — только путь, уже записанный в локальных настройках.
+ * Если в запросе передан путь найденного браузера, выбирается этот браузер из списка.
+ */
+export function resolveRecordingRequest(
+  requested: { browser?: string; executablePath?: string },
+  saved: StudioSettings,
+  options: BrowserOption[] = detectBrowsers(),
+): StudioSettings {
+  const browser = requestedBrowser(requested.browser)
+  const supplied = (requested.executablePath ?? '').trim()
+  const savedPath = saved.executablePath.trim()
+  if (browser !== 'custom') {
+    const known = options.find((item) => item.id === browser)
+    const allowedPath = known?.executablePath ?? ''
+    if (supplied && supplied !== allowedPath) {
+      throw new Error('Путь к браузеру нельзя передать в запросе. Для выбранного браузера используется найденный путь.')
+    }
+    return { browser, executablePath: '' }
+  }
+  if (!supplied || supplied === savedPath) return { browser: 'custom', executablePath: savedPath }
+  const listed = options.find((item) => item.id !== 'custom' && item.id !== 'chromium' && item.executablePath === supplied)
+  if (listed) return { browser: listed.id, executablePath: '' }
+  throw new Error('Путь к браузеру нельзя передать в запросе. Укажите его в локальных настройках студии или выберите найденный браузер.')
+}
+
 export function assertRecordingBrowser(
   choice: BrowserId,
   customPath: string,
