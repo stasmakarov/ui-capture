@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -18,6 +19,7 @@ import java.util.UUID;
 /**
  * REST для студии.
  * POST /api/lessons/import — .lesson.zip (тело application/zip или multipart поле file), Bearer-токен студии.
+ * Токен проверяется до чтения тела. Размер ограничен {@code uitrainer.import.max-upload-size} (по умолчанию 300 МБ).
  * POST /api/studio/exchange — обмен одноразового тикета на токен студии.
  * GET  /api/studio/whoami — проверка токена.
  */
@@ -28,34 +30,69 @@ public class StudioApiController {
     private final StudioTokenService tokenService;
     private final LessonImportService importService;
     private final SystemAuthenticator systemAuthenticator;
+    private final ImportUploadLimit uploadLimit;
 
-    public StudioApiController(StudioTokenService tokenService, LessonImportService importService, SystemAuthenticator systemAuthenticator) {
+    public StudioApiController(StudioTokenService tokenService, LessonImportService importService,
+                               SystemAuthenticator systemAuthenticator, ImportUploadLimit uploadLimit) {
         this.tokenService = tokenService;
         this.importService = importService;
         this.systemAuthenticator = systemAuthenticator;
+        this.uploadLimit = uploadLimit;
     }
 
     @PostMapping(value = "/lessons/import", consumes = {"application/zip", "application/x-zip-compressed", MediaType.APPLICATION_OCTET_STREAM_VALUE})
-    public ResponseEntity<Map<String, Object>> importRaw(@RequestBody byte[] body, HttpServletRequest request) {
-        return doImport(body, request);
+    public ResponseEntity<Map<String, Object>> importRaw(HttpServletRequest request) {
+        Optional<String> username = authenticated(request);
+        if (username.isEmpty()) return unauthorized();
+        if (request.getContentLengthLong() > uploadLimit.maxBytes()) return tooLarge();
+        try {
+            return doImport(LimitedByteReader.read(request.getInputStream(), uploadLimit.maxBytes()), username.get(), request);
+        } catch (UploadTooLargeException e) {
+            return tooLarge();
+        } catch (IOException e) {
+            return ApiJson.error(HttpStatus.BAD_REQUEST, "Не удалось прочитать пакет");
+        }
     }
 
     @PostMapping(value = "/lessons/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Map<String, Object>> importMultipart(@RequestParam("file") MultipartFile file, HttpServletRequest request) throws IOException {
-        return doImport(file.getBytes(), request);
+    public ResponseEntity<Map<String, Object>> importMultipart(@RequestParam("file") MultipartFile file, HttpServletRequest request) {
+        Optional<String> username = authenticated(request);
+        if (username.isEmpty()) return unauthorized();
+        if (file.getSize() > uploadLimit.maxBytes() || request.getContentLengthLong() > uploadLimit.maxBytes()) return tooLarge();
+        byte[] body;
+        try (InputStream in = file.getInputStream()) {
+            body = LimitedByteReader.read(in, uploadLimit.maxBytes());
+        } catch (UploadTooLargeException e) {
+            return tooLarge();
+        } catch (IOException e) {
+            return ApiJson.error(HttpStatus.BAD_REQUEST, "Не удалось прочитать пакет");
+        }
+        return doImport(body, username.get(), request);
     }
 
-    private ResponseEntity<Map<String, Object>> doImport(byte[] body, HttpServletRequest request) {
-        Optional<String> username = systemAuthenticator.withSystem(() -> tokenService.authenticate(bearer(request)));
-        if (username.isEmpty()) return error(HttpStatus.UNAUTHORIZED, "Нужен действующий токен студии в заголовке Authorization: Bearer …");
+    private Optional<String> authenticated(HttpServletRequest request) {
+        Object preset = request.getAttribute(LessonImportGuardFilter.AUTHENTICATED_USER);
+        if (preset instanceof String username && !username.isBlank()) return Optional.of(username);
+        return systemAuthenticator.withSystem(() -> tokenService.authenticate(LessonImportGuardFilter.bearer(request)));
+    }
+
+    private ResponseEntity<Map<String, Object>> unauthorized() {
+        return ApiJson.error(HttpStatus.UNAUTHORIZED, LessonImportGuardFilter.UNAUTHORIZED_MESSAGE);
+    }
+
+    private ResponseEntity<Map<String, Object>> tooLarge() {
+        return ApiJson.error(HttpStatus.PAYLOAD_TOO_LARGE, uploadLimit.tooLargeMessage());
+    }
+
+    private ResponseEntity<Map<String, Object>> doImport(byte[] body, String username, HttpServletRequest request) {
         UUID courseId;
         try {
             courseId = courseId(request);
         } catch (IllegalArgumentException e) {
-            return error(HttpStatus.BAD_REQUEST, "Некорректный идентификатор курса");
+            return ApiJson.error(HttpStatus.BAD_REQUEST, "Некорректный идентификатор курса");
         }
         try {
-            ImportResult result = systemAuthenticator.withUser(username.get(),
+            ImportResult result = systemAuthenticator.withUser(username,
                     () -> importService.importPackage(body, courseId, request.getHeader("X-Studio-Version")));
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("lessonId", result.lesson().getId());
@@ -68,9 +105,9 @@ public class StudioApiController {
             out.put("url", "/lessons/" + result.lesson().getId());
             return ResponseEntity.status(HttpStatus.CREATED).body(out);
         } catch (PackageException e) {
-            return error(HttpStatus.BAD_REQUEST, e.getMessage());
+            return ApiJson.error(HttpStatus.BAD_REQUEST, e.getMessage());
         } catch (AccessException e) {
-            return error(HttpStatus.FORBIDDEN, e.getMessage());
+            return ApiJson.error(HttpStatus.FORBIDDEN, e.getMessage());
         }
     }
 
@@ -91,24 +128,18 @@ public class StudioApiController {
             out.put("expiresAt", exchange.expiresAt() == null ? null : exchange.expiresAt().toString());
             return ResponseEntity.ok(out);
         } catch (AccessException e) {
-            return error(HttpStatus.FORBIDDEN, e.getMessage());
+            return ApiJson.error(HttpStatus.FORBIDDEN, e.getMessage());
         }
     }
 
     @GetMapping("/studio/whoami")
     public ResponseEntity<Map<String, Object>> whoami(HttpServletRequest request) {
-        Optional<StudioTokenService.Identity> identity = systemAuthenticator.withSystem(() -> tokenService.identify(bearer(request)));
-        if (identity.isEmpty()) return error(HttpStatus.UNAUTHORIZED, "Токен студии недействителен или отозван");
+        Optional<StudioTokenService.Identity> identity = systemAuthenticator.withSystem(() -> tokenService.identify(LessonImportGuardFilter.bearer(request)));
+        if (identity.isEmpty()) return ApiJson.error(HttpStatus.UNAUTHORIZED, "Токен студии недействителен или отозван");
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("username", identity.get().username());
         out.put("displayName", identity.get().displayName());
         return ResponseEntity.ok(out);
-    }
-
-    private static String bearer(HttpServletRequest request) {
-        String header = request.getHeader("Authorization");
-        if (header == null || !header.regionMatches(true, 0, "Bearer ", 0, 7)) return null;
-        return header.substring(7).trim();
     }
 
     private static UUID courseId(HttpServletRequest request) {
@@ -117,10 +148,4 @@ public class StudioApiController {
         return value == null || value.isBlank() ? null : UUID.fromString(value.trim());
     }
 
-    private static ResponseEntity<Map<String, Object>> error(HttpStatus status, String message) {
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("error", message);
-        out.put("status", status.value());
-        return ResponseEntity.status(status).body(out);
-    }
 }

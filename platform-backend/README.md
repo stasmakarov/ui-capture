@@ -34,7 +34,7 @@ SPRING_PROFILES_ACTIVE=dev,local ./gradlew bootRun
 URL/логин/пароль приложения: `main.datasource.*` / `UITRAINER_DB_URL`, `UITRAINER_DB_USER`, `UITRAINER_DB_PASSWORD`
 (по умолчанию `uicapture` / `uicapture` на `localhost:5432/uicapture`). На сервере профили `dev`/`local` не включают;
 настройка только переменными `UITRAINER_DB_URL`, `UITRAINER_DB_USER`, `UITRAINER_DB_PASSWORD`, `UITRAINER_FILES_DIR`,
-`UITRAINER_PUBLIC_URL`, `UITRAINER_STUDIO_*`, `PORT`. Тесты читают `application-test.properties` (`UITRAINER_TEST_DB_URL`),
+`UITRAINER_PUBLIC_URL`, `UITRAINER_STUDIO_*`, `UITRAINER_IMPORT_MAX_UPLOAD_SIZE`, `PORT`. Тесты читают `application-test.properties` (`UITRAINER_TEST_DB_URL`),
 не `application-local.properties`. Другой логин/пароль для тестов — через `UITRAINER_DB_USER` / `UITRAINER_DB_PASSWORD`.
 
 Если admin-подключение не удалось, в лог пишется предупреждение, и старт продолжается
