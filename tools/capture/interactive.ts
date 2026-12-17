@@ -9,6 +9,14 @@ import type { CaptureAction, CaptureBundle, CaptureScreen, DescribedElement, Sav
 import { removeScreenFiles, shouldRecaptureAfterUndo, undoLastAction } from './undo.ts';
 
 const VIEWPORT = { width: 1280, height: 800 };
+const LAUNCH_ARGS = [
+  '--disable-background-networking',
+  '--disable-component-update',
+  '--disable-sync',
+  '--disable-default-apps',
+  '--no-first-run',
+  '--disable-breakpad',
+];
 
 type TrainerApi = {
   describe: (el: Element) => DescribedElement;
@@ -43,12 +51,20 @@ export const recorderScript = `
     const report = window.__trainerReport;
     if (typeof report === 'function') void report(payload);
   };
+  const isPassword = (el) => {
+    if (!el || el.tagName !== 'INPUT') return false;
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    if (type === 'password') return true;
+    const autocomplete = (el.getAttribute('autocomplete') || '').toLowerCase();
+    return autocomplete.includes('current-password') || autocomplete.includes('new-password');
+  };
   const changedInputs = () => {
     const api = window.__trainer;
     const base = window.__trainerBaseline || {};
     if (!api) return [];
     const found = [];
     for (const el of document.querySelectorAll('input, textarea')) {
+      if (isPassword(el)) continue;
       const type = (el.getAttribute('type') || 'text').toLowerCase();
       if (['button', 'submit', 'checkbox', 'radio', 'hidden', 'image', 'reset', 'file'].includes(type)) continue;
       const described = api.describe(el);
@@ -63,6 +79,7 @@ export const recorderScript = `
     const map = {};
     if (!api) return;
     for (const el of document.querySelectorAll('input, textarea, select')) {
+      if (isPassword(el)) continue;
       const described = api.describe(el);
       map[described.hotspotId] = { value: 'value' in el ? String(el.value) : '' };
     }
@@ -88,6 +105,7 @@ export const recorderScript = `
     if (event.key !== 'Enter' || !window.__trainer) return;
     const target = event.target;
     if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+    if (isPassword(target)) return;
     push({
       type: 'fill',
       described: window.__trainer.describe(target),
@@ -170,29 +188,117 @@ function trackAssets(context: BrowserContext, netDir: string, assets: SavedAsset
 }
 
 async function launchBrowser(choice: LaunchChoice): Promise<Browser> {
-  const args = [
-    '--disable-background-networking',
-    '--disable-component-update',
-    '--disable-sync',
-    '--disable-default-apps',
-    '--no-first-run',
-    '--disable-breakpad',
-  ];
   try {
     if (choice.executablePath) {
-      return await chromium.launch({ headless: choice.headless, executablePath: choice.executablePath, args });
+      return await chromium.launch({ headless: choice.headless, executablePath: choice.executablePath, args: LAUNCH_ARGS });
     }
     if (choice.channel) {
       return await chromium.launch({
         headless: choice.headless,
         channel: choice.channel as 'chrome',
-        args,
+        args: LAUNCH_ARGS,
       });
     }
-    return await chromium.launch({ headless: choice.headless, args });
+    return await chromium.launch({ headless: choice.headless, args: LAUNCH_ARGS });
   } catch (error) {
     throw new Error(explainLaunchError(error));
   }
+}
+
+type RecordingHost = {
+  context: BrowserContext;
+  close: () => Promise<void>;
+  isConnected: () => boolean;
+  onDisconnected: (listener: () => void) => void;
+};
+
+async function launchRecordingHost(options: RecordOptions): Promise<RecordingHost> {
+  if (options.persistentProfile) {
+    const profileDir = options.profileDir;
+    if (!profileDir) throw new Error('Не задан каталог профиля браузера');
+    try {
+      await mkdir(profileDir, { recursive: true });
+      const context = await chromium.launchPersistentContext(profileDir, {
+        viewport: VIEWPORT,
+        locale: 'ru-RU',
+        deviceScaleFactor: 1,
+        headless: options.headless,
+        channel: options.channel,
+        executablePath: options.executablePath,
+        args: LAUNCH_ARGS,
+      });
+      let open = true;
+      context.on('close', () => {
+        open = false;
+      });
+      return {
+        context,
+        close: async () => {
+          if (!open) return;
+          open = false;
+          await context.close().catch(() => undefined);
+        },
+        isConnected: () => open,
+        onDisconnected: (listener) => {
+          context.on('close', () => listener());
+        },
+      };
+    } catch (error) {
+      throw new Error(explainLaunchError(error));
+    }
+  }
+  const browser = await launchBrowser(options);
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    locale: 'ru-RU',
+    deviceScaleFactor: 1,
+  });
+  return {
+    context,
+    close: async () => {
+      if (browser.isConnected()) await browser.close().catch(() => undefined);
+    },
+    isConnected: () => browser.isConnected(),
+    onDisconnected: (listener) => {
+      browser.on('disconnected', () => listener());
+    },
+  };
+}
+
+function isPasswordAutocomplete(autocomplete: string | undefined): boolean {
+  const value = autocomplete?.toLowerCase() ?? '';
+  return value.includes('current-password') || value.includes('new-password');
+}
+
+export function maskPasswordInputValue(
+  described: { inputType?: string; autocomplete?: string },
+  value: string,
+): string {
+  if (described.inputType?.toLowerCase() === 'password') return '';
+  if (isPasswordAutocomplete(described.autocomplete)) return '';
+  return value;
+}
+
+function maskRecordedValue(
+  stored: { inputType?: string; autocomplete?: string },
+  incoming: { inputType?: string; autocomplete?: string },
+  value: string,
+): string {
+  const inputType = [stored.inputType, incoming.inputType].find((item) => item?.toLowerCase() === 'password')
+    ?? stored.inputType
+    ?? incoming.inputType;
+  const autocomplete = [stored.autocomplete, incoming.autocomplete].find((item) => isPasswordAutocomplete(item))
+    ?? stored.autocomplete
+    ?? incoming.autocomplete;
+  return maskPasswordInputValue({ inputType, autocomplete }, value);
+}
+
+function logWithoutSecrets(line: string, secrets: string[]): void {
+  let safe = line;
+  for (const secret of secrets) {
+    if (secret) safe = safe.split(secret).join('');
+  }
+  console.log(safe);
 }
 
 async function captureScreen(
@@ -271,6 +377,11 @@ export type RecordOptions = {
   headless: boolean;
   channel?: string;
   executablePath?: string;
+  /** Не снимать s1 и не писать действия, пока не вызван beginRecording. */
+  waitForStart?: boolean;
+  /** Запуск через launchPersistentContext. Каталог задаёт только сервер. */
+  persistentProfile?: boolean;
+  profileDir?: string;
   onReady?: (page: Page) => Promise<void>;
   onAction?: (action: CaptureAction) => void;
   onSession?: (controls: RecordingControls) => void;
@@ -282,6 +393,8 @@ export type RecordingControls = {
   stop: () => Promise<void>;
   setPaused: (paused: boolean) => void;
   undoLast: () => Promise<UndoResult>;
+  /** Снимает s1 и включает запись. Повторный вызов ничего не делает. */
+  beginRecording: () => Promise<void>;
 };
 
 export async function prepareCaptureDir(capturesDir: string, lessonId: string): Promise<string> {
@@ -297,12 +410,8 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
   const netDir = path.join(captureDir, 'net');
   const script = await loadInpageScript();
   const assets: SavedAsset[] = [];
-  const browser = await launchBrowser(options);
-  const context = await browser.newContext({
-    viewport: VIEWPORT,
-    locale: 'ru-RU',
-    deviceScaleFactor: 1,
-  });
+  const host = await launchRecordingHost(options);
+  const context = host.context;
   const flushAssets = trackAssets(context, netDir, assets);
   const seen = new Set<string>();
   const pending: Array<Reported & { page: Page }> = [];
@@ -313,7 +422,10 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
   let currentPage: Page | null = null;
   let currentPrint = '';
   let active: Page | null = null;
-  let paused = false;
+  let paused = options.waitForStart === true;
+  let recordingStarted = false;
+  let polling = true;
+  let pulls = 0;
   let timer: NodeJS.Timeout | undefined;
   let chain = Promise.resolve();
   let schedule = () => {};
@@ -330,29 +442,47 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
   await context.exposeBinding('__trainerReport', (source: { page: Page }, payload: Reported) => {
     rememberEvent(source.page, payload);
   });
+  await context.exposeBinding('__trainerFocus', (source: { page: Page }) => {
+    active = source.page;
+  });
   await context.addInitScript(script);
   await context.addInitScript(recorderScript);
+  await context.addInitScript(`(() => {
+    window.addEventListener('focus', () => {
+      const mark = window.__trainerFocus;
+      if (typeof mark === 'function') void mark();
+    });
+  })();`);
   const watchPage = (next: Page) => {
     if (pages.has(next)) return;
     pages.add(next);
     active = next;
+    next.on('framenavigated', (frame) => {
+      if (frame === next.mainFrame()) active = next;
+    });
     next.on('close', () => {
       pages.delete(next);
       if (active === next) active = [...pages].at(-1) ?? null;
-      if (pages.size === 0 && browser.isConnected()) void browser.close();
+      if (pages.size === 0 && host.isConnected()) void host.close();
     });
   };
   context.on('page', watchPage);
-  const page = await context.newPage();
+  const page = context.pages()[0] ?? await context.newPage();
   watchPage(page);
   const pullQueue = async (target: Page) => {
-    if (target.isClosed()) return;
-    const batch = await target.evaluate(() => {
-      const queue = (window as Window & { __trainerQueue?: Reported[] }).__trainerQueue ?? [];
-      (window as Window & { __trainerQueue?: Reported[] }).__trainerQueue = [];
-      return queue;
-    }).catch(() => [] as Reported[]);
-    for (const item of batch) rememberEvent(target, item);
+    pulls += 1;
+    try {
+      if (target.isClosed()) return;
+      const batch = await target.evaluate(() => {
+        const queue = (window as Window & { __trainerQueue?: Reported[] }).__trainerQueue ?? [];
+        (window as Window & { __trainerQueue?: Reported[] }).__trainerQueue = [];
+        return queue;
+      }).catch(() => [] as Reported[]);
+      if (paused || (options.waitForStart === true && !recordingStarted)) return;
+      for (const item of batch) rememberEvent(target, item);
+    } finally {
+      pulls -= 1;
+    }
   };
 
   const adopt = async (target: Page, options?: { linkPrevious?: boolean }) => {
@@ -389,13 +519,16 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
       const screen = current;
       if (!screen) continue;
       const fills = event.type === 'click' ? event.changedInputs : [];
+      const secrets: string[] = [];
       for (const input of fills) {
         const described = remember(screen, input.described);
+        const value = maskRecordedValue(described, input.described, input.value);
+        if (value !== input.value) secrets.push(input.value);
         actions.push({
           screenId: screen.id,
           kind: 'fill',
           confirm: 'match',
-          value: input.value,
+          value,
           hotspotId: described.hotspotId,
           selector: described.selector,
           label: described.label,
@@ -403,16 +536,18 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
           nextScreenId: null,
           prelude: false,
         });
-        console.log(`  ввод «${input.value}» в «${described.label}»`);
+        logWithoutSecrets(`  ввод «${value}» в «${described.label}»`, secrets);
         options.onAction?.(actions[actions.length - 1]!);
       }
       const described = remember(screen, event.described);
+      const value = maskRecordedValue(described, event.described, event.value);
+      if (value !== event.value) secrets.push(event.value);
       const selectText = event.type === 'select' ? (event.text ?? '') : undefined;
       actions.push({
         screenId: screen.id,
         kind: event.type === 'fill' ? 'fill' : event.type === 'select' ? 'select' : 'click',
         confirm: event.type === 'fill' ? event.confirm : null,
-        value: event.value,
+        value,
         ...(selectText !== undefined ? { text: selectText } : {}),
         hotspotId: described.hotspotId,
         selector: described.selector,
@@ -421,7 +556,7 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
         nextScreenId: null,
         prelude: false,
       });
-      console.log(`  ${event.type} «${described.label}»`);
+      logWithoutSecrets(`  ${event.type} «${described.label}»`, secrets);
       options.onAction?.(actions[actions.length - 1]!);
     }
     const target = currentPage && !currentPage.isClosed() ? currentPage : active;
@@ -445,10 +580,70 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
   };
 
   const poll = setInterval(() => {
+    if (!polling) return;
     void (async () => {
       for (const target of [...pages]) await pullQueue(target);
     })().catch(() => undefined);
   }, 250);
+
+  const settlePulls = async () => {
+    polling = false;
+    for (let i = 0; i < 50 && pulls > 0; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+
+  const discardQueues = async () => {
+    pending.length = 0;
+    for (const target of [...pages]) {
+      if (target.isClosed()) continue;
+      await target.evaluate(() => {
+        const queue = (window as Window & { __trainerQueue?: unknown[] }).__trainerQueue;
+        if (queue) queue.length = 0;
+      }).catch(() => undefined);
+    }
+  };
+
+  const focusedOpenPage = async (): Promise<Page | null> => {
+    const open = [...pages].filter((item) => !item.isClosed());
+    for (const item of [...open].reverse()) {
+      const focused = await item.evaluate(() => document.hasFocus()).catch(() => false);
+      if (focused) return item;
+    }
+    if (active && !active.isClosed()) return active;
+    return open.at(-1) ?? null;
+  };
+
+  const captureStartScreen = async (target: Page) => {
+    const screen = await captureScreen(target, captureDir, 's1', flushAssets);
+    screens.push(screen);
+    current = screen;
+    currentPage = target;
+    currentPrint = await fingerprint(target).catch(() => target.url());
+    prints.set(screen.id, currentPrint);
+    console.log(`Стартовый экран: «${screen.title}»`);
+  };
+
+  const beginRecording = (): Promise<void> => {
+    const run = async () => {
+      if (recordingStarted) return;
+      await settlePulls();
+      try {
+        const target = await focusedOpenPage();
+        if (!target) throw new Error('Браузер закрыт до начала записи');
+        await discardQueues();
+        await captureStartScreen(target);
+        recordingStarted = true;
+        await discardQueues();
+        paused = false;
+      } finally {
+        polling = true;
+      }
+    };
+    const task = chain.then(run);
+    chain = task.then(() => undefined, () => undefined);
+    return task;
+  };
 
   try {
     try {
@@ -457,16 +652,14 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
       throw new Error(explainOpenError(error, options.url));
     }
     await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => undefined);
-    current = await captureScreen(page, captureDir, 's1', flushAssets);
-    screens.push(current);
-    currentPage = page;
-    currentPrint = await fingerprint(page).catch(() => page.url());
-    prints.set(current.id, currentPrint);
-    if (pending.length) schedule();
-    console.log(`Стартовый экран: «${current.title}»`);
+    if (!options.waitForStart) {
+      await captureStartScreen(page);
+      recordingStarted = true;
+      if (pending.length) schedule();
+    }
     options.onSession?.({
       stop: async () => {
-        if (browser.isConnected()) await browser.close();
+        await host.close();
       },
       setPaused: (value) => {
         paused = value;
@@ -504,22 +697,23 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
           }
           return { undone: true, removedScreenId: null, recapturedScreenId: null };
         };
-        const pending = chain.then(run);
-        chain = pending.then(() => undefined, () => undefined);
-        return pending;
+        const queued = chain.then(run);
+        chain = queued.then(() => undefined, () => undefined);
+        return queued;
       },
+      beginRecording,
     });
 
     const finished = new Promise<void>((resolve) => {
-      browser.on('disconnected', () => resolve());
+      host.onDisconnected(() => resolve());
     });
     const onSigint = () => {
       console.log('\nОстанавливаю запись…');
-      void browser.close();
+      void host.close();
     };
     process.on('SIGINT', onSigint);
     if (options.onReady) await options.onReady(page);
-    if (browser.isConnected()) await finished;
+    if (host.isConnected()) await finished;
     process.off('SIGINT', onSigint);
     if (timer) clearTimeout(timer);
     timer = undefined;
@@ -528,9 +722,13 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
   } finally {
     clearInterval(poll);
     await flushAssets().catch(() => undefined);
-    if (browser.isConnected()) await browser.close().catch(() => undefined);
+    if (host.isConnected()) await host.close();
   }
 
+  if (!recordingStarted) {
+    await rm(captureDir, { recursive: true, force: true }).catch(() => undefined);
+    return captureDir;
+  }
   if (!current || screens.length === 0) throw new Error('Не удалось сохранить ни одного экрана');
   const bundle: CaptureBundle = {
     id: options.lessonId,

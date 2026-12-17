@@ -12,14 +12,14 @@ import { buildCapture, writeCatalog } from '../builder/build.ts'
 import { serveLessons } from '../builder/staticServer.ts'
 import { packHtml } from '../pack/packHtml.ts'
 import { exportLessonPackage, importLessonPackage } from '../package/lessonPackage.ts'
-import { assertRecordingBrowser, chromiumInstalled, detectBrowsers, gostBrowserHint, launchHeadless, resolveRecordingRequest, settingsFromSaved, type BrowserId, type BrowserLaunch, type StudioSettings } from './browsers.ts'
+import { assertRecordingBrowser, chromiumInstalled, detectBrowsers, gostBrowserHint, launchHeadless, rejectClientProfilePath, resolveRecordingRequest, settingsFromSaved, type BrowserId, type BrowserLaunch, type StudioSettings } from './browsers.ts'
 import { createStudioSecret, isLoopbackHost, isMutatingMethod, isStudioLoopbackOrigin, rejectUnauthenticatedMutation } from './localAuth.ts'
 import { exchangeTicket, forgetPlatformLink, migratePlatformFile, normalizeServer, publicLink, publishLesson, readPlatformLink } from './platform.ts'
 import { hasDotSegment, isInsideRoot } from './safePath.ts'
 import { attachStepAudio, lessonFile } from './attachAudio.ts'
 import { withLessonLock, writeLessonAtomic } from './lessonLock.ts'
 import { log } from './log.ts'
-import { isInsideOneDrive } from './studioPaths.ts'
+import { isInsideOneDrive, studioBrowserProfileDir } from './studioPaths.ts'
 import { configureTranscribeQueue, transcribeQueue } from './transcribeQueue.ts'
 import { downloadWhisper, onWhisperStatus, refreshWhisperModelBytes, whisperModelDir, whisperStatus } from './transcribe.ts'
 import { loadInpageScript } from '../capture/inpageBundle.ts'
@@ -74,12 +74,17 @@ type LiveStep = {
   at: number
 }
 
+type SessionState = 'waiting' | 'recording'
+
 type Session = {
   controls: RecordingControls
   done: Promise<string>
   steps: LiveStep[]
   listeners: http.ServerResponse[]
   paused: boolean
+  state: SessionState
+  waitForStart: boolean
+  persistentProfile: boolean
   launch: BrowserLaunch
   url: string
   lessonName: string
@@ -396,6 +401,14 @@ async function handleApi(
       browser?: string
       executablePath?: string
       autoRenderMatchThreshold?: unknown
+      persistentProfile?: unknown
+      profilePath?: unknown
+    }
+    try {
+      rejectClientProfilePath(body)
+    } catch (error) {
+      sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) })
+      return
     }
     // Сохранение пути браузера из формы записи не передаёт порог — тогда оставляем сохранённый.
     const prior = await readSettings(lessonsDir)
@@ -404,6 +417,7 @@ async function handleApi(
       executablePath: body.executablePath ?? '',
       autoRenderMatchThreshold:
         body.autoRenderMatchThreshold !== undefined ? body.autoRenderMatchThreshold : prior.autoRenderMatchThreshold,
+      persistentProfile: body.persistentProfile !== undefined ? body.persistentProfile : prior.persistentProfile,
     })
     await writeFile(settingsFile(lessonsDir), JSON.stringify(settings, null, 2))
     sendJson(response, 200, settings)
@@ -587,7 +601,8 @@ async function handleApi(
     if (!session) {
       response.write(`data: ${JSON.stringify({ type: 'idle' })}\n\n`)
     } else {
-      response.write(`data: ${JSON.stringify({ type: 'ready', steps: session.steps, paused: session.paused })}\n\n`)
+      const type = session.state === 'waiting' ? 'waiting' : 'ready'
+      response.write(`data: ${JSON.stringify({ type, steps: session.steps, paused: session.paused, state: session.state })}\n\n`)
       session.listeners.push(response)
     }
     request.on('close', () => {
@@ -605,6 +620,9 @@ async function handleApi(
       autoRenderMatchThreshold?: unknown
       browser?: string
       executablePath?: string
+      waitForStart?: unknown
+      persistentProfile?: unknown
+      profilePath?: unknown
     }
     const normalized = normalizeStartUrl(body.url ?? '')
     if ('error' in normalized) {
@@ -628,8 +646,10 @@ async function handleApi(
     await writeFile(settingsFile(lessonsDir), JSON.stringify(settings, null, 2))
     const launch = assertRecordingBrowser(settings.browser, settings.executablePath)
     const lessonName = body.lessonName?.trim() || new URL(normalized.url).hostname
+    const waitForStart = body.waitForStart !== false
+    const persistentProfile = settings.persistentProfile === true
     const startedAt = Date.now()
-    log.info('Старт записи', { url: normalized.url, browser: launch.channel ?? launch.executablePath, lessonName })
+    log.info('Старт записи', { url: normalized.url, browser: launch.channel ?? launch.executablePath, lessonName, waitForStart, persistentProfile })
     try {
     const lessonId = await openRecording({
       url: normalized.url,
@@ -640,6 +660,9 @@ async function handleApi(
       capturesDir,
       listeners: [],
       event: 'ready',
+      waitForStart,
+      persistentProfile,
+      profileDir: persistentProfile ? studioBrowserProfileDir(path.dirname(lessonsDir)) : undefined,
     })
     sendJson(response, 200, { ok: true, lessonId })
     log.info('Запись открыта', { lessonId, ms: Date.now() - startedAt })
@@ -649,19 +672,45 @@ async function handleApi(
     }
     return
   }
+  if (request.method === 'POST' && url.pathname === '/api/record/begin') {
+    if (!session) throw new Error('Запись не идёт')
+    await session.controls.beginRecording()
+    session.state = 'recording'
+    session.paused = false
+    broadcast(session, { type: 'recording', state: 'recording', steps: session.steps, paused: false })
+    sendJson(response, 200, { ok: true })
+    return
+  }
   if (request.method === 'POST' && url.pathname === '/api/record/pause') {
     if (!session) throw new Error('Запись не идёт')
+    if (session.state === 'waiting') {
+      sendJson(response, 409, { error: 'Сначала начните запись' })
+      return
+    }
     session.paused = true
     session.controls.setPaused(true)
-    broadcast(session, { type: 'paused' })
+    broadcast(session, { type: 'paused', state: session.state })
     sendJson(response, 200, { ok: true })
     return
   }
   if (request.method === 'POST' && url.pathname === '/api/record/resume') {
     if (!session) throw new Error('Запись не идёт')
+    if (session.state === 'waiting') {
+      sendJson(response, 409, { error: 'Сначала начните запись' })
+      return
+    }
     session.paused = false
     session.controls.setPaused(false)
-    broadcast(session, { type: 'resumed' })
+    broadcast(session, { type: 'resumed', state: session.state })
+    sendJson(response, 200, { ok: true })
+    return
+  }
+  if (request.method === 'POST' && url.pathname === '/api/record/profile/reset') {
+    if (session) {
+      sendJson(response, 409, { error: 'Нельзя сбросить сессию браузера во время записи' })
+      return
+    }
+    await rm(studioBrowserProfileDir(path.dirname(lessonsDir)), { recursive: true, force: true })
     sendJson(response, 200, { ok: true })
     return
   }
@@ -669,6 +718,14 @@ async function handleApi(
     if (!session) throw new Error('Запись не идёт')
     const current = session
     session = null
+    if (current.state === 'waiting') {
+      broadcast(current, { type: 'idle', state: 'waiting' })
+      await current.controls.stop()
+      await current.done.catch(() => undefined)
+      await rm(path.join(capturesDir, current.lessonId), { recursive: true, force: true })
+      sendJson(response, 200, { cancelled: true })
+      return
+    }
     broadcast(current, { type: 'stopping' })
     const startedAt = Date.now()
     log.info('Стоп записи', { lessonId: current.lessonId, url: current.url })
@@ -715,6 +772,9 @@ async function handleApi(
       capturesDir,
       listeners: [],
       event: 'reset',
+      waitForStart: current.waitForStart,
+      persistentProfile: current.persistentProfile,
+      profileDir: current.persistentProfile ? studioBrowserProfileDir(path.dirname(lessonsDir)) : undefined,
     })
     sendJson(response, 200, { ok: true, lessonId })
     return
@@ -744,6 +804,9 @@ async function openRecording(input: {
   capturesDir: string
   listeners: http.ServerResponse[]
   event: 'ready' | 'reset'
+  waitForStart: boolean
+  persistentProfile: boolean
+  profileDir?: string
 }): Promise<string> {
   const lessonId = lessonIdFromName(input.lessonName)
   let controls: RecordingControls | null = null
@@ -758,8 +821,11 @@ async function openRecording(input: {
       headless: process.env.UITRAINER_HEADLESS === '1',
       channel: input.launch.channel,
       executablePath: input.launch.executablePath,
+      waitForStart: input.waitForStart,
+      persistentProfile: input.persistentProfile,
+      profileDir: input.profileDir,
       onAction: (action) => {
-        if (!session) return
+        if (!session || session.state === 'waiting') return
         const step: LiveStep = {
           id: `live-${session.steps.length + 1}`,
           label: action.label,
@@ -772,12 +838,16 @@ async function openRecording(input: {
       },
       onSession: (value) => {
         controls = value
+        const state: SessionState = input.waitForStart ? 'waiting' : 'recording'
         session = {
           controls: value,
           done,
           steps: [],
           listeners: input.listeners,
           paused: false,
+          state,
+          waitForStart: input.waitForStart,
+          persistentProfile: input.persistentProfile,
           launch: input.launch,
           url: input.url,
           lessonName: input.lessonName,
@@ -786,10 +856,20 @@ async function openRecording(input: {
             input.autoRenderMatchThreshold ?? settingsFromSaved({}).autoRenderMatchThreshold,
           lessonId,
         }
-        broadcast(session, { type: input.event, steps: [] })
+        const type = state === 'waiting' ? 'waiting' : input.event
+        broadcast(session, { type, steps: [], paused: false, state })
         resolve()
       },
     })
+    done.then(() => {
+      if (!session || session.done !== done || session.state !== 'waiting') return
+      const current = session
+      session = null
+      broadcast(current, { type: 'idle', state: 'waiting' })
+      for (const listener of current.listeners) {
+        if (!listener.writableEnded) listener.end()
+      }
+    }, () => undefined)
     done.catch((error: unknown) => {
       if (!controls) reject(error)
     })

@@ -17,6 +17,7 @@ export type DescribedElement = {
   box: Box;
   inputType?: string;
   placeholder?: string;
+  autocomplete?: string;
 };
 
 export type CaptureScreen = {

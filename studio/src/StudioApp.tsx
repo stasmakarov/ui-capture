@@ -55,6 +55,7 @@ export function StudioApp() {
   const [notice, setNotice] = useState<string | null>(null)
   const [publishing, setPublishing] = useState<string | null>(null)
   const [draft, setDraft] = useState<{ lessonName: string; url: string; mode: CaptureMode }>({ lessonName: '', url: '', mode: 'auto' })
+  const [recordingWait, setRecordingWait] = useState(true)
   const [recordingKey, setRecordingKey] = useState(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
@@ -303,6 +304,7 @@ export function StudioApp() {
             onWhisper={setWhisper}
             onStarted={(next) => {
               setDraft(next)
+              setRecordingWait(next.waitForStart)
               setError(null)
               setRecordingKey((value) => value + 1)
               setView('recording')
@@ -313,6 +315,7 @@ export function StudioApp() {
           <Recording
             key={recordingKey}
             bannerHost={bannerHost}
+            waitForStart={recordingWait}
             onError={setError}
             onResetFailed={() => {
               setView('new')
@@ -656,7 +659,7 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
   onCancel: () => void
   onError: (message: string) => void
   onWhisper: (value: Whisper) => void
-  onStarted: (draft: { lessonName: string; url: string; mode: CaptureMode }) => void
+  onStarted: (draft: { lessonName: string; url: string; mode: CaptureMode; waitForStart: boolean }) => void
 }) {
   const [url, setUrl] = useState(initial.url)
   const [lessonName, setLessonName] = useState(initial.lessonName)
@@ -673,6 +676,10 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
   const [level, setLevel] = useState(0)
   const [busy, setBusy] = useState(false)
   const [startError, setStartError] = useState('')
+  const [waitForStart, setWaitForStart] = useState(true)
+  const [persistentProfile, setPersistentProfile] = useState(false)
+  const [profileBusy, setProfileBusy] = useState(false)
+  const [profileNote, setProfileNote] = useState('')
   const startErrorRef = useRef<HTMLParagraphElement | null>(null)
 
   async function refreshMics(prefer?: string) {
@@ -704,9 +711,11 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
         browser: BrowserChoice
         executablePath: string
         autoRenderMatchThreshold?: number
+        persistentProfile?: boolean
       }
       setBrowser(settings.browser)
       setCustomPath(settings.executablePath)
+      setPersistentProfile(settings.persistentProfile === true)
       if (typeof settings.autoRenderMatchThreshold === 'number') {
         setMatchThreshold(String(settings.autoRenderMatchThreshold))
       }
@@ -815,6 +824,8 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
               mode,
               autoRenderMatchThreshold: Math.round(threshold),
               browser,
+              waitForStart,
+              persistentProfile,
             }),
           })
           let payload: { error?: string } = {}
@@ -831,7 +842,7 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
             return
           }
           if (micId) localStorage.setItem(MIC_KEY, micId)
-          onStarted({ lessonName, url: normalized.url, mode })
+          onStarted({ lessonName, url: normalized.url, mode, waitForStart })
         } catch {
           setStartError('Студия не отвечает. Перезапустите её.')
           requestAnimationFrame(() => startErrorRef.current?.scrollIntoView({ block: 'nearest' }))
@@ -892,6 +903,52 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
           </label>
         )}
         <p className="hint wide">{browserHint}</p>
+        <label className="check wide">
+          <input
+            type="checkbox"
+            name="waitForStart"
+            checked={waitForStart}
+            onChange={(event) => setWaitForStart(event.target.checked)}
+          />
+          Пауза перед записью (для входа в систему)
+        </label>
+        <label className="check wide">
+          <input
+            type="checkbox"
+            name="persistentProfile"
+            checked={persistentProfile}
+            onChange={(event) => {
+              setPersistentProfile(event.target.checked)
+              setProfileNote('')
+            }}
+          />
+          Постоянный профиль браузера
+        </label>
+        <div className="wide">
+          <button
+            type="button"
+            className="tertiary"
+            disabled={profileBusy}
+            onClick={() => {
+              setProfileBusy(true)
+              setProfileNote('')
+              setStartError('')
+              void studioFetch('/api/record/profile/reset', { method: 'POST' }).then(async (response) => {
+                const payload = await response.json() as { error?: string }
+                if (!response.ok) {
+                  setStartError(payload.error ?? 'Не удалось сбросить сессию браузера')
+                  return
+                }
+                setProfileNote('Сессия браузера сброшена')
+              }).catch(() => {
+                setStartError('Студия не отвечает. Перезапустите её.')
+              }).finally(() => setProfileBusy(false))
+            }}
+          >
+            {profileBusy ? 'Сбрасываю…' : 'Сбросить сессию браузера'}
+          </button>
+          {profileNote && <p className="hint">{profileNote}</p>}
+        </div>
         <div className="wide">
           {chromium && (
             <ChromiumInstall
@@ -956,8 +1013,9 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
   )
 }
 
-function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }: {
+function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed, onRestart }: {
   bannerHost: HTMLElement | null
+  waitForStart: boolean
   onError: (message: string) => void
   onResetFailed: () => void
   onRestart: () => void
@@ -971,6 +1029,8 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
 }) {
   const [steps, setSteps] = useState<LiveStep[]>([])
   const [paused, setPaused] = useState(false)
+  const [phase, setPhase] = useState<'waiting' | 'recording'>(waitForStart ? 'waiting' : 'recording')
+  const [beginning, setBeginning] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [resetting, setResetting] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
@@ -981,16 +1041,21 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
   const [undoing, setUndoing] = useState(false)
   const [stopped, setStopped] = useState(false)
   const marks = useRef<StepMark[]>([])
+  const onResetFailedRef = useRef(onResetFailed)
+  useEffect(() => {
+    onResetFailedRef.current = onResetFailed
+  }, [onResetFailed])
   const accumulatedMs = useRef(0)
-  const runningSince = useRef<number | null>(performance.now())
+  const runningSince = useRef<number | null>(waitForStart ? null : performance.now())
   const audioOrigin = useRef(performance.now())
+  const audioArmed = useRef(!waitForStart)
   const recorder = useRef<MediaRecorder | null>(null)
   const chunks = useRef<Blob[]>([])
   const streamRef = useRef<MediaStream | null>(null)
   const contextRef = useRef<AudioContext | null>(null)
   const frameRef = useRef(0)
   const timerRef = useRef(0)
-  const busy = stopping || resetting
+  const busy = stopping || resetting || beginning
 
   function closeAudio(context: AudioContext | null) {
     if (context && context.state !== 'closed') void context.close()
@@ -1009,6 +1074,30 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
     recorder.current = null
     setMicOn(false)
     setLevel(0)
+  }
+
+  function startRecorderIfReady() {
+    const stream = streamRef.current
+    if (!audioArmed.current || !stream || recorder.current) return
+    const delay = (performance.now() - audioOrigin.current) / 1000
+    audioOrigin.current = performance.now()
+    marks.current = marks.current.map((mark) => ({ t: Math.max(0, mark.t - delay) }))
+    const media = new MediaRecorder(stream)
+    chunks.current = []
+    media.ondataavailable = (event) => { if (event.data.size) chunks.current.push(event.data) }
+    media.start(1000)
+    recorder.current = media
+  }
+
+  function armAudio() {
+    if (!audioArmed.current) {
+      audioArmed.current = true
+      const now = performance.now()
+      const shift = (now - audioOrigin.current) / 1000
+      audioOrigin.current = now
+      marks.current = marks.current.map((mark) => ({ t: Math.max(0, mark.t - shift) }))
+    }
+    startRecorderIfReady()
   }
 
   function syncClock() {
@@ -1030,7 +1119,19 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
     timerRef.current = window.setInterval(syncClock, 500)
     const source = new EventSource('/api/record/events')
     source.onmessage = (event) => {
-      const payload = JSON.parse(event.data) as { type: string; step?: LiveStep; steps?: LiveStep[] }
+      const payload = JSON.parse(event.data) as { type: string; step?: LiveStep; steps?: LiveStep[]; state?: string }
+      if (payload.type === 'idle') {
+        onError('Браузер закрыт до начала записи')
+        onResetFailedRef.current()
+        return
+      }
+      if (payload.type === 'waiting' || payload.state === 'waiting') setPhase('waiting')
+      if (payload.type === 'recording') {
+        setPhase('recording')
+        armAudio()
+        if (runningSince.current == null) runningSince.current = performance.now()
+      }
+      if ((payload.type === 'ready' || payload.type === 'reset') && payload.state === 'recording') setPhase('recording')
       if ((payload.type === 'ready' || payload.type === 'reset') && payload.steps) {
         setSteps(payload.steps)
         marks.current = payload.steps.map(() => ({ t: Math.max(0, (performance.now() - audioOrigin.current) / 1000) }))
@@ -1080,14 +1181,7 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
         frameRef.current = requestAnimationFrame(tick)
       }
       tick()
-      const delay = (performance.now() - audioOrigin.current) / 1000
-      audioOrigin.current = performance.now()
-      marks.current = marks.current.map((mark) => ({ t: Math.max(0, mark.t - delay) }))
-      const media = new MediaRecorder(stream)
-      chunks.current = []
-      media.ondataavailable = (event) => { if (event.data.size) chunks.current.push(event.data) }
-      media.start(1000)
-      recorder.current = media
+      startRecorderIfReady()
     }).catch(() => {
       if (!cancelled) onError('Микрофон недоступен. Запись шагов продолжится без голоса.')
     })
@@ -1111,7 +1205,11 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
       const blob = await stopRecorder(recorder.current, chunks.current)
       releaseMic()
       const response = await studioFetch('/api/record/stop', { method: 'POST' })
-      const payload = await response.json() as { id?: string; steps?: Array<{ id: string }>; error?: string }
+      const payload = await response.json() as { id?: string; steps?: Array<{ id: string }>; error?: string; cancelled?: boolean }
+      if (payload.cancelled) {
+        onResetFailed()
+        return
+      }
       if (!response.ok || !payload.id) {
         onError(payload.error ?? 'Не удалось остановить запись')
         setStopping(false)
@@ -1180,9 +1278,35 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
 
   const stopLabel = stopping ? (status || 'Собираю урок…') : 'Стоп'
 
+  async function begin() {
+    if (busy) return
+    setBeginning(true)
+    try {
+      const response = await studioFetch('/api/record/begin', { method: 'POST' })
+      const payload = await response.json() as { error?: string }
+      if (!response.ok) {
+        onError(payload.error ?? 'Не удалось начать запись')
+        return
+      }
+      armAudio()
+      setPhase('recording')
+      if (runningSince.current == null) runningSince.current = performance.now()
+    } catch {
+      onError('Не удалось начать запись')
+    } finally {
+      setBeginning(false)
+    }
+  }
+
   const stopButton = (
-    <button type="button" className="primary" disabled={busy} onClick={() => void stopRecording()}>
+    <button type="button" className={phase === 'waiting' ? 'tertiary' : 'primary'} disabled={busy} onClick={() => void stopRecording()}>
       {busy && stopping ? stopLabel : 'Стоп'}
+    </button>
+  )
+
+  const beginButton = (
+    <button type="button" className="primary" disabled={busy} onClick={() => void begin()}>
+      {beginning ? 'Начинаю…' : 'Начать запись'}
     </button>
   )
 
@@ -1195,16 +1319,19 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
         {!stopped && <div className="level" aria-hidden="true"><span style={{ width: `${level}%` }} /></div>}
       </div>
       {stopped && <p>{status || 'Собираю урок…'}</p>}
-      {!stopped && <p>Сайт открыт в отдельном окне. Комментируйте действия вслух. После последнего шага подождите секунду.</p>}
+      {!stopped && phase === 'waiting' && <p>Войдите в систему в открывшемся браузере и нажмите „Начать запись“</p>}
+      {!stopped && phase === 'recording' && <p>Сайт открыт в отдельном окне. Комментируйте действия вслух. После последнего шага подождите секунду.</p>}
       <ol className="live-steps">
-        {steps.length === 0 && <li>Шагов пока нет — действуйте в окне сайта.</li>}
+        {steps.length === 0 && phase === 'waiting' && <li>Запись ещё не начата.</li>}
+        {steps.length === 0 && phase === 'recording' && <li>Шагов пока нет — действуйте в окне сайта.</li>}
         {steps.map((step, index) => (
           <li key={`${step.id}-${index}`}>{index + 1}. {step.kind === 'fill' ? `Ввод «${step.value}»` : 'Нажатие'} — {step.label}</li>
         ))}
       </ol>
       {bannerHost && !stopped && createPortal(stopButton, bannerHost)}
       {!stopped && <div className="row">
-        <button type="button" className="tertiary" disabled={busy} onClick={async () => {
+        {phase === 'waiting' && beginButton}
+        {phase === 'recording' && <button type="button" className="tertiary" disabled={busy} onClick={async () => {
           await studioFetch(paused ? '/api/record/resume' : '/api/record/pause', { method: 'POST' })
           if (paused) {
             runningSince.current = performance.now()
@@ -1214,7 +1341,7 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
             runningSince.current = null
             recorder.current?.pause()
           }
-        }}>{paused ? 'Продолжить' : 'Пауза'}</button>
+        }}>{paused ? 'Продолжить' : 'Пауза'}</button>}
         <button type="button" className="tertiary" disabled={busy} onClick={() => setConfirmReset(true)}>Сбросить урок</button>
         <div>
           <button

@@ -19,6 +19,7 @@ export type DescribedElement = {
   box: Box;
   inputType?: string;
   placeholder?: string;
+  autocomplete?: string;
 };
 
 function boxOf(el: Element): Box {
@@ -104,6 +105,14 @@ function clean(value: string): string {
   return value.replace(/\s+/g, ' ').trim().slice(0, 140);
 }
 
+function isPasswordInput(el: Element): boolean {
+  if (el.tagName !== 'INPUT') return false;
+  const type = (el.getAttribute('type') || '').toLowerCase();
+  if (type === 'password') return true;
+  const autocomplete = (el.getAttribute('autocomplete') || '').toLowerCase();
+  return autocomplete.includes('current-password') || autocomplete.includes('new-password');
+}
+
 function labelOf(el: Element): string {
   const aria = el.getAttribute('aria-label');
   if (aria?.trim()) return clean(aria);
@@ -116,7 +125,7 @@ function labelOf(el: Element): string {
   if (own) return own;
   const placeholder = el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name');
   if (placeholder) return clean(placeholder);
-  if ('value' in el && typeof (el as HTMLInputElement).value === 'string' && (el as HTMLInputElement).value) {
+  if (!isPasswordInput(el) && 'value' in el && typeof (el as HTMLInputElement).value === 'string' && (el as HTMLInputElement).value) {
     return clean((el as HTMLInputElement).value);
   }
   return el.tagName.toLowerCase();
@@ -133,6 +142,7 @@ function hotspotId(selector: string): string {
 
 function describe(el: Element): DescribedElement {
   const selector = selectorFor(el);
+  const autocomplete = el.getAttribute('autocomplete') ?? undefined;
   return {
     hotspotId: hotspotId(selector),
     selector,
@@ -141,6 +151,7 @@ function describe(el: Element): DescribedElement {
     box: boxOf(el),
     inputType: el.getAttribute('type') ?? undefined,
     placeholder: el.getAttribute('placeholder') ?? undefined,
+    ...(autocomplete ? { autocomplete } : {}),
   };
 }
 
@@ -168,6 +179,8 @@ function bakePair(live: Element, clone: Element) {
     if (type === 'checkbox' || type === 'radio') {
       if (input.checked) clone.setAttribute('checked', '');
       else clone.removeAttribute('checked');
+    } else if (isPasswordInput(input)) {
+      clone.removeAttribute('value');
     } else if (type !== 'file') {
       clone.setAttribute('value', input.value);
     }
@@ -250,12 +263,42 @@ function freeze(): string {
   return `<!DOCTYPE html>\n${clone.outerHTML}`;
 }
 
+function blankSecretInputs(): () => void {
+  const fields = [...document.querySelectorAll('input')].filter((el) => {
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    return type !== 'password' && isPasswordInput(el);
+  }) as HTMLInputElement[];
+  const saved = fields.map((el) => ({ value: el.value, attr: el.getAttribute('value') }));
+  for (const el of fields) {
+    el.value = '';
+    el.removeAttribute('value');
+  }
+  return () => {
+    for (let i = 0; i < fields.length; i += 1) {
+      const el = fields[i];
+      const item = saved[i];
+      if (!el || !item) continue;
+      el.value = item.value;
+      if (item.attr == null) el.removeAttribute('value');
+      else el.setAttribute('value', item.attr);
+    }
+  };
+}
+
 function takeSnapshot() {
-  return snapshot(document, {
-    inlineStylesheet: true,
-    inlineImages: false,
-    slimDOM: { script: true, comment: true },
-  });
+  const restore = blankSecretInputs();
+  try {
+    // rrweb-snapshot 2.2: snapshot() принимает maskAllInputs и подставляет его
+    // как maskInputOptions. { password: true } маскирует только пароли.
+    return snapshot(document, {
+      inlineStylesheet: true,
+      inlineImages: false,
+      slimDOM: { script: true, comment: true },
+      maskAllInputs: { password: true },
+    });
+  } finally {
+    restore();
+  }
 }
 
 window.__trainer = {
