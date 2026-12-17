@@ -5,6 +5,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { recorderHelperSource } from './domInteractive.ts';
 import { explainLaunchError, explainOpenError } from './errors.ts';
 import { loadInpageScript } from './inpageBundle.ts';
+import { readPageScroll } from '../../shared/frozenDom.ts';
 import { collectScreenFingerprint } from './screenFingerprint.ts';
 import { waitForScreenStable } from './screenStable.ts';
 import { parseAutoRenderMatchThreshold } from '../../shared/lesson.ts';
@@ -45,13 +46,27 @@ export const recorderScript = `
 (() => {
   if (window.__trainerRecorder) return;
   window.__trainerRecorder = true;
+  try {
+    // В чужом iframe доступ к top.document бросает SecurityError — запись там не ведём.
+    if (window.top && window.top !== window) void window.top.document.documentElement;
+  } catch {
+    return;
+  }
   ${recorderHelperSource()}
   window.__trainerQueue = window.__trainerQueue || [];
   let seq = 0;
+  const pageHref = () => {
+    try {
+      if (window.top && window.top.location) return window.top.location.href;
+    } catch {
+      /* оставляем адрес фрейма */
+    }
+    return location.href;
+  };
   const push = (payload) => {
     // timeOrigin свой у каждого документа: после перехода и в новой вкладке номера не повторяются
     payload.id = String(Math.round(performance.timeOrigin)) + '-' + (++seq);
-    payload.href = location.href;
+    payload.href = pageHref();
     window.__trainerQueue.push(payload);
     const report = window.__trainerReport;
     if (typeof report === 'function') void report(payload);
@@ -63,38 +78,109 @@ export const recorderScript = `
     const autocomplete = (el.getAttribute('autocomplete') || '').toLowerCase();
     return autocomplete.includes('current-password') || autocomplete.includes('new-password');
   };
+  const forEachField = (visit) => {
+    const seen = new Set();
+    const walk = (scope) => {
+      if (!scope || seen.has(scope)) return;
+      seen.add(scope);
+      let controls = [];
+      try {
+        controls = [...scope.querySelectorAll('input, textarea, select')];
+      } catch {
+        controls = [];
+      }
+      for (const el of controls) visit(el);
+      let all = [];
+      try {
+        all = [...scope.querySelectorAll('*')];
+      } catch {
+        return;
+      }
+      for (const el of all) {
+        try {
+          if (el.shadowRoot && el.shadowRoot.mode === 'open') walk(el.shadowRoot);
+        } catch {
+          /* закрытый shadow */
+        }
+        if (el.tagName !== 'IFRAME' && el.tagName !== 'FRAME') continue;
+        try {
+          const doc = el.contentDocument;
+          if (doc && doc.documentElement) {
+            if (doc.defaultView) void doc.defaultView.location.href;
+            walk(doc);
+          }
+        } catch {
+          /* cross-origin iframe */
+        }
+      }
+    };
+    walk(document);
+  };
+  const composedTarget = (event) => {
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+    for (const node of path) {
+      if (node instanceof Element) return node;
+    }
+    return event.target instanceof Element ? event.target : null;
+  };
+  const closestControl = (start) => {
+    const selector = 'a, button, input, select, textarea, [role="tab"], [role="button"]';
+    let node = start;
+    while (node) {
+      if (node instanceof Element) {
+        let matched = false;
+        try {
+          matched = node.matches(selector);
+        } catch {
+          matched = false;
+        }
+        if (matched) return node;
+        if (node.parentElement) {
+          node = node.parentElement;
+          continue;
+        }
+      }
+      const root = node.getRootNode ? node.getRootNode() : null;
+      if (root instanceof ShadowRoot) {
+        node = root.host;
+        continue;
+      }
+      break;
+    }
+    return null;
+  };
   const changedInputs = () => {
     const api = window.__trainer;
     const base = window.__trainerBaseline || {};
     if (!api) return [];
     const found = [];
-    for (const el of document.querySelectorAll('input, textarea')) {
-      if (isPassword(el)) continue;
+    forEachField((el) => {
+      if (el.tagName === 'SELECT') return;
+      if (isPassword(el)) return;
       const type = (el.getAttribute('type') || 'text').toLowerCase();
-      if (['button', 'submit', 'checkbox', 'radio', 'hidden', 'image', 'reset', 'file'].includes(type)) continue;
+      if (['button', 'submit', 'checkbox', 'radio', 'hidden', 'image', 'reset', 'file'].includes(type)) return;
       const described = api.describe(el);
       const previous = base[described.hotspotId];
       const value = 'value' in el ? String(el.value) : '';
       if (value !== (previous ? previous.value : '')) found.push({ described, value });
-    }
+    });
     return found;
   };
   window.__trainerSetBaseline = () => {
     const api = window.__trainer;
     const map = {};
     if (!api) return;
-    for (const el of document.querySelectorAll('input, textarea, select')) {
-      if (isPassword(el)) continue;
+    forEachField((el) => {
+      if (isPassword(el)) return;
       const described = api.describe(el);
       map[described.hotspotId] = { value: 'value' in el ? String(el.value) : '' };
-    }
+    });
     window.__trainerBaseline = map;
   };
   let skipControl = null;
   document.addEventListener('click', (event) => {
-    const target = event.target;
-    if (!(target instanceof Element) || !window.__trainer) return;
-    let host = findClickTarget(target);
+    if (!window.__trainer) return;
+    let host = findClickTarget(event);
     if (!host) return;
     // Клик по label синхронно шлёт второй click на связанный контрол — пишем только один.
     if (skipControl && host === skipControl) {
@@ -125,8 +211,9 @@ export const recorderScript = `
   }, true);
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || !window.__trainer) return;
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+    const target = composedTarget(event);
+    if (!target) return;
+    if (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA') return;
     if (isPassword(target)) return;
     push({
       type: 'fill',
@@ -137,8 +224,11 @@ export const recorderScript = `
     });
   }, true);
   document.addEventListener('change', (event) => {
-    const target = event.target;
-    if (!(target instanceof HTMLSelectElement) || !window.__trainer) return;
+    const start = composedTarget(event);
+    if (!start || !window.__trainer) return;
+    const found = findClickTarget(event);
+    const target = found && found.tagName === 'SELECT' ? found : null;
+    if (!target) return;
     const selected = target.options[target.selectedIndex];
     push({
       type: 'select',
@@ -333,6 +423,7 @@ async function captureScreen(
   await page.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => undefined);
   const screenshotFile = `screens/${screenId}.original.png`;
   await page.screenshot({ path: path.join(captureDir, screenshotFile), fullPage: false });
+  const scroll = await page.evaluate(readPageScroll).catch(() => ({ x: 0, y: 0 }));
   const elements = await page.evaluate(() => {
     const api = (window as Window & { __trainer?: TrainerApi }).__trainer;
     if (!api) throw new Error('Скрипт снимка не установлен');
@@ -371,6 +462,7 @@ async function captureScreen(
     url: page.url(),
     pageTitle,
     viewport: VIEWPORT,
+    scroll,
     screenshotFile,
     rrwebFile,
     frozenHtmlFile,

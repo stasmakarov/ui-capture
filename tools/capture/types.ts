@@ -1,3 +1,5 @@
+import type { PageScroll } from '../../shared/frozenDom.ts';
+
 export type Box = { x: number; y: number; width: number; height: number };
 
 export type HotspotKind =
@@ -26,6 +28,8 @@ export type CaptureScreen = {
   url: string;
   pageTitle: string;
   viewport: { width: number; height: number };
+  /** Смещение окна на момент снимка. В старых записях поля нет. */
+  scroll?: PageScroll;
   screenshotFile: string;
   rrwebFile: string;
   frozenHtmlFile: string;

@@ -243,6 +243,54 @@ describe('syncInstructionIfDefault', () => {
   });
 });
 
+describe('scroll экрана', () => {
+  it('читает смещение и оставляет старые уроки без поля', () => {
+    expect(lessonWith([]).screens[0]?.scroll).toBeUndefined();
+    const lesson = parseLesson({
+      schemaVersion: 1,
+      id: 'demo',
+      title: 'Демо',
+      description: 'Проверка',
+      sourceSite: 'https://example.test',
+      viewport: { width: 1280, height: 800 },
+      screens: [{
+        id: 's1',
+        title: 'Главная',
+        url: 'https://example.test',
+        html: 'screens/s1.html',
+        screenshot: 'original/s1.png',
+        viewport: { width: 1280, height: 800 },
+        hotspots: [],
+        scroll: { x: 4, y: 120 },
+      }],
+      steps: [],
+      meta: {},
+    });
+    expect(lesson.screens[0]?.scroll).toEqual({ x: 4, y: 120 });
+    const broken = parseLesson({
+      schemaVersion: 1,
+      id: 'demo',
+      title: 'Демо',
+      description: 'Проверка',
+      sourceSite: 'https://example.test',
+      viewport: { width: 1280, height: 800 },
+      screens: [{
+        id: 's1',
+        title: 'Главная',
+        url: 'https://example.test',
+        html: 'screens/s1.html',
+        screenshot: 'original/s1.png',
+        viewport: { width: 1280, height: 800 },
+        hotspots: [],
+        scroll: { x: 'нет' },
+      }],
+      steps: [],
+      meta: {},
+    });
+    expect(broken.screens[0]?.scroll).toBeUndefined();
+  });
+});
+
 describe('buildInstruction', () => {
   it('собирает русскую формулировку шага', () => {
     expect(

@@ -1,3 +1,5 @@
+import { querySelectorPiercing } from '../../shared/frozenDom.ts';
+
 export const LESSON_SCHEMA_VERSION = 1 as const;
 
 /** Порог среднего сходства (0–100 %) для режима `auto`: ниже — скриншоты, иначе DOM. */
@@ -50,6 +52,8 @@ export type LessonScreen = {
   screenshot: string;
   hotspots: Hotspot[];
   viewport: { width: number; height: number };
+  /** Смещение окна при записи. В старых уроках поля нет. */
+  scroll?: { x: number; y: number };
 };
 
 export type LessonStep = {
@@ -305,7 +309,7 @@ function selectInnerHtml(html: string, selector: string): string {
   if (typeof DOMParser !== 'undefined') {
     try {
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      const node = doc.querySelector(selector);
+      const node = querySelectorPiercing(doc, selector);
       if (node) return node.innerHTML;
     } catch {
       /* разбор как текст */
@@ -443,6 +447,13 @@ export function currentScreen(lesson: Lesson, state: RuntimeState): LessonScreen
   return screenById(lesson, step.screenId);
 }
 
+function readScroll(value: unknown): { x: number; y: number } | undefined {
+  if (!isRecord(value)) return undefined;
+  if (typeof value.x !== 'number' || typeof value.y !== 'number') return undefined;
+  if (!Number.isFinite(value.x) || !Number.isFinite(value.y)) return undefined;
+  return { x: value.x, y: value.y };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -529,6 +540,7 @@ export function parseLesson(data: unknown): Lesson {
     if (!isRecord(viewport) || typeof viewport.width !== 'number' || typeof viewport.height !== 'number') {
       throw new Error('У экрана не задан viewport');
     }
+    const scroll = readScroll(screen.scroll);
     return {
       id: readString(screen, 'id'),
       title: readString(screen, 'title'),
@@ -537,6 +549,7 @@ export function parseLesson(data: unknown): Lesson {
       screenshot: readString(screen, 'screenshot'),
       hotspots: screen.hotspots.map((hotspot) => readHotspot(hotspot)),
       viewport: { width: viewport.width, height: viewport.height },
+      ...(scroll ? { scroll } : {}),
     } satisfies LessonScreen;
   });
   const steps = data.steps.map((step, index) => readStep(step, index));

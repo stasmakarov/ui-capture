@@ -2,6 +2,7 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { JSDOM } from 'jsdom';
 import { createCache, Mirror, rebuild } from 'rrweb-snapshot';
+import { forEachComposedElement, querySelectorPiercing } from '../../shared/frozenDom.ts';
 import type { DescribedElement, SavedAsset } from '../capture/types.ts';
 
 const ASSET_ATTRS = ['src', 'href', 'poster'] as const;
@@ -67,12 +68,7 @@ export function applyHotspots(html: string, elements: DescribedElement[], pageUr
   stripActiveContent(document);
   const missing: string[] = [];
   for (const element of elements) {
-    let node: Element | null = null;
-    try {
-      node = document.querySelector(element.selector);
-    } catch {
-      node = null;
-    }
+    const node = querySelectorPiercing(document, element.selector);
     if (!node) {
       missing.push(element.selector);
       continue;
@@ -80,13 +76,19 @@ export function applyHotspots(html: string, elements: DescribedElement[], pageUr
     node.setAttribute('data-hotspot', element.hotspotId);
   }
   let extra = 0;
-  for (const node of document.querySelectorAll('input, textarea, select, button, a, [role="tab"]')) {
-    if (node.hasAttribute('data-hotspot')) continue;
-    if (!kindOf(node)) continue;
+  forEachComposedElement(document, (node) => {
+    if (node.hasAttribute('data-hotspot')) return;
+    let listed = false;
+    try {
+      listed = node.matches('input, textarea, select, button, a, [role="tab"]');
+    } catch {
+      listed = false;
+    }
+    if (!listed || !kindOf(node)) return;
     const id = `x${extra}`;
     extra += 1;
     node.setAttribute('data-hotspot', id);
-  }
+  });
   return { html: `<!DOCTYPE html>\n${document.documentElement.outerHTML}`, missing };
 }
 
@@ -181,16 +183,19 @@ export async function localizeHtml(options: {
 
   const dom = new JSDOM(options.html, { url: options.pageUrl });
   const document = dom.window.document;
-  for (const style of document.querySelectorAll('style')) {
-    const base = style.getAttribute('data-trainer-base') || options.pageUrl;
-    style.textContent = await rewriteCss(style.textContent ?? '', base);
+  const scopes = frozenScopes(document);
+  for (const scope of scopes) {
+    for (const style of scope.querySelectorAll('style')) {
+      const base = style.getAttribute('data-trainer-base') || options.pageUrl;
+      style.textContent = await rewriteCss(style.textContent ?? '', base);
+    }
+    for (const node of scope.querySelectorAll('[style]')) {
+      const value = node.getAttribute('style');
+      if (!value?.includes('url(')) continue;
+      node.setAttribute('style', await rewriteCss(value, options.pageUrl));
+    }
   }
-  for (const node of document.querySelectorAll('[style]')) {
-    const value = node.getAttribute('style');
-    if (!value?.includes('url(')) continue;
-    node.setAttribute('style', await rewriteCss(value, options.pageUrl));
-  }
-  for (const node of document.querySelectorAll('img, source, video, audio, image, link, use')) {
+  for (const node of nodesInScopes(scopes, 'img, source, video, audio, image, link, use')) {
     for (const attr of ASSET_ATTRS) {
       const value = node.getAttribute(attr);
       if (!value || attr === 'href' && node.tagName === 'A') continue;
@@ -217,6 +222,30 @@ export async function localizeHtml(options: {
     }
   }
   return { html: `<!DOCTYPE html>\n${document.documentElement.outerHTML}`, missingAssets: [...missingAssets] };
+}
+
+function frozenScopes(document: Document): ParentNode[] {
+  const roots: ParentNode[] = [document];
+  const stack: ParentNode[] = [document];
+  const seen = new Set<ParentNode>();
+  while (stack.length) {
+    const scope = stack.pop();
+    if (!scope || seen.has(scope)) continue;
+    seen.add(scope);
+    for (const template of scope.querySelectorAll('template[shadowrootmode="open"]')) {
+      const content = (template as HTMLTemplateElement).content;
+      if (!content || seen.has(content)) continue;
+      roots.push(content);
+      stack.push(content);
+    }
+  }
+  return roots;
+}
+
+function nodesInScopes(scopes: ParentNode[], selector: string): Element[] {
+  const found: Element[] = [];
+  for (const scope of scopes) found.push(...scope.querySelectorAll(selector));
+  return found;
 }
 
 export async function readSnapshot(file: string): Promise<unknown> {
