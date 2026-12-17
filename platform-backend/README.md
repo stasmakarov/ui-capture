@@ -33,8 +33,9 @@ SPRING_PROFILES_ACTIVE=dev,local ./gradlew bootRun
 
 URL/логин/пароль приложения: `main.datasource.*` / `UITRAINER_DB_URL`, `UITRAINER_DB_USER`, `UITRAINER_DB_PASSWORD`
 (по умолчанию `uicapture` / `uicapture` на `localhost:5432/uicapture`). На сервере профили `dev`/`local` не включают;
-настройка только переменными `UITRAINER_DB_URL`, `UITRAINER_DB_USER`, `UITRAINER_DB_PASSWORD`, `UITRAINER_FILES_DIR`,
-`UITRAINER_PUBLIC_URL`, `UITRAINER_STUDIO_*`, `PORT`. Тесты читают `application-test.properties` (`UITRAINER_TEST_DB_URL`),
+настройка только переменными `UITRAINER_DB_URL`, `UITRAINER_DB_USER`, `UITRAINER_DB_PASSWORD`, `UITRAINER_ADMIN_PASSWORD`,
+`UITRAINER_FILES_DIR`, `UITRAINER_PUBLIC_URL`, `UITRAINER_STUDIO_*`, `PORT`. `UITRAINER_ADMIN_PASSWORD` задают до открытия порта 8090:
+это пароль первого пользователя `admin` (см. [деплой](../docs/deploy.md)). Тесты читают `application-test.properties` (`UITRAINER_TEST_DB_URL`),
 не `application-local.properties`. Другой логин/пароль для тестов — через `UITRAINER_DB_USER` / `UITRAINER_DB_PASSWORD`.
 
 Если admin-подключение не удалось, в лог пишется предупреждение, и старт продолжается
@@ -71,7 +72,8 @@ docker compose up -d                                        # из корня р
 - `api/StudioApiController`: REST `/api/lessons/import`, `/api/studio/exchange`, `/api/studio/whoami`. Работает без сессии и CSRF, вызывающий определяется по Bearer-токену.
 - `security/`: ресурсные роли `admin`, `director`, `reviewer`, `trainer`, `student` (плюс `ui-minimal`) и row-level роли `trainer-own-data` (свои уроки, токены, курсы и группы) и `student-published` (опубликованное плюс свои активные группы). У преподавателя в меню нет общего списка уроков и токенов.
 - `view/`: кабинеты по ролям (`view/home/`), карточка группы, «Курсы» (у проверяющего — только чтение), карточка курса с «Записать в студии», карточка урока, предпросмотр, «Мои токены студии» в администрировании, пользователи и назначение ролей.
-- `app/DemoDataInitializer`: демо-пользователи (пароль совпадает с логином: `admin`, `trainer`, `trainer2`, `reviewer`, `student`, `director`), два демо-курса, группа `SEQUENTIAL` с `student` и уроки для кабинетов в профилях `dev` и `test`.
+- `app/DemoDataInitializer`: демо-пользователи (пароль совпадает с логином: `admin`, `trainer`, `trainer2`, `reviewer`, `student`, `director`), два демо-курса, группа `SEQUENTIAL` с `student` и уроки для кабинетов в профилях `dev` и `test`. Сид `admin` с паролем `{noop}admin` в Liquibase выполняется только в контексте `dev`.
+- `app/InitialAdminBootstrap`: вне профилей `dev` и `test` создаёт `admin`, если его нет, с паролем из `UITRAINER_ADMIN_PASSWORD`. Известный демо-пароль заменяет. Пустой пароль в этом случае останавливает запуск.
 - `dev/DevDatabaseEnvironmentPostProcessor`: в профиле `dev` создаёт роль/БД через admin JDBC до DataSource и Liquibase (регистрация в `META-INF/spring.factories`; Spring Boot 3.5 подхватывает EPP именно оттуда).
 
 Схема БД задаётся Liquibase: `src/main/resources/io/uicapture/platform/liquibase/`. Путь не переносился: Liquibase узнаёт уже применённые изменения по пути файла. Java-пакет — `io.uitrainer.platform`.

@@ -3,6 +3,7 @@ package io.uitrainer.platform;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.uitrainer.platform.service.LessonJsonValidator;
 import io.uitrainer.platform.service.LessonPackageReader;
 
 import java.io.ByteArrayOutputStream;
@@ -26,25 +27,64 @@ public final class TestPackages {
     }
 
     public static Map<String, byte[]> lessonFiles(String id, String title) {
+        return lessonFiles(id, title, LessonJsonValidator.LESSON_SCHEMA_VERSION);
+    }
+
+    public static Map<String, byte[]> lessonFiles(String id, String title, int schemaVersion) {
         ObjectNode lesson = MAPPER.createObjectNode();
-        lesson.put("schemaVersion", 2);
+        lesson.put("schemaVersion", schemaVersion);
         lesson.put("id", id);
         lesson.put("title", title);
         lesson.put("description", "Тестовый урок");
         lesson.put("sourceSite", "https://example.org");
+        ObjectNode viewport = lesson.putObject("viewport");
+        viewport.put("width", 1280);
+        viewport.put("height", 800);
         ArrayNode screens = lesson.putArray("screens");
         ObjectNode screen = screens.addObject();
         screen.put("id", "screen-1");
+        screen.put("title", "Экран 1");
+        screen.put("url", "https://example.org/screen-1");
         screen.put("html", "screens/screen-1.html");
         screen.put("screenshot", "original/screen-1.png");
+        ObjectNode screenViewport = screen.putObject("viewport");
+        screenViewport.put("width", 1280);
+        screenViewport.put("height", 800);
+        ArrayNode hotspots = screen.putArray("hotspots");
+        ObjectNode hotspot = hotspots.addObject();
+        hotspot.put("id", "hs-1");
+        hotspot.put("kind", "button");
+        hotspot.put("label", "Кнопка");
+        hotspot.put("selector", "button");
+        ObjectNode box = hotspot.putObject("box");
+        box.put("x", 10);
+        box.put("y", 20);
+        box.put("width", 100);
+        box.put("height", 30);
         ArrayNode steps = lesson.putArray("steps");
         for (int i = 1; i <= 3; i++) {
             ObjectNode step = steps.addObject();
             step.put("id", "step-" + i);
+            step.put("index", i - 1);
             step.put("screenId", "screen-1");
             step.put("action", i == 2 ? "input" : "click");
+            step.put("hotspotId", "hs-1");
+            step.put("expectedValue", i == 2 ? "текст" : "");
+            step.putNull("confirm");
+            step.putNull("nextScreenId");
             step.put("instruction", "Шаг " + i + ": нажмите кнопку");
+            step.put("hint", "");
+            step.put("errorText", "");
         }
+        ObjectNode meta = lesson.putObject("meta");
+        meta.put("generatedAt", "2026-01-01T00:00:00.000Z");
+        meta.put("generator", "test");
+        meta.put("stepCount", 3);
+        meta.put("manuallyEditedSteps", 0);
+        meta.put("autoStepRatio", 1);
+        meta.putArray("fidelity");
+        meta.putArray("warnings");
+        meta.put("defaultRenderMode", "dom");
         Map<String, byte[]> files = new LinkedHashMap<>();
         try {
             files.put("lesson.json", MAPPER.writerWithDefaultPrettyPrinter().writeValueAsBytes(lesson));
@@ -66,7 +106,7 @@ public final class TestPackages {
         ObjectNode manifest = MAPPER.createObjectNode();
         manifest.put("format", "ui-capture-lesson");
         manifest.put("formatVersion", 1);
-        manifest.put("schemaVersion", 2);
+        manifest.put("schemaVersion", LessonJsonValidator.LESSON_SCHEMA_VERSION);
         manifest.put("id", id);
         manifest.put("title", title);
         manifest.put("createdAt", "2026-11-04T00:00:00.000Z");

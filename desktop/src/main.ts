@@ -170,7 +170,7 @@ async function ensureStudio(): Promise<void> {
     break
   }
   studio = await startHttp(config)
-  startUpdater(lessonsDir)
+  startUpdater()
 }
 
 async function handleLaunchUrl(raw: string): Promise<void> {

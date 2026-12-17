@@ -1,5 +1,6 @@
 package io.uitrainer.platform;
 
+import io.uitrainer.platform.service.LessonJsonValidator;
 import io.uitrainer.platform.service.LessonPackage;
 import io.uitrainer.platform.service.LessonPackageReader;
 import io.uitrainer.platform.service.PackageException;
@@ -13,7 +14,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LessonPackageReaderTest {
 
-    private final LessonPackageReader reader = new LessonPackageReader();
+    private final LessonPackageReader reader = new LessonPackageReader(new LessonJsonValidator());
 
     @Test
     void readsValidPackage() {
@@ -64,5 +65,25 @@ class LessonPackageReaderTest {
         Map<String, byte[]> files = TestPackages.lessonFiles("reader-a", "Урок");
         byte[] zip = TestPackages.zip("reader-b", "Урок", files);
         assertThatThrownBy(() -> reader.read(zip)).isInstanceOf(PackageException.class).hasMessageContaining("не совпадает с lesson.json");
+    }
+
+    @Test
+    void rejectsUnsupportedSchemaVersion() {
+        Map<String, byte[]> files = TestPackages.lessonFiles("reader-schema", "Урок", 2);
+        assertThatThrownBy(() -> reader.read(TestPackages.zip("reader-schema", "Урок", files)))
+                .isInstanceOf(PackageException.class)
+                .hasMessageContaining("Неподдерживаемая версия схемы");
+    }
+
+    @Test
+    void rejectsStepWithoutHotspotId() throws Exception {
+        Map<String, byte[]> files = TestPackages.lessonFiles("reader-hotspot", "Урок");
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var lesson = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(files.get("lesson.json"));
+        ((com.fasterxml.jackson.databind.node.ObjectNode) lesson.withArray("steps").get(0)).remove("hotspotId");
+        files.put("lesson.json", mapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(lesson));
+        assertThatThrownBy(() -> reader.read(TestPackages.zip("reader-hotspot", "Урок", files)))
+                .isInstanceOf(PackageException.class)
+                .hasMessageContaining("hotspotId");
     }
 }

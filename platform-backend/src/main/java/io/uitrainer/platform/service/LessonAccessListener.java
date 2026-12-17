@@ -8,6 +8,7 @@ import io.jmix.core.security.AccessDeniedException;
 import io.jmix.data.listener.BeforeDeleteEntityListener;
 import io.uitrainer.platform.entity.Course;
 import io.uitrainer.platform.entity.Lesson;
+import io.uitrainer.platform.entity.LessonStatus;
 import io.uitrainer.platform.entity.LessonVersion;
 import io.uitrainer.platform.entity.User;
 import org.springframework.context.event.EventListener;
@@ -60,6 +61,7 @@ public class LessonAccessListener implements BeforeDeleteEntityListener<Lesson> 
         if (courseChanged(stored.getCourse(), newCourse) && newCourse != null) {
             assertCanSave(stored, newCourse, false);
         }
+        assertStatusTransitionAllowed(stored, lesson);
     }
 
     @EventListener
@@ -189,6 +191,21 @@ public class LessonAccessListener implements BeforeDeleteEntityListener<Lesson> 
         if (!courseAccess.canEdit(course)) {
             throw new AccessDeniedException("entity", "uic_Lesson", "update");
         }
+    }
+
+    private void assertStatusTransitionAllowed(Lesson stored, Lesson lesson) {
+        if (Boolean.TRUE.equals(LIFECYCLE_SAVE.get())) {
+            return;
+        }
+        LessonStatus from = stored.getStatus();
+        LessonStatus to = lesson.getStatus();
+        if (from == to) {
+            return;
+        }
+        if (!LessonLifecycleService.isAllowedEdge(from, to)) {
+            throw new IllegalStateException("Переход " + from + " → " + to + " не предусмотрен жизненным циклом урока");
+        }
+        throw new IllegalStateException("Статус урока можно менять только через жизненный цикл");
     }
 
     private User authorOf(Lesson lesson) {
