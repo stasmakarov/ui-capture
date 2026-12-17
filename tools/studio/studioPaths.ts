@@ -52,6 +52,10 @@ export function applyCacheEnv(input: {
   }
 }
 
+export function studioBrowserProfileDir(studioDataDir: string): string {
+  return path.join(studioDataDir, 'browser-profile')
+}
+
 export function isInsideOneDrive(dir: string, env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): boolean {
   if (platform !== 'win32') return false
   const normalized = dir.replace(/\\/g, '/')

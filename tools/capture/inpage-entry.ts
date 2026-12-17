@@ -1,17 +1,19 @@
 import { snapshot } from 'rrweb-snapshot';
 import type { DescribedElement } from './types.ts';
-import { controlOfLabel, describe, findClickTarget, listInteractive } from './domInteractive.ts';
+import { controlOfLabel, describe, findClickTarget, isPasswordInput, listInteractive } from './domInteractive.ts';
 
 export type { DescribedElement, HotspotKind } from './types.ts';
 export {
   controlOfLabel,
   describe,
   findClickTarget,
+  isPasswordInput,
   kindOf,
   labelOf,
   listInteractive,
   selectorFor,
 } from './domInteractive.ts';
+
 
 function bakePair(live: Element, clone: Element) {
   if (live.tagName === 'INPUT' && clone.tagName === 'INPUT') {
@@ -20,6 +22,8 @@ function bakePair(live: Element, clone: Element) {
     if (type === 'checkbox' || type === 'radio') {
       if (input.checked) clone.setAttribute('checked', '');
       else clone.removeAttribute('checked');
+    } else if (isPasswordInput(input)) {
+      clone.removeAttribute('value');
     } else if (type !== 'file') {
       clone.setAttribute('value', input.value);
     }
@@ -102,12 +106,42 @@ function freeze(): string {
   return `<!DOCTYPE html>\n${clone.outerHTML}`;
 }
 
+function blankSecretInputs(): () => void {
+  const fields = [...document.querySelectorAll('input')].filter((el) => {
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    return type !== 'password' && isPasswordInput(el);
+  }) as HTMLInputElement[];
+  const saved = fields.map((el) => ({ value: el.value, attr: el.getAttribute('value') }));
+  for (const el of fields) {
+    el.value = '';
+    el.removeAttribute('value');
+  }
+  return () => {
+    for (let i = 0; i < fields.length; i += 1) {
+      const el = fields[i];
+      const item = saved[i];
+      if (!el || !item) continue;
+      el.value = item.value;
+      if (item.attr == null) el.removeAttribute('value');
+      else el.setAttribute('value', item.attr);
+    }
+  };
+}
+
 function takeSnapshot() {
-  return snapshot(document, {
-    inlineStylesheet: true,
-    inlineImages: false,
-    slimDOM: { script: true, comment: true },
-  });
+  const restore = blankSecretInputs();
+  try {
+    // rrweb-snapshot 2.2: snapshot() принимает maskAllInputs и подставляет его
+    // как maskInputOptions. { password: true } маскирует только пароли.
+    return snapshot(document, {
+      inlineStylesheet: true,
+      inlineImages: false,
+      slimDOM: { script: true, comment: true },
+      maskAllInputs: { password: true },
+    });
+  } finally {
+    restore();
+  }
 }
 
 window.__trainer = {

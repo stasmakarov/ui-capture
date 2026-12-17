@@ -247,6 +247,14 @@ export function selectorFor(el: Element): string {
   return parts.join(' > ');
 }
 
+export function isPasswordInput(el: Element): boolean {
+  if (el.tagName !== 'INPUT') return false;
+  const type = (el.getAttribute('type') || '').toLowerCase();
+  if (type === 'password') return true;
+  const autocomplete = (el.getAttribute('autocomplete') || '').toLowerCase();
+  return autocomplete.includes('current-password') || autocomplete.includes('new-password');
+}
+
 function clean(value: string): string {
   return value.replace(/\s+/g, ' ').trim().slice(0, 140);
 }
@@ -269,7 +277,7 @@ export function labelOf(el: Element): string {
   if (own) return own;
   const placeholder = el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name');
   if (placeholder) return clean(placeholder);
-  if ('value' in el && typeof (el as HTMLInputElement).value === 'string' && (el as HTMLInputElement).value) {
+  if (!isPasswordInput(el) && 'value' in el && typeof (el as HTMLInputElement).value === 'string' && (el as HTMLInputElement).value) {
     return clean((el as HTMLInputElement).value);
   }
   return el.tagName.toLowerCase();
@@ -291,6 +299,7 @@ function boxOf(el: Element): DescribedElement['box'] {
 
 export function describe(el: Element): DescribedElement {
   const selector = selectorFor(el);
+  const autocomplete = el.getAttribute('autocomplete') ?? undefined;
   return {
     hotspotId: hotspotId(selector),
     selector,
@@ -299,6 +308,7 @@ export function describe(el: Element): DescribedElement {
     box: boxOf(el),
     inputType: el.getAttribute('type') ?? undefined,
     placeholder: el.getAttribute('placeholder') ?? undefined,
+    ...(autocomplete ? { autocomplete } : {}),
   };
 }
 
