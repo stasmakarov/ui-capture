@@ -192,6 +192,14 @@
   padding: 0;
 }
 
+.form label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--lumo-space-s);
+  font-weight: 400;
+  color: var(--lumo-body-text-color);
+}
+
 .studio input:focus,
 .studio select:focus,
 .studio textarea:focus {

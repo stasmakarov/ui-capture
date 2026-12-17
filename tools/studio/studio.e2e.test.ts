@@ -111,6 +111,7 @@ describe('студия', () => {
       }
       await page.locator('input[name="url"]').fill(`${site.url}/index.html?drive=1`)
       await page.locator('input[name="lessonName"]').fill('Найти извещение')
+      await page.getByRole('checkbox', { name: 'Пауза перед записью (для входа в систему)' }).uncheck()
       await page.getByRole('button', { name: 'Начать запись' }).click()
       await page.getByRole('heading', { name: 'Запись' }).waitFor({ timeout: 30000 })
       await page.getByText('Найти').first().waitFor({ timeout: 20000 })

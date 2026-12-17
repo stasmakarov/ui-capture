@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { applyCacheEnv, isInsideOneDrive, parseStudioConfig } from './studioPaths.ts'
+import { applyCacheEnv, isInsideOneDrive, parseStudioConfig, studioBrowserProfileDir } from './studioPaths.ts'
 
 describe('studioPaths', () => {
   it('isInsideOneDrive по переменным и сегменту пути', () => {
@@ -24,6 +24,11 @@ describe('studioPaths', () => {
     const env: NodeJS.ProcessEnv = { LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local' }
     const applied = applyCacheEnv({ platform: 'win32', env, userData: 'C:\\Users\\a\\AppData\\Roaming\\app' })
     expect(applied.modelDir).toBe(path.join('C:\\Users\\a\\AppData\\Local', 'uitrainer', 'models'))
+  })
+
+  it('каталог профиля браузера лежит внутри данных студии', () => {
+    expect(studioBrowserProfileDir('/data/studio')).toBe(path.join('/data/studio', 'browser-profile'))
+    expect(studioBrowserProfileDir('/data/studio')).not.toContain('..')
   })
 
   it('readConfig читает старый config.json без oneDriveWarningDismissed', () => {

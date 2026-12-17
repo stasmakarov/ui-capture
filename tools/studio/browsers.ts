@@ -145,6 +145,15 @@ function requestedBrowser(value: string | undefined): BrowserId {
   return 'chromium'
 }
 
+/** Путь профиля нельзя прислать с клиента: каталог выбирает только сервер. */
+export function rejectClientProfilePath(requested: { profilePath?: unknown }): void {
+  if (!Object.prototype.hasOwnProperty.call(requested, 'profilePath')) return
+  const value = requested.profilePath
+  if (value == null) return
+  if (typeof value === 'string' && value.trim() === '') return
+  throw new Error('Путь к профилю браузера нельзя передать в запросе.')
+}
+
 /**
  * Путь к браузеру для записи не берётся произвольно из тела HTTP-запроса.
  * Для chrome/yandex/chromium — только путь из списка найденных браузеров.
@@ -152,24 +161,28 @@ function requestedBrowser(value: string | undefined): BrowserId {
  * Если в запросе передан путь найденного браузера, выбирается этот браузер из списка.
  */
 export function resolveRecordingRequest(
-  requested: { browser?: string; executablePath?: string },
+  requested: { browser?: string; executablePath?: string; profilePath?: unknown; persistentProfile?: unknown },
   saved: StudioSettings,
   options: BrowserOption[] = detectBrowsers(),
 ): StudioSettings {
+  rejectClientProfilePath(requested)
   const browser = requestedBrowser(requested.browser)
   const supplied = (requested.executablePath ?? '').trim()
   const savedPath = saved.executablePath.trim()
+  const persistentProfile = typeof requested.persistentProfile === 'boolean' ? requested.persistentProfile : saved.persistentProfile
   if (browser !== 'custom') {
     const known = options.find((item) => item.id === browser)
     const allowedPath = known?.executablePath ?? ''
     if (supplied && supplied !== allowedPath) {
       throw new Error('Путь к браузеру нельзя передать в запросе. Для выбранного браузера используется найденный путь.')
     }
-    return { browser, executablePath: '', autoRenderMatchThreshold: saved.autoRenderMatchThreshold }
+    return { browser, executablePath: '', autoRenderMatchThreshold: saved.autoRenderMatchThreshold, persistentProfile }
   }
-  if (!supplied || supplied === savedPath) return { browser: 'custom', executablePath: savedPath, autoRenderMatchThreshold: saved.autoRenderMatchThreshold }
+  if (!supplied || supplied === savedPath) {
+    return { browser: 'custom', executablePath: savedPath, autoRenderMatchThreshold: saved.autoRenderMatchThreshold, persistentProfile }
+  }
   const listed = options.find((item) => item.id !== 'custom' && item.id !== 'chromium' && item.executablePath === supplied)
-  if (listed) return { browser: listed.id, executablePath: '', autoRenderMatchThreshold: saved.autoRenderMatchThreshold }
+  if (listed) return { browser: listed.id, executablePath: '', autoRenderMatchThreshold: saved.autoRenderMatchThreshold, persistentProfile }
   throw new Error('Путь к браузеру нельзя передать в запросе. Укажите его в локальных настройках студии или выберите найденный браузер.')
 }
 
@@ -217,24 +230,36 @@ export async function launchHeadless(
 
 export const gostBrowserHint = 'Если сайт не открывается из-за сертификата (российские сертификаты ГОСТ), выберите Яндекс Браузер.'
 
-export type StudioSettings = { browser: BrowserId; executablePath: string; autoRenderMatchThreshold: number }
+export type StudioSettings = {
+  browser: BrowserId
+  executablePath: string
+  autoRenderMatchThreshold: number
+  persistentProfile: boolean
+}
 
 export function settingsFromSaved(
-  parsed: { browser?: string; channel?: string; executablePath?: string; autoRenderMatchThreshold?: unknown },
+  parsed: {
+    browser?: string
+    channel?: string
+    executablePath?: string
+    autoRenderMatchThreshold?: unknown
+    persistentProfile?: unknown
+  },
   options = detectBrowsers(),
 ): StudioSettings {
   const autoRenderMatchThreshold = parseAutoRenderMatchThreshold(parsed.autoRenderMatchThreshold)
+  const persistentProfile = parsed.persistentProfile === true
   if (parsed.browser === 'chromium' || parsed.browser === 'chrome' || parsed.browser === 'yandex' || parsed.browser === 'custom') {
-    return { browser: parsed.browser, executablePath: parsed.executablePath ?? '', autoRenderMatchThreshold }
+    return { browser: parsed.browser, executablePath: parsed.executablePath ?? '', autoRenderMatchThreshold, persistentProfile }
   }
   const executablePath = parsed.executablePath ?? ''
   if (executablePath) {
     const known = options.find((item) => item.executablePath === executablePath)
     if (known && known.id !== 'chromium' && known.id !== 'custom') {
-      return { browser: known.id, executablePath: '', autoRenderMatchThreshold }
+      return { browser: known.id, executablePath: '', autoRenderMatchThreshold, persistentProfile }
     }
-    return { browser: 'custom', executablePath, autoRenderMatchThreshold }
+    return { browser: 'custom', executablePath, autoRenderMatchThreshold, persistentProfile }
   }
-  if (parsed.channel === 'chrome') return { browser: 'chrome', executablePath: '', autoRenderMatchThreshold }
-  return { browser: 'chromium', executablePath: '', autoRenderMatchThreshold }
+  if (parsed.channel === 'chrome') return { browser: 'chrome', executablePath: '', autoRenderMatchThreshold, persistentProfile }
+  return { browser: 'chromium', executablePath: '', autoRenderMatchThreshold, persistentProfile }
 }
