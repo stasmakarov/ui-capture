@@ -96,6 +96,8 @@ describe('локальный сервер студии', () => {
       ['POST', 'api/lessons/demo/publish'],
       ['POST', 'api/platform/link'],
       ['POST', 'api/record/start'],
+      ['POST', 'api/record/recoveries/demo/restore'],
+      ['DELETE', 'api/record/recoveries/demo'],
     ] as const
     for (const [method, pathname] of mutating) {
       const denied = await fetch(`${base}${pathname}`, { method, headers: { Origin: origin } })

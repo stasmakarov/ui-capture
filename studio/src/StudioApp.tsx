@@ -14,6 +14,7 @@ import './studio.css'
 type View = 'catalog' | 'new' | 'recording' | 'preview' | 'editor'
 type CaptureMode = 'auto' | 'dom' | 'screenshot'
 type CatalogItem = { id: string; title: string; description: string; screens: number; steps: number; transcribing?: number }
+type InterruptedCapture = { id: string; title: string; screens: number; steps: number; capturedAt: string; url: string }
 type TranscribeStatus = 'queued' | 'running' | 'done' | 'skipped' | 'error'
 type StepTranscribeState = { status: TranscribeStatus; error?: string; updatedAt?: number }
 type LiveStep = { id: string; label: string; kind: string; value: string; at: number }
@@ -35,6 +36,15 @@ type BrowserOption = { id: BrowserChoice; label: string; available: boolean }
 type ChromiumStatus = { phase: 'idle' | 'installing' | 'ready' | 'error'; installed: boolean; error: string }
 type BrowsersPayload = { options: BrowserOption[]; hint: string; chromium: ChromiumStatus }
 
+function ruCount(count: number, one: string, few: string, many: string): string {
+  const abs = Math.abs(count) % 100
+  const last = abs % 10
+  if (abs > 10 && abs < 20) return `${count} ${many}`
+  if (last === 1) return `${count} ${one}`
+  if (last >= 2 && last <= 4) return `${count} ${few}`
+  return `${count} ${many}`
+}
+
 const MIC_KEY = 'uitrainer-mic'
 const MIC_READY = 'uitrainer-mic-ready'
 const GOST_HINT = 'Если сайт не открывается из-за сертификата (российские сертификаты ГОСТ), выберите Яндекс Браузер.'
@@ -43,6 +53,8 @@ export function StudioApp() {
   const [view, setView] = useState<View>('catalog')
   const [bannerHost, setBannerHost] = useState<HTMLDivElement | null>(null)
   const [catalog, setCatalog] = useState<CatalogItem[]>([])
+  const [recoveries, setRecoveries] = useState<InterruptedCapture[]>([])
+  const [recoveryBusy, setRecoveryBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [whisper, setWhisper] = useState<Whisper | null>(null)
   const [previewId, setPreviewId] = useState<string | null>(null)
@@ -94,6 +106,47 @@ export function StudioApp() {
     setCatalog(await response.json() as CatalogItem[])
   }
 
+  async function reloadRecoveries() {
+    const response = await fetch('/api/record/recoveries')
+    if (!response.ok) return
+    setRecoveries(await response.json() as InterruptedCapture[])
+  }
+
+  async function restoreRecovery(item: InterruptedCapture) {
+    setRecoveryBusy(item.id)
+    setError(null)
+    try {
+      const response = await studioFetch(`/api/record/recoveries/${encodeURIComponent(item.id)}/restore`, { method: 'POST' })
+      const payload = await response.json() as { error?: string; id?: string }
+      if (!response.ok || !payload.id) {
+        setError(payload.error ?? 'Не удалось восстановить урок')
+        return
+      }
+      setPreviewId(payload.id)
+      setView('preview')
+      await reload()
+      await reloadRecoveries()
+    } finally {
+      setRecoveryBusy(null)
+    }
+  }
+
+  async function discardRecovery(item: InterruptedCapture) {
+    setRecoveryBusy(item.id)
+    setError(null)
+    try {
+      const response = await studioFetch(`/api/record/recoveries/${encodeURIComponent(item.id)}`, { method: 'DELETE' })
+      const payload = await response.json() as { error?: string }
+      if (!response.ok) {
+        setError(payload.error ?? 'Не удалось удалить черновик')
+        return
+      }
+      setRecoveries((current) => current.filter((entry) => entry.id !== item.id))
+    } finally {
+      setRecoveryBusy(null)
+    }
+  }
+
   async function loadTranscription(id: string) {
     const response = await fetch(`/api/lessons/${id}/transcription`)
     if (!response.ok) return
@@ -122,6 +175,7 @@ export function StudioApp() {
 
   useEffect(() => {
     void reload()
+    void reloadRecoveries()
     void (async () => {
       // Ссылка с платформы: ?server=…&ticket=…&course=… (схема uitrainer:// или ручной переход)
       const params = new URLSearchParams(window.location.search)
@@ -242,6 +296,10 @@ export function StudioApp() {
         {view === 'catalog' && (
           <Catalog
             items={catalog}
+            recoveries={recoveries}
+            recoveryBusy={recoveryBusy}
+            onRestore={(item) => { void restoreRecovery(item) }}
+            onDiscard={(item) => { void discardRecovery(item) }}
             selected={selected}
             whisper={whisper}
             browsers={browsersInfo}
@@ -552,8 +610,12 @@ function TranscribeSummary({ lessonId, states }: { lessonId: string; states: Rec
   )
 }
 
-function Catalog({ items, selected, whisper, browsers, onWhisper, onError, onBrowsers, onSelect, onNew, onOpen, onEdit, onDelete, onDownload, onPackage, onImport, platformConnected, publishing, onPublish, transcribe }: {
+function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, selected, whisper, browsers, onWhisper, onError, onBrowsers, onSelect, onNew, onOpen, onEdit, onDelete, onDownload, onPackage, onImport, platformConnected, publishing, onPublish, transcribe }: {
   items: CatalogItem[]
+  recoveries: InterruptedCapture[]
+  recoveryBusy: string | null
+  onRestore: (item: InterruptedCapture) => void
+  onDiscard: (item: InterruptedCapture) => void
   selected: string[]
   whisper: Whisper | null
   browsers: BrowsersPayload | null
@@ -577,6 +639,17 @@ function Catalog({ items, selected, whisper, browsers, onWhisper, onError, onBro
   const noBrowser = browsers != null && !browsers.chromium.installed && !systemBrowser
   return (
     <section>
+      {recoveries.map((item) => (
+        <article key={item.id} className="recovery" data-testid="recovery-banner" role="status">
+          <p>
+            Найдена незавершённая запись урока «{item.title}» ({ruCount(item.screens, 'экран', 'экрана', 'экранов')}, {ruCount(item.steps, 'шаг', 'шага', 'шагов')})
+          </p>
+          <div className="row">
+            <button type="button" className="primary" disabled={recoveryBusy !== null} onClick={() => onRestore(item)}>Восстановить урок</button>
+            <button type="button" className="tertiary danger-text" disabled={recoveryBusy !== null} onClick={() => onDiscard(item)}>Удалить черновик</button>
+          </div>
+        </article>
+      ))}
       <div className="toolbar">
         <h1>Уроки</h1>
         <button type="button" className="primary" onClick={onNew}>Новый урок</button>
