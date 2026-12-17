@@ -147,6 +147,19 @@ async function describeTarget(locator: Locator): Promise<DescribedElement> {
   });
 }
 
+async function chooseSelect(locator: Locator, wanted: string): Promise<{ value: string; text: string }> {
+  try {
+    await locator.selectOption(wanted);
+  } catch {
+    await locator.selectOption({ label: wanted });
+  }
+  return locator.evaluate((el) => {
+    if (!(el instanceof HTMLSelectElement)) return { value: '', text: '' };
+    const option = el.selectedOptions[0] ?? el.options[el.selectedIndex];
+    return { value: el.value, text: (option?.text ?? '').trim() };
+  });
+}
+
 export async function recordScenario(scenario: Scenario, outRoot = 'captures'): Promise<string> {
   const captureDir = path.resolve(outRoot, scenario.id);
   const netDir = path.join(captureDir, 'net');
@@ -176,6 +189,8 @@ export async function recordScenario(scenario: Scenario, outRoot = 'captures'): 
         current.elements.push(described);
       }
       const fromScreenId = current.id;
+      let recordedValue = step.value ?? step.key ?? '';
+      let recordedText: string | undefined;
       if (step.kind === 'fill') {
         await locator.fill(step.value ?? '');
         if (step.confirm === 'enter') await locator.press('Enter');
@@ -183,7 +198,9 @@ export async function recordScenario(scenario: Scenario, outRoot = 'captures'): 
       } else if (step.kind === 'press') {
         await locator.press(step.key ?? 'Enter');
       } else if (step.kind === 'select') {
-        await locator.selectOption(step.value ?? '');
+        const chosen = await chooseSelect(locator, step.value ?? '');
+        recordedValue = chosen.value;
+        recordedText = chosen.text;
       } else {
         try {
           await locator.click({ timeout: 8000 });
@@ -213,7 +230,8 @@ export async function recordScenario(scenario: Scenario, outRoot = 'captures'): 
         screenId: fromScreenId,
         kind: step.kind,
         confirm: step.confirm ?? null,
-        value: step.value ?? step.key ?? '',
+        value: recordedValue,
+        ...(recordedText !== undefined ? { text: recordedText } : {}),
         hotspotId: described.hotspotId,
         selector: described.selector,
         label: described.label,

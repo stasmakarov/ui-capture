@@ -46,7 +46,10 @@ export type LessonStep = {
   screenId: string;
   action: StepAction;
   hotspotId: string;
+  /** Для select — value опции. В старых уроках здесь видимый текст, поля expectedText нет. */
   expectedValue: string;
+  /** Видимый текст опции. Есть у select, записанного по контракту value + text. */
+  expectedText?: string;
   confirm: ConfirmKind | null;
   nextScreenId: string | null;
   instruction: string;
@@ -90,7 +93,7 @@ export type Lesson = {
 export type Attempt =
   | { type: 'click'; hotspotId: string }
   | { type: 'input'; hotspotId: string; value: string; confirm: 'enter' | 'input' }
-  | { type: 'select'; hotspotId: string; value: string };
+  | { type: 'select'; hotspotId: string; value: string; text?: string };
 
 export type Verdict = 'correct' | 'wrong-target' | 'wrong-value' | 'ignore';
 
@@ -147,7 +150,13 @@ export function buildInstruction(input: {
   return `${place} нажмите «${input.label}».${next}`;
 }
 
-export function instructionForStep(lesson: Lesson, step: LessonStep, value = step.expectedValue): string {
+/** Подпись шага select для инструкции: видимый текст, иначе то, что лежит в старом уроке. */
+export function selectDisplayValue(step: Pick<LessonStep, 'action' | 'expectedValue' | 'expectedText'>): string {
+  if (step.action === 'select' && step.expectedText) return step.expectedText;
+  return step.expectedValue;
+}
+
+export function instructionForStep(lesson: Lesson, step: LessonStep, value = selectDisplayValue(step)): string {
   const screen = lesson.screens.find((item) => item.id === step.screenId);
   const next = step.nextScreenId ? lesson.screens.find((item) => item.id === step.nextScreenId) : undefined;
   const hotspot = screen?.hotspots.find((item) => item.id === step.hotspotId);
@@ -196,6 +205,77 @@ export function selectValueKnown(html: string, selector: string, expected: strin
   );
 }
 
+export function matchSelectOption(options: SelectOption[], typed: string): SelectOption | undefined {
+  const needle = normalizeText(typed);
+  if (!needle) return undefined;
+  return options.find((option) => normalizeText(option.value) === needle)
+    ?? options.find((option) => normalizeText(option.text) === needle);
+}
+
+/**
+ * Запись select хранит value опции и видимый текст.
+ * У старого capture поля text нет: в value лежит видимый текст, expectedText не ставим.
+ */
+export function selectExpectationFromRecording(recorded: { value: string; text?: string }): {
+  expectedValue: string;
+  expectedText?: string;
+} {
+  if (typeof recorded.text !== 'string') return { expectedValue: recorded.value };
+  return { expectedValue: recorded.value, expectedText: recorded.text.trim() };
+}
+
+/** Попытка выбора. Разметка и скриншот шлют одно и то же: тип select, value и текст. */
+export function selectAttempt(
+  hotspotId: string,
+  choice: { value: string; text?: string },
+): Extract<Attempt, { type: 'select' }> {
+  return {
+    type: 'select',
+    hotspotId,
+    value: choice.value,
+    text: typeof choice.text === 'string' ? choice.text.trim() : '',
+  };
+}
+
+/** Скриншотный hotspot: список отправляет select, остальные элементы — click. */
+export function screenshotControlAttempt(
+  hotspot: { id: string; kind: HotspotKind },
+  choice?: { value: string; text?: string },
+): Attempt {
+  if (hotspot.kind === 'select') return selectAttempt(hotspot.id, choice ?? { value: '', text: '' });
+  return { type: 'click', hotspotId: hotspot.id };
+}
+
+/**
+ * Старый шаг select хранит видимый текст в expectedValue и не имеет expectedText.
+ * Если известны опции экрана, поднимаем шаг до пары value + text.
+ * Без опций оставляем как есть: судья примет и value, и текст.
+ */
+export function migrateSelectStep(
+  step: Pick<LessonStep, 'action' | 'expectedValue' | 'expectedText'>,
+  options: SelectOption[] = [],
+): { expectedValue: string; expectedText?: string } {
+  if (step.action !== 'select' || typeof step.expectedText === 'string') {
+    return typeof step.expectedText === 'string'
+      ? { expectedValue: step.expectedValue, expectedText: step.expectedText }
+      : { expectedValue: step.expectedValue };
+  }
+  const resolved = matchSelectOption(options, step.expectedValue);
+  if (!resolved) return { expectedValue: step.expectedValue };
+  return { expectedValue: resolved.value, expectedText: resolved.text };
+}
+
+function selectMatches(step: LessonStep, attempt: { value: string; text?: string }): boolean {
+  const attemptValue = normalizeText(attempt.value);
+  const attemptText = normalizeText(attempt.text ?? '');
+  if (typeof step.expectedText === 'string') {
+    return attemptValue === normalizeText(step.expectedValue);
+  }
+  const legacy = normalizeText(step.expectedValue);
+  if (!legacy) return false;
+  return attemptValue === legacy || attemptText === legacy;
+}
+
 function decodeEntities(value: string): string {
   return value
     .replace(/\u00a0/g, ' ')
@@ -233,7 +313,7 @@ export function judge(step: LessonStep, attempt: Attempt): Verdict {
   }
   if (step.action === 'select') {
     if (attempt.type !== 'select') return 'wrong-target';
-    return normalizeText(attempt.value) === normalizeText(step.expectedValue) ? 'correct' : 'wrong-value';
+    return selectMatches(step, attempt) ? 'correct' : 'wrong-value';
   }
   if (step.action === 'key') {
     if (attempt.type === 'input' && attempt.confirm === 'enter' && step.expectedValue === 'Enter') return 'correct';
@@ -404,6 +484,7 @@ function readStep(value: unknown, index: number): LessonStep {
     action: action as StepAction,
     hotspotId: readString(value, 'hotspotId'),
     expectedValue: typeof value.expectedValue === 'string' ? value.expectedValue : '',
+    ...(typeof value.expectedText === 'string' ? { expectedText: value.expectedText } : {}),
     confirm,
     nextScreenId: typeof value.nextScreenId === 'string' ? value.nextScreenId : null,
     instruction: readString(value, 'instruction'),
@@ -416,6 +497,7 @@ function readStep(value: unknown, index: number): LessonStep {
 
 export function migrateLesson(data: unknown): Lesson {
   if (!isRecord(data)) throw new Error('Урок должен быть объектом');
+  // select без expectedText остаётся старым уроком: судья сравнивает value и, если не совпало, видимый текст.
   if (data.schemaVersion === undefined) return parseLesson({ ...data, schemaVersion: LESSON_SCHEMA_VERSION });
   if (data.schemaVersion === LESSON_SCHEMA_VERSION) return parseLesson(data);
   throw new Error(`Неподдерживаемая версия схемы урока: ${String(data.schemaVersion)}. Ожидается ${LESSON_SCHEMA_VERSION}.`);
