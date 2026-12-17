@@ -239,6 +239,11 @@ button.on {
   z-index: 3;
 }
 
+select.shot-input {
+  font: inherit;
+  cursor: pointer;
+}
+
 .panel {
   background: #fffdf8;
   border-left: 1px solid #d9d0c1;
