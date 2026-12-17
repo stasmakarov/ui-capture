@@ -1,6 +1,7 @@
 package io.uitrainer.platform.view.login;
 
 import com.vaadin.flow.component.UI;
+import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.login.AbstractLogin.LoginEvent;
 import com.vaadin.flow.component.login.LoginI18n;
 import com.vaadin.flow.i18n.LocaleChangeEvent;
@@ -15,6 +16,8 @@ import io.jmix.securityflowui.authentication.LoginViewSupport;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
@@ -28,10 +31,14 @@ public class LoginView extends StandardView implements LocaleChangeObserver {
 
     @Autowired
     private LoginViewSupport loginViewSupport;
+    @Autowired
+    private Environment environment;
     @ViewComponent
     private MessageBundle messageBundle;
     @ViewComponent
     private JmixLoginForm login;
+    @ViewComponent
+    private Span demoHint;
     @Value("${ui.login.defaultUsername:}")
     private String defaultUsername;
     @Value("${ui.login.defaultPassword:}")
@@ -39,8 +46,14 @@ public class LoginView extends StandardView implements LocaleChangeObserver {
 
     @Subscribe
     public void onInit(final InitEvent event) {
+        demoHint.setVisible(showDemoHint(environment));
         if (StringUtils.isNotBlank(defaultUsername)) login.setUsername(defaultUsername);
         if (StringUtils.isNotBlank(defaultPassword)) login.setPassword(defaultPassword);
+    }
+
+    /** Подсказка «пароль = логин» только в профиле dev. В test и prod её нет. */
+    public static boolean showDemoHint(Environment environment) {
+        return environment != null && environment.acceptsProfiles(Profiles.of("dev"));
     }
 
     @Subscribe("login")

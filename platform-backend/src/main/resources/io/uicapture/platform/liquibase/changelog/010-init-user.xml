@@ -48,7 +48,11 @@
         </createIndex>
     </changeSet>
 
-    <changeSet id="3" author="ui-capture" context="!cuba">
+    <!--
+        Демо-админ (пароль {noop}admin) только в контексте Liquibase dev.
+        В prod пользователя создаёт InitialAdminBootstrap из UITRAINER_ADMIN_PASSWORD.
+    -->
+    <changeSet id="3" author="ui-capture" context="dev">
 
         <insert tableName="UIC_USER" dbms="postgresql, mssql, hsqldb">
             <column name="ID" value="60885987-1b61-4247-94c7-dff348347f93"/>
@@ -68,7 +72,7 @@
 
     </changeSet>
 
-    <changeSet id="4" author="ui-capture" context="!cuba">
+    <changeSet id="4" author="ui-capture" context="dev">
 
         <insert tableName="SEC_ROLE_ASSIGNMENT" dbms="postgresql, mssql, hsqldb">
             <column name="ID" value="6c9e420a-2b7a-4c42-8654-a9027ee14083"/>
@@ -88,7 +92,7 @@
 
     </changeSet>
 
-    <changeSet id="5" author="ui-capture" context="!cuba">
+    <changeSet id="5" author="ui-capture" context="dev">
 
         <insert tableName="USER_" dbms="h2">
             <column name="ID" value="60885987-1b61-4247-94c7-dff348347f93"/>
