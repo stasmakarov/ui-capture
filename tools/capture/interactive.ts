@@ -2,8 +2,11 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { recorderHelperSource } from './domInteractive.ts';
 import { explainLaunchError, explainOpenError } from './errors.ts';
 import { loadInpageScript } from './inpageBundle.ts';
+import { collectScreenFingerprint } from './screenFingerprint.ts';
+import { waitForScreenStable } from './screenStable.ts';
 import { parseAutoRenderMatchThreshold } from '../../shared/lesson.ts';
 import type { CaptureAction, CaptureBundle, CaptureScreen, DescribedElement, SavedAsset } from './types.ts';
 import { removeScreenFiles, shouldRecaptureAfterUndo, undoLastAction } from './undo.ts';
@@ -33,6 +36,7 @@ export const recorderScript = `
 (() => {
   if (window.__trainerRecorder) return;
   window.__trainerRecorder = true;
+  ${recorderHelperSource()}
   window.__trainerQueue = window.__trainerQueue || [];
   let seq = 0;
   const push = (payload) => {
@@ -68,11 +72,28 @@ export const recorderScript = `
     }
     window.__trainerBaseline = map;
   };
+  let skipControl = null;
   document.addEventListener('click', (event) => {
     const target = event.target;
     if (!(target instanceof Element) || !window.__trainer) return;
-    const host = target.closest('a, button, input, select, textarea, [role="tab"], [role="button"]');
+    let host = findClickTarget(target);
     if (!host) return;
+    // Клик по label синхронно шлёт второй click на связанный контрол — пишем только один.
+    if (skipControl && host === skipControl) {
+      skipControl = null;
+      return;
+    }
+    if (host.tagName === 'LABEL') {
+      const control = controlOfLabel(host);
+      if (control) {
+        skipControl = control;
+        const armed = control;
+        queueMicrotask(() => {
+          if (skipControl === armed) skipControl = null;
+        });
+        host = control;
+      }
+    }
     const type = (host.getAttribute('type') || 'text').toLowerCase();
     const textual = host.tagName === 'TEXTAREA' || (host.tagName === 'INPUT' && !['button', 'submit', 'checkbox', 'radio', 'image', 'reset'].includes(type));
     if (textual || host.tagName === 'SELECT') return;
@@ -251,7 +272,7 @@ async function captureScreen(
 }
 
 async function fingerprint(page: Page): Promise<string> {
-  return page.evaluate(() => `${location.href}\n${(document.body?.innerText ?? '').replace(/\s+/g, ' ').slice(0, 1500)}`);
+  return page.evaluate(collectScreenFingerprint);
 }
 
 function remember(screen: CaptureScreen, described: DescribedElement): DescribedElement {
@@ -426,8 +447,7 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
     }
     const target = currentPage && !currentPage.isClosed() ? currentPage : active;
     if (target && !target.isClosed()) {
-      await target.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => undefined);
-      await target.waitForTimeout(200).catch(() => undefined);
+      await waitForScreenStable(target).catch(() => undefined);
       const after = await fingerprint(target).catch(() => currentPrint);
       if (after !== currentPrint) await adopt(target);
     }
