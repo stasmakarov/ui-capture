@@ -265,9 +265,32 @@ async function launchRecordingHost(options: RecordOptions): Promise<RecordingHos
   };
 }
 
-export function maskPasswordInputValue(inputType: string | undefined, value: string): string {
-  if (inputType?.toLowerCase() === 'password') return '';
+function isPasswordAutocomplete(autocomplete: string | undefined): boolean {
+  const value = autocomplete?.toLowerCase() ?? '';
+  return value.includes('current-password') || value.includes('new-password');
+}
+
+export function maskPasswordInputValue(
+  described: { inputType?: string; autocomplete?: string },
+  value: string,
+): string {
+  if (described.inputType?.toLowerCase() === 'password') return '';
+  if (isPasswordAutocomplete(described.autocomplete)) return '';
   return value;
+}
+
+function maskRecordedValue(
+  stored: { inputType?: string; autocomplete?: string },
+  incoming: { inputType?: string; autocomplete?: string },
+  value: string,
+): string {
+  const inputType = [stored.inputType, incoming.inputType].find((item) => item?.toLowerCase() === 'password')
+    ?? stored.inputType
+    ?? incoming.inputType;
+  const autocomplete = [stored.autocomplete, incoming.autocomplete].find((item) => isPasswordAutocomplete(item))
+    ?? stored.autocomplete
+    ?? incoming.autocomplete;
+  return maskPasswordInputValue({ inputType, autocomplete }, value);
 }
 
 function logWithoutSecrets(line: string, secrets: string[]): void {
@@ -499,7 +522,7 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
       const secrets: string[] = [];
       for (const input of fills) {
         const described = remember(screen, input.described);
-        const value = maskPasswordInputValue(described.inputType, input.value);
+        const value = maskRecordedValue(described, input.described, input.value);
         if (value !== input.value) secrets.push(input.value);
         actions.push({
           screenId: screen.id,
@@ -517,7 +540,7 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
         options.onAction?.(actions[actions.length - 1]!);
       }
       const described = remember(screen, event.described);
-      const value = maskPasswordInputValue(described.inputType, event.value);
+      const value = maskRecordedValue(described, event.described, event.value);
       if (value !== event.value) secrets.push(event.value);
       const selectText = event.type === 'select' ? (event.text ?? '') : undefined;
       actions.push({

@@ -66,10 +66,12 @@ describe('recorderScript не пишет пароли', () => {
 })
 
 describe('maskPasswordInputValue', () => {
-  it('очищает value только у input type=password, без учёта регистра', () => {
-    expect(maskPasswordInputValue('password', 's3cret')).toBe('')
-    expect(maskPasswordInputValue('Password', 's3cret')).toBe('')
-    expect(maskPasswordInputValue('text', 'ann')).toBe('ann')
-    expect(maskPasswordInputValue(undefined, 'ann')).toBe('ann')
+  it('очищает value пароля и autocomplete current/new-password', () => {
+    expect(maskPasswordInputValue({ inputType: 'password' }, 's3cret')).toBe('')
+    expect(maskPasswordInputValue({ inputType: 'Password' }, 's3cret')).toBe('')
+    expect(maskPasswordInputValue({ inputType: 'text', autocomplete: 'current-password' }, 'old-secret')).toBe('')
+    expect(maskPasswordInputValue({ autocomplete: 'section-login new-password' }, 'n3w')).toBe('')
+    expect(maskPasswordInputValue({ inputType: 'text' }, 'ann')).toBe('ann')
+    expect(maskPasswordInputValue({}, 'ann')).toBe('ann')
   })
 })

@@ -1048,6 +1048,7 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
   const accumulatedMs = useRef(0)
   const runningSince = useRef<number | null>(waitForStart ? null : performance.now())
   const audioOrigin = useRef(performance.now())
+  const audioArmed = useRef(!waitForStart)
   const recorder = useRef<MediaRecorder | null>(null)
   const chunks = useRef<Blob[]>([])
   const streamRef = useRef<MediaStream | null>(null)
@@ -1073,6 +1074,30 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
     recorder.current = null
     setMicOn(false)
     setLevel(0)
+  }
+
+  function startRecorderIfReady() {
+    const stream = streamRef.current
+    if (!audioArmed.current || !stream || recorder.current) return
+    const delay = (performance.now() - audioOrigin.current) / 1000
+    audioOrigin.current = performance.now()
+    marks.current = marks.current.map((mark) => ({ t: Math.max(0, mark.t - delay) }))
+    const media = new MediaRecorder(stream)
+    chunks.current = []
+    media.ondataavailable = (event) => { if (event.data.size) chunks.current.push(event.data) }
+    media.start(1000)
+    recorder.current = media
+  }
+
+  function armAudio() {
+    if (!audioArmed.current) {
+      audioArmed.current = true
+      const now = performance.now()
+      const shift = (now - audioOrigin.current) / 1000
+      audioOrigin.current = now
+      marks.current = marks.current.map((mark) => ({ t: Math.max(0, mark.t - shift) }))
+    }
+    startRecorderIfReady()
   }
 
   function syncClock() {
@@ -1103,6 +1128,7 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
       if (payload.type === 'waiting' || payload.state === 'waiting') setPhase('waiting')
       if (payload.type === 'recording') {
         setPhase('recording')
+        armAudio()
         if (runningSince.current == null) runningSince.current = performance.now()
       }
       if ((payload.type === 'ready' || payload.type === 'reset') && payload.state === 'recording') setPhase('recording')
@@ -1155,14 +1181,7 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
         frameRef.current = requestAnimationFrame(tick)
       }
       tick()
-      const delay = (performance.now() - audioOrigin.current) / 1000
-      audioOrigin.current = performance.now()
-      marks.current = marks.current.map((mark) => ({ t: Math.max(0, mark.t - delay) }))
-      const media = new MediaRecorder(stream)
-      chunks.current = []
-      media.ondataavailable = (event) => { if (event.data.size) chunks.current.push(event.data) }
-      media.start(1000)
-      recorder.current = media
+      startRecorderIfReady()
     }).catch(() => {
       if (!cancelled) onError('Микрофон недоступен. Запись шагов продолжится без голоса.')
     })
@@ -1269,6 +1288,7 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
         onError(payload.error ?? 'Не удалось начать запись')
         return
       }
+      armAudio()
       setPhase('recording')
       if (runningSince.current == null) runningSince.current = performance.now()
     } catch {

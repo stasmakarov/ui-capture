@@ -9,7 +9,7 @@ import { snapshot } from 'rrweb-snapshot'
 import './inpage-entry.ts'
 
 type Trainer = {
-  describe: (el: Element) => { label: string; inputType?: string }
+  describe: (el: Element) => { label: string; inputType?: string; autocomplete?: string }
   freeze: () => string
   takeSnapshot: () => unknown
 }
@@ -50,6 +50,7 @@ describe('маскировка пароля в снимке страницы', (
     expect(api.describe(pw).label).not.toContain('s3cret')
     np.removeAttribute('aria-label')
     expect(api.describe(np).label).not.toContain('n3w-secret')
+    expect(api.describe(np).autocomplete).toContain('current-password')
     expect(api.describe(name).label).toBe('ann-live')
   })
 

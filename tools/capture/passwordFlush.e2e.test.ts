@@ -9,6 +9,7 @@ const root = await mkdtemp(path.join(tmpdir(), 'ui-secret-'))
 const SECRET = 's3cret-attr'
 const AUTO = 'n3w-secret'
 const FLUSH = 'flush-secret-value'
+const AUTO_FLUSH = 'auto-flush-secret'
 
 function siteServer(dir: string): Promise<{ url: string; close: () => Promise<void> }> {
   const server = createServer(async (_request, response) => {
@@ -54,7 +55,7 @@ describe('пароль не попадает в артефакты записи'
         onReady: async (page) => {
           await page.locator('#pw').press('Enter')
           await page.locator('#q').fill('visible-query')
-          await page.evaluate((secret) => {
+          await page.evaluate(({ secret, autoSecret }) => {
             const described = {
               hotspotId: 'hpw',
               selector: '#pw',
@@ -62,6 +63,15 @@ describe('пароль не попадает в артефакты записи'
               label: 'Пароль',
               box: { x: 1, y: 1, width: 10, height: 10 },
               inputType: 'Password',
+            }
+            const autoDescribed = {
+              hotspotId: 'hauto',
+              selector: '#np',
+              kind: 'input',
+              label: 'Текущий пароль',
+              box: { x: 1, y: 1, width: 10, height: 10 },
+              inputType: 'text',
+              autocomplete: 'current-password',
             }
             const queue = (window as Window & { __trainerQueue?: unknown[] }).__trainerQueue ?? []
             queue.push({
@@ -72,9 +82,17 @@ describe('пароль не попадает в артефакты записи'
               confirm: 'enter',
               changedInputs: [{ described, value: secret }],
               href: location.href,
+            }, {
+              id: 'injected-auto',
+              type: 'fill',
+              described: autoDescribed,
+              value: autoSecret,
+              confirm: null,
+              changedInputs: [],
+              href: location.href,
             })
             ;(window as Window & { __trainerQueue?: unknown[] }).__trainerQueue = queue
-          }, FLUSH)
+          }, { secret: FLUSH, autoSecret: AUTO_FLUSH })
           await page.getByRole('button', { name: 'Дальше' }).click()
           await page.waitForTimeout(1500)
           await page.close()
@@ -84,7 +102,7 @@ describe('пароль не попадает в артефакты записи'
       const freeze = await readFile(path.join(captureDir, 'screens', 's1.freeze.html'), 'utf8')
       const rrweb = await readFile(path.join(captureDir, 'screens', 's1.rrweb.json'), 'utf8')
       const logged = logs.join('\n')
-      for (const secret of [SECRET, AUTO, FLUSH]) {
+      for (const secret of [SECRET, AUTO, FLUSH, AUTO_FLUSH]) {
         expect(capture).not.toContain(secret)
         expect(freeze).not.toContain(secret)
         expect(rrweb).not.toContain(secret)

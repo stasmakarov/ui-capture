@@ -19,6 +19,7 @@ export type DescribedElement = {
   box: Box;
   inputType?: string;
   placeholder?: string;
+  autocomplete?: string;
 };
 
 function boxOf(el: Element): Box {
@@ -141,6 +142,7 @@ function hotspotId(selector: string): string {
 
 function describe(el: Element): DescribedElement {
   const selector = selectorFor(el);
+  const autocomplete = el.getAttribute('autocomplete') ?? undefined;
   return {
     hotspotId: hotspotId(selector),
     selector,
@@ -149,6 +151,7 @@ function describe(el: Element): DescribedElement {
     box: boxOf(el),
     inputType: el.getAttribute('type') ?? undefined,
     placeholder: el.getAttribute('placeholder') ?? undefined,
+    ...(autocomplete ? { autocomplete } : {}),
   };
 }
 
