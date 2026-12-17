@@ -1,5 +1,15 @@
-import { useEffect, useRef, type CSSProperties, type RefObject } from 'react';
-import type { Attempt, LessonScreen, LessonStep, RenderMode } from '../../shared/lesson.ts';
+import { useEffect, useState, useRef, type CSSProperties } from 'react';
+import {
+  screenshotControlAttempt,
+  selectOptionValues,
+  matchSelectOption,
+  type Attempt,
+  type LessonScreen,
+  type LessonStep,
+  type RenderMode,
+  type SelectOption,
+} from '../../shared/lesson.ts';
+import { bindDocument } from './domAttempts.ts';
 
 type StageProps = {
   lessonId: string;
@@ -34,6 +44,29 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
   stepRef.current = step;
   demoRef.current = demoValue;
   const token = `${renderMode}:${screen.id}`;
+  const fetchKey = `${lessonId}/${screen.html}`;
+  const [fetchedHtml, setFetchedHtml] = useState<{ key: string; html: string } | null>(null);
+  const pageHtml = documentHtml ?? (fetchedHtml?.key === fetchKey ? fetchedHtml.html : null);
+  const wantsSelectHtml = renderMode === 'screenshot' && screen.hotspots.some(
+    (hotspot) => hotspot.kind === 'select' || (step?.action === 'select' && step.hotspotId === hotspot.id),
+  );
+
+  useEffect(() => {
+    if (!wantsSelectHtml || documentHtml) return;
+    let cancelled = false;
+    void fetch(`/lessons/${lessonId}/${screen.html}`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error('html');
+        return response.text();
+      })
+      .then((html) => {
+        if (!cancelled) setFetchedHtml({ key: fetchKey, html });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [wantsSelectHtml, documentHtml, lessonId, screen.html, fetchKey]);
 
   useEffect(() => {
     if (renderMode !== 'dom') return;
@@ -87,6 +120,24 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
         {screen.hotspots.map((hotspot) => {
           if (field && hotspot.id === field.id) return null;
           const active = step?.hotspotId === hotspot.id;
+          const asSelect = hotspot.kind === 'select' || (step?.action === 'select' && active);
+          if (asSelect) {
+            return (
+              <ScreenshotSelect
+                key={hotspot.id}
+                hotspotId={hotspot.id}
+                label={hotspot.label}
+                style={boxStyle(hotspot.box)}
+                active={active}
+                options={optionsForSelect(hotspot, pageHtml, step)}
+                interactive={interactive}
+                onAttempt={(value, text) => onAttempt(screenshotControlAttempt(
+                  { id: hotspot.id, kind: 'select' },
+                  { value, text },
+                ))}
+              />
+            );
+          }
           return (
             <button
               key={hotspot.id}
@@ -96,7 +147,7 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
               title={hotspot.label}
               data-hotspot={hotspot.id}
               disabled={!interactive}
-              onClick={() => onAttempt({ type: 'click', hotspotId: hotspot.id })}
+              onClick={() => onAttempt(screenshotControlAttempt(hotspot))}
             />
           );
         })}
@@ -127,6 +178,61 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
       title={screen.title}
       {...(documentHtml ? { srcDoc: documentHtml } : { src: `/lessons/${lessonId}/${screen.html}` })}
     />
+  );
+}
+
+function optionsForSelect(
+  hotspot: LessonScreen['hotspots'][number],
+  html: string | null,
+  step: LessonStep | null,
+): SelectOption[] {
+  const parsed = html ? selectOptionValues(html, hotspot.selector) : [];
+  if (!step || step.action !== 'select' || step.hotspotId !== hotspot.id) return parsed;
+  const known = matchSelectOption(parsed, step.expectedValue)
+    ?? (step.expectedText ? matchSelectOption(parsed, step.expectedText) : undefined);
+  if (known) return parsed;
+  const text = step.expectedText || step.expectedValue;
+  if (!step.expectedValue && !text) return parsed;
+  return [...parsed, { value: step.expectedValue, text }];
+}
+
+function ScreenshotSelect({
+  hotspotId,
+  label,
+  style,
+  active,
+  options,
+  interactive,
+  onAttempt,
+}: {
+  hotspotId: string;
+  label: string;
+  style: CSSProperties;
+  active: boolean;
+  options: SelectOption[];
+  interactive: boolean;
+  onAttempt: (value: string, text: string) => void;
+}) {
+  return (
+    <select
+      className={active ? 'shot-input spot-on' : 'shot-input'}
+      style={style}
+      aria-label={label}
+      data-hotspot={hotspotId}
+      disabled={!interactive}
+      defaultValue="__trainer_blank__"
+      onChange={(event) => {
+        const control = event.currentTarget;
+        const option = control.selectedOptions[0];
+        if (!option || control.selectedIndex <= 0) return;
+        onAttempt(control.value, option.text);
+      }}
+    >
+      <option value="__trainer_blank__" disabled hidden>Выберите</option>
+      {options.map((option, index) => (
+        <option key={`${index}:${option.value}:${option.text}`} value={option.value}>{option.text}</option>
+      ))}
+    </select>
   );
 }
 
@@ -174,64 +280,6 @@ function ScreenshotField({
       }}
     />
   );
-}
-
-function bindDocument(
-  doc: Document,
-  attemptRef: RefObject<((attempt: Attempt) => void) | null>,
-  interactiveRef: RefObject<boolean>,
-) {
-  if (!doc.documentElement || doc.documentElement.dataset.trainerBound === 'yes') return;
-  doc.documentElement.dataset.trainerBound = 'yes';
-  const style = doc.createElement('style');
-  style.textContent = '.trainer-target{outline:3px solid #e0a800 !important;outline-offset:2px !important;box-shadow:0 0 0 6px rgba(255,214,70,.45) !important}';
-  doc.head.appendChild(style);
-  doc.addEventListener('submit', (event) => event.preventDefault(), true);
-  doc.addEventListener('click', (event) => {
-    const target = asElement(event.target);
-    if (!target) return;
-    const host = target.closest('[data-hotspot]');
-    event.preventDefault();
-    event.stopPropagation();
-    if (!interactiveRef.current || !host) return;
-    const id = host.getAttribute('data-hotspot');
-    if (!id) return;
-    const tag = host.tagName;
-    const type = (host.getAttribute('type') || 'text').toLowerCase();
-    const textual = tag === 'TEXTAREA' || (tag === 'INPUT' && !['button', 'submit', 'checkbox', 'radio', 'image', 'reset'].includes(type));
-    if (textual) return;
-    attemptRef.current?.({ type: 'click', hotspotId: id });
-  }, true);
-  doc.addEventListener('input', (event) => {
-    if (!interactiveRef.current) return;
-    const target = asElement(event.target);
-    if (!target || (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA')) return;
-    const id = target.closest('[data-hotspot]')?.getAttribute('data-hotspot');
-    if (!id || !('value' in target)) return;
-    attemptRef.current?.({ type: 'input', hotspotId: id, value: String(target.value), confirm: 'input' });
-  }, true);
-  doc.addEventListener('change', (event) => {
-    if (!interactiveRef.current) return;
-    const target = asElement(event.target);
-    if (!target || target.tagName !== 'SELECT' || !('value' in target)) return;
-    const id = target.closest('[data-hotspot]')?.getAttribute('data-hotspot');
-    if (!id) return;
-    attemptRef.current?.({ type: 'select', hotspotId: id, value: String(target.value) });
-  }, true);
-  doc.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' || !interactiveRef.current) return;
-    const target = asElement(event.target);
-    if (!target || (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA') || !('value' in target)) return;
-    const id = target.closest('[data-hotspot]')?.getAttribute('data-hotspot');
-    if (!id) return;
-    event.preventDefault();
-    attemptRef.current?.({ type: 'input', hotspotId: id, value: String(target.value), confirm: 'enter' });
-  }, true);
-}
-
-function asElement(target: EventTarget | null): (Element & { value?: string }) | null {
-  if (!target || typeof target !== 'object' || !('tagName' in target)) return null;
-  return target as Element & { value?: string };
 }
 
 function paintDom(doc: Document, step: LessonStep | null, demoValue: string | null) {

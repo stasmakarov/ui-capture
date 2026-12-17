@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Lesson, LessonStep } from '../../shared/lesson.ts'
-import { instructionIsCustom, selectValueKnown, syncInstructionIfDefault } from '../../shared/lesson.ts'
+import { instructionIsCustom, matchSelectOption, selectOptionValues, selectValueKnown, syncInstructionIfDefault } from '../../shared/lesson.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { IconAudio, IconDown, IconHint, IconUp } from './icons.tsx'
 
@@ -61,9 +61,14 @@ export function StepEditor({
     onChange({ ...lesson, steps: steps.map((item, stepIndex) => ({ ...item, index: stepIndex })) })
   }
 
-  function update(patch: Partial<LessonStep>) {
+  function update(patch: Partial<LessonStep>, clearExpectedText = false) {
     if (!step) return
-    commit(lesson.steps.map((item, stepIndex) => stepIndex === index ? { ...item, ...patch } : item))
+    commit(lesson.steps.map((item, stepIndex) => {
+      if (stepIndex !== index) return item
+      const next = { ...item, ...patch }
+      if (clearExpectedText) delete next.expectedText
+      return next
+    }))
   }
 
   function move(from: number, to: number) {
@@ -94,7 +99,7 @@ export function StepEditor({
 
   useEffect(() => {
     if (!step) return
-    setExpectedDraft(step.expectedValue)
+    setExpectedDraft(step.action === 'select' ? (step.expectedText || step.expectedValue) : step.expectedValue)
     setExpectedError('')
   }, [step?.id])
 
@@ -121,8 +126,20 @@ export function StepEditor({
       return
     }
     setExpectedError('')
-    const synced = syncInstructionIfDefault(lesson, step, next.trim())
-    update({ expectedValue: next.trim(), instruction: synced.instruction })
+    const trimmed = next.trim()
+    if (step.action === 'select') {
+      const options = hotspot && selectHtml ? selectOptionValues(selectHtml, hotspot.selector) : []
+      const resolved = matchSelectOption(options, trimmed)
+      const synced = syncInstructionIfDefault(lesson, step, resolved?.text ?? trimmed)
+      if (resolved) {
+        update({ expectedValue: resolved.value, expectedText: resolved.text, instruction: synced.instruction })
+      } else {
+        update({ expectedValue: trimmed, instruction: synced.instruction }, true)
+      }
+      return
+    }
+    const synced = syncInstructionIfDefault(lesson, step, trimmed)
+    update({ expectedValue: trimmed, instruction: synced.instruction })
   }
 
   return (
