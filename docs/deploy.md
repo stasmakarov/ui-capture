@@ -26,7 +26,7 @@ cp deploy/deploy.local.env.example deploy/deploy.local.env
 
 **UFW 8090/tcp** открывается только если в загружаемом или уже лежащем на сервере `app.env` задан непустой `UITRAINER_ADMIN_PASSWORD`, либо если явно передан флаг `--open-ufw-8090` (небезопасно: порт снаружи без готового пароля администратора). Запуск `./scripts/server-setup.sh` без `--env-file` и без пароля на сервере **не** открывает 8090; в логе будет подсказка про `--env-file` и SSH-туннель `ssh -L 8090:127.0.0.1:8090 …`.
 
-Проверьте на сервере `UITRAINER_PUBLIC_URL=http://<SERVER_IP>:8090` — это адрес в ссылке `uitrainer://…&server=…`.
+Проверьте на сервере `UITRAINER_PUBLIC_URL=http://<SERVER_IP>:8090` — это адрес в ссылке `uitrainer://…&server=…`. Пароль администратора к этому моменту уже задан: порт не открывают с пустым `UITRAINER_ADMIN_PASSWORD`.
 
 Реальный `app.env` и `deploy.local.env` не коммитить.
 
@@ -46,7 +46,7 @@ cp deploy/deploy.local.env.example deploy/deploy.local.env
 
 Дождитесь `Service healthy`. Платформа: `http://<SERVER_IP>:8090` (если UFW уже открыт).
 
-Профили `dev` и `local` на сервере **не** включать. Демо-пользователи (`admin`, `trainer` и остальные) и подсказка на экране входа есть только в профиле `dev`. Профиль `test` — для автотестов.
+Профили `dev` и `local` на сервере не включать. Демо-пользователи (`admin`, `trainer` и остальные) и подсказка на экране входа есть только в профиле `dev`. Профиль `test` — для автотестов.
 
 На проде Liquibase не создаёт пользователя с известным паролем. В `/etc/uitrainer/app.env` до первого старта задайте:
 

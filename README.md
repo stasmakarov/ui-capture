@@ -60,7 +60,7 @@ npx uitrainer studio
 | `player/` | Плеер (Покажи / Попробуй / Проверь) |
 | `studio/` | Экран студии. Сервер и запись — в `tools/` |
 | `student-portal/` | Заготовка портала ученика (M3) |
-| `platform-backend/` | Заготовка Jmix (M2), не npm |
+| `platform-backend/` | Сервер платформы (M2): Jmix 2.8, роли, группы, импорт уроков, жизненный цикл. Не npm |
 | `lessons/` | Уже записанные уроки, их открывает и студия, и плеер |
 | `tools/` | CLI, запись, сборка, пакет |
 
@@ -127,7 +127,13 @@ npx uitrainer "https://zakupki.gov.ru/epz/main/public/home.html" \
   --executable-path "/Applications/Yandex.app/Contents/MacOS/Yandex"
 ```
 
-`--mode auto` (по умолчанию) оставляет разметку, если повтор похож на оригинал, и сам включает скриншоты, если сходство ниже 85%.
+`--mode auto` (по умолчанию) оставляет разметку, если среднее сходство повторов по экранам не ниже порога, и сам включает скриншоты, если оно ниже. Порог по умолчанию **85%** (диапазон 0–100).
+
+```bash
+npx uitrainer "https://example.com" --lesson-name "Пример" --match-threshold 90
+```
+
+В студии то же значение задаётся при записи урока в режиме «Авто» (сохраняется в `lessons/.studio-settings.json` вместе с выбором браузера). В `lesson.json` поле `meta.autoRenderMatchThreshold` фиксирует порог, с которым собран урок.
 
 ## Платформа (M2): Jmix, публикация из студии
 
@@ -138,7 +144,7 @@ npx uitrainer "https://zakupki.gov.ru/epz/main/public/home.html" \
 Нужны Docker, JDK 21 (Temurin) и Node 22.
 
 ```bash
-docker compose up -d                 # PostgreSQL 16 на localhost:5432, база/логин/пароль uicapture
+docker compose up -d                 # PostgreSQL 16 на localhost:5432, база uicapture, логин/пароль jmix/jmix (роль uicapture создаёт только профиль dev)
 cd platform-backend
 ./gradlew bootRun --args='--spring.profiles.active=dev,local'
 # платформа: http://localhost:8090 (первый запуск собирает фронтенд Vaadin, это 1–2 минуты)
@@ -157,7 +163,7 @@ cd platform-backend
 
 У `trainer` в демо-курсе уже есть черновик, опубликованный урок, урок на проверке и возвращённый черновик. Это строки без файла студии, поэтому предпросмотр пустой.
 
-Профили: `dev` — демо-данные, автосоздание БД, подсказка логина; `local` — личные переопределения из `application-local.properties` (файл в `.gitignore`, образец — `application-local.properties.example`). Для IDE включайте `dev,local`. На сервере профили `dev`/`local` не включают: только переменные `UITRAINER_DB_URL`, `UITRAINER_DB_USER`, `UITRAINER_DB_PASSWORD`, `UITRAINER_FILES_DIR`, `UITRAINER_PUBLIC_URL`, `UITRAINER_STUDIO_*`, `PORT`.
+Профили: `dev` — демо-данные, автосоздание БД, подсказка логина; `local` — личные переопределения из `application-local.properties` (файл в `.gitignore`, образец — `application-local.properties.example`). Для IDE включайте `dev,local`. На сервере профили `dev`/`local` не включают: только переменные `UITRAINER_DB_URL`, `UITRAINER_DB_USER`, `UITRAINER_DB_PASSWORD`, `UITRAINER_ADMIN_PASSWORD`, `UITRAINER_FILES_DIR`, `UITRAINER_PUBLIC_URL`, `UITRAINER_STUDIO_*`, `PORT`.
 
 Без Docker подойдёт любой PostgreSQL 16. Адрес задаётся переменными `UITRAINER_DB_URL` (например `jdbc:postgresql://localhost:5432/uicapture?stringtype=unspecified`), `UITRAINER_DB_USER` и `UITRAINER_DB_PASSWORD`. Имя базы по умолчанию остаётся `uicapture`. Файлы пакетов хранятся в Jmix FileStorage, каталог задаёт `UITRAINER_FILES_DIR` (по умолчанию `platform-backend/.jmix/files`). Если сервер стоит за прокси, укажите его внешний адрес в `UITRAINER_PUBLIC_URL`: этот адрес попадает в ссылку для студии.
 
@@ -171,14 +177,14 @@ cd platform-backend && ./gradlew build
 
 Ubuntu: systemd + bootJar по SSH, без Docker для приложения. Разовая подготовка `./scripts/server-setup.sh`, дальше из IDE задача `deployProd` (группа deploy) или `./scripts/build-prod-jar.sh`. Хост задаётся `UITRAINER_DEPLOY_HOST=user@ip` или файлом `deploy/deploy.local.env` (не в git). Подробности: [docs/deploy.md](docs/deploy.md).
 
-На сервере нет демо-сида (`dev`/`local` не включать). После первого старта вход `admin` / `admin`. Преподавателя создайте на платформе. Без HTTPS пароли и токены студии идут открытым текстом.
+На сервере профили `dev` и `local` не включают, демо-сид и подсказка на экране входа остаются в профиле `dev`. Перед первым стартом и до открытия порта 8090 задайте `UITRAINER_ADMIN_PASSWORD`: логин `admin`, пароль из этой переменной. Преподавателя создайте на платформе. Без HTTPS пароли и токены студии идут открытым текстом.
 
 ### Связать студию с сервером
 
 1. Запустите студию: `npm start` (http://127.0.0.1:44731).
 2. Войдите на платформу преподавателем (`trainer` / `trainer`). Откройте курс в кабинете или в «Курсах» и нажмите **«Записать в студии»**. Общего списка уроков у преподавателя нет.
 3. Платформа выпускает одноразовый тикет. Он живёт 5 минут и годится для одного обмена. Затем платформа открывает `uitrainer://new?course=…&server=…&ticket=…`. Если схема не зарегистрирована (описана в `studio/macos/`), платформа пингует `http://127.0.0.1:44731` и передаёт то же задание запущенной студии. Если студия не отвечает, платформа показывает инструкцию и ссылку.
-4. Студия обменивает тикет на персональный токен студии (`POST /api/studio/exchange`). Токен хранится в `lessons/.studio-platform.json` с правами 0600, в git этот файл не попадает. В шапке студии появляется строка «Платформа: …».
+4. Студия обменивает тикет на персональный токен студии (`POST /api/studio/exchange`). Токен хранится в папке данных рядом с каталогом `lessons` (файл `.studio-platform.json`, не внутри каталога, который отдаётся по `/lessons/`), с правами 0600. В git этот файл не попадает. Старый файл из `lessons/` переносится при запуске. В шапке студии появляется строка «Платформа: …».
 5. Запишите урок как обычно. Затем в карточке урока нажмите **«Опубликовать на сервер»**. Студия соберёт `.lesson.zip` (с `trainer.html` для предпросмотра) и отправит его в `POST /api/lessons/import`. На платформе урок появится черновиком. Повторная публикация того же урока создаёт новую версию.
 
 Без платформы (например, на другой машине):
@@ -196,12 +202,12 @@ npx uitrainer publish spisok-zadach
 
 Преподаватель ставит `uitrainer Studio` с кнопки **«Скачать студию»** в кабинете администратора (файл отдаёт сама платформа, не GitHub Releases). Установщик без прав администратора: папка данных по умолчанию `Документы\uitrainer`, порт `44731`. Windows SmartScreen для неподписанного файла: «Подробнее» → «Выполнить в любом случае».
 
-Релиз: тег `studio-vX.Y.Z` (версия совпадает с `desktop/package.json`), GitHub Actions собирает `.exe` и `latest.yml` и загружает их на платформу (`POST /api/studio/releases/win`). Если раннер не достучится до сервера, возьмите артефакт `uitrainer-studio-windows` и загрузите формой на платформе или:
+Релиз: тег `studio-vX.Y.Z` (версия совпадает с `desktop/package.json`), GitHub Actions собирает `.exe` и `latest.yml` и загружает их только как артефакт `uitrainer-studio-windows`. На платформу workflow ничего не отправляет (`POST /api/studio/releases/win` не вызывается). Возьмите артефакт и загрузите формой на платформе или:
 
 ```bash
 curl --fail -X POST "$PLATFORM_URL/api/studio/releases/win" \
   -H "Authorization: Bearer $UITRAINER_ADMIN_STUDIO_TOKEN" \
-  -F "version=0.6.0" -F "exe=@uitrainer-Studio-Setup-0.6.0.exe" -F "latestYml=@latest.yml"
+  -F "version=0.7.0" -F "exe=@uitrainer-Studio-Setup-0.7.0.exe" -F "latestYml=@latest.yml"
 ```
 
 Платформа хранит только текущий релиз. Повтор той же версии — 409. Обновления студии качает electron-updater с `/api/studio/releases/win`.
@@ -210,7 +216,7 @@ curl --fail -X POST "$PLATFORM_URL/api/studio/releases/win" \
 
 | Запрос | Что делает |
 |---|---|
-| `POST /api/lessons/import` | `.lesson.zip` в теле (`application/zip`) или в multipart-поле `file`. Заголовки: `Authorization: Bearer uicst_…` и необязательный `X-Course-Id`. Ответ 201 с `lessonId` и `versionNo`. Ответ 400, если хэш или размер не совпадает с `manifest.json`, в архиве есть лишний файл или нет файла, на который ссылается урок. Ответ 401 без токена или с отозванным токеном, 403 при попытке загрузить чужой урок |
+| `POST /api/lessons/import` | `.lesson.zip` в теле (`application/zip`) или в multipart-поле `file`. Заголовки: `Authorization: Bearer uicst_…` и необязательный `X-Course-Id`. Токен проверяется до чтения тела. Ответ 201 с `lessonId` и `versionNo`. Ответ 400, если хэш или размер не совпадает с `manifest.json`, в архиве есть лишний файл или нет файла, на который ссылается урок. Ответ 401 без токена или с неверным/отозванным токеном (тело не читается). Ответ 413, если запрос больше лимита (по умолчанию 300 МБ, `uitrainer.import.max-upload-size` / `UITRAINER_IMPORT_MAX_UPLOAD_SIZE`). Ответ 403 при попытке загрузить чужой урок |
 | `POST /api/studio/exchange` | `{"ticket":"uictk_…","port":44731}` → `{token, username, courseId, courseTitle}`. Порт запоминается у пользователя для запасного пинга. Второй обмен того же тикета и просроченный тикет → 403 |
 | `GET /api/studio/whoami` | проверка токена |
 | `GET /api/version` | `{ platformVersion, apiVersion, studioLatestRelease }` без авторизации |
@@ -310,4 +316,4 @@ npx tsx tools/verify/shots.ts
 
 ## Формат урока
 
-Схема — `shared/lesson.ts`, версия `schemaVersion: 1`. Экран хранит и HTML, и скриншот, и hotspot с селектором и рамкой. Шаг ссылается на `hotspotId` и не зависит от способа отрисовки. Поля `hint` и `errorText` в черновике пустые: плеер подставляет русские тексты, пока преподаватель их не заполнит.
+Схема — `lesson-schema/src/lesson.ts` (в `shared/lesson.ts` только реэкспорт), версия `schemaVersion: 1`. Экран хранит и HTML, и скриншот, и hotspot с селектором и рамкой. Шаг ссылается на `hotspotId` и не зависит от способа отрисовки. Поля `hint` и `errorText` в черновике пустые: плеер подставляет русские тексты, пока преподаватель их не заполнит.

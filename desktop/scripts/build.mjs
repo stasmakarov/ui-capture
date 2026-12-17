@@ -42,11 +42,16 @@ const stubInpageBuild = {
   },
 }
 
+const updateFeedUrl = (process.env.UITRAINER_UPDATE_URL ?? '').trim()
+
 await esbuild.build({
   ...common,
   entryPoints: [path.join(desktop, 'src/main.ts')],
   outfile: path.join(desktop, 'dist/main.cjs'),
   external: [...external, './server.cjs'],
+  define: {
+    __UITRAINER_UPDATE_FEED_URL__: JSON.stringify(updateFeedUrl),
+  },
 })
 
 await esbuild.build({

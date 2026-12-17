@@ -3,6 +3,7 @@ package io.uitrainer.platform.service;
 import io.jmix.core.DataManager;
 import io.jmix.core.FetchPlan;
 import io.jmix.core.TimeSource;
+import io.jmix.data.exception.UniqueConstraintViolationException;
 import io.uitrainer.platform.entity.Course;
 import io.uitrainer.platform.entity.Lesson;
 import io.uitrainer.platform.entity.LessonAttempt;
@@ -69,7 +70,7 @@ public class LessonProgressService {
         LessonAttempt saved;
         try {
             saved = attemptInsert.insert(attempt);
-        } catch (DataIntegrityViolationException | PersistenceException ex) {
+        } catch (DataIntegrityViolationException | PersistenceException | UniqueConstraintViolationException ex) {
             if (!isAttemptUniqueViolation(ex)) {
                 throw ex;
             }

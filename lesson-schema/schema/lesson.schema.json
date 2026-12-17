@@ -208,7 +208,12 @@
             "type": "string"
           },
           "expectedValue": {
-            "type": "string"
+            "type": "string",
+            "description": "Для select — value опции. В старых уроках без expectedText здесь видимый текст."
+          },
+          "expectedText": {
+            "type": "string",
+            "description": "Для select — видимый текст опции. Поле необязательно: нет его — старый урок, сравнение по value с запасным путём по тексту."
           },
           "confirm": {
             "anyOf": [
@@ -343,6 +348,11 @@
             "dom",
             "screenshot"
           ]
+        },
+        "autoRenderMatchThreshold": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
         }
       }
     }

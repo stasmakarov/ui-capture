@@ -4,7 +4,17 @@ import path from 'node:path';
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import type { Browser, Page } from 'playwright';
-import { buildInstruction, chooseRenderMode, type Hotspot, type Lesson, type LessonStep, type ScreenFidelity } from '../../shared/lesson.ts';
+import {
+  buildInstruction,
+  chooseRenderMode,
+  DEFAULT_AUTO_RENDER_MATCH_THRESHOLD,
+  parseAutoRenderMatchThreshold,
+  selectExpectationFromRecording,
+  type Hotspot,
+  type Lesson,
+  type LessonStep,
+  type ScreenFidelity,
+} from '../../shared/lesson.ts';
 import type { CaptureBundle, CaptureScreen } from '../capture/types.ts';
 import { applyHotspots, localizeHtml, readSnapshot, rebuildRrweb } from './html.ts';
 
@@ -100,26 +110,31 @@ function alignActions(bundle: CaptureBundle): CaptureBundle {
   return { ...bundle, screens, actions };
 }
 
-function lessonSteps(bundle: CaptureBundle): LessonStep[] {
+export function lessonSteps(bundle: CaptureBundle): LessonStep[] {
   return bundle.actions.filter((action) => !action.prelude).map((action, index) => {
     const screen = bundle.screens.find((item) => item.id === action.screenId);
     const next = bundle.screens.find((item) => item.id === action.nextScreenId);
     const actionType = action.kind === 'fill' ? 'input' : action.kind === 'select' ? 'select' : action.kind === 'press' ? 'key' : 'click';
     const confirm = action.kind === 'fill' ? action.confirm ?? 'match' : null;
+    const expectation = action.kind === 'select'
+      ? selectExpectationFromRecording({ value: action.value, text: action.text })
+      : null;
+    const shown = expectation?.expectedText ?? expectation?.expectedValue ?? action.value;
     return {
       id: `step-${index + 1}`,
       index,
       screenId: action.screenId,
       action: actionType,
       hotspotId: action.hotspotId,
-      expectedValue: action.value,
+      expectedValue: expectation?.expectedValue ?? action.value,
+      ...(expectation?.expectedText !== undefined ? { expectedText: expectation.expectedText } : {}),
       confirm,
       nextScreenId: action.nextScreenId,
       instruction: buildInstruction({
         screenTitle: screen?.title ?? action.screenId,
         action: actionType,
         label: action.label,
-        value: action.value,
+        value: shown,
         nextTitle: next?.title ?? null,
         confirm,
       }),
@@ -289,6 +304,10 @@ export async function buildCapture(
   }
 
   const steps = lessonSteps(bundle);
+  const matchThreshold =
+    bundle.preferredRender === 'auto'
+      ? parseAutoRenderMatchThreshold(bundle.autoRenderMatchThreshold ?? DEFAULT_AUTO_RENDER_MATCH_THRESHOLD)
+      : undefined;
   const lesson: Lesson = {
     schemaVersion: 1,
     id: bundle.id,
@@ -317,7 +336,9 @@ export async function buildCapture(
       defaultRenderMode: chooseRenderMode(
         bundle.preferredRender ?? 'auto',
         fidelity.map((item) => item.chosenSimilarity),
+        matchThreshold ?? DEFAULT_AUTO_RENDER_MATCH_THRESHOLD,
       ),
+      ...(matchThreshold !== undefined ? { autoRenderMatchThreshold: matchThreshold } : {}),
     },
   };
   await writeFile(path.join(lessonDir, 'lesson.json'), JSON.stringify(lesson, null, 2));

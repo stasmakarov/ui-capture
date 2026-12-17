@@ -1,0 +1,93 @@
+name: ci-linux
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      node: ${{ steps.filter.outputs.node }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            backend:
+              - 'platform-backend/**'
+              - '.github/workflows/ci-linux.yml'
+            node:
+              - 'lesson-schema/**'
+              - 'player/**'
+              - 'studio/**'
+              - 'student-portal/**'
+              - 'desktop/**'
+              - 'tools/**'
+              - 'shared/**'
+              - 'src/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'vitest.config.ts'
+              - 'vite.config.ts'
+              - 'tsconfig*.json'
+              - '.oxlintrc.json'
+              - '.github/workflows/ci-linux.yml'
+
+  platform-backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform-backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: jmix
+          POSTGRES_PASSWORD: jmix
+          POSTGRES_DB: uicapture_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jmix -d uicapture_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: platform-backend/**/*.gradle*
+      - name: Gradle test
+        env:
+          UITRAINER_TEST_DB_URL: jdbc:postgresql://localhost:5432/uicapture_test?stringtype=unspecified
+        run: ./gradlew test --no-daemon
+
+  node:
+    needs: changes
+    if: needs.changes.outputs.node == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:template
+      - name: Vitest (без e2e с браузером и платформой)
+        run: >-
+          npm test --
+          --exclude '**/*.e2e.test.ts'
+          --exclude '**/local-pipeline.test.ts'
+          --exclude '**/navigation.test.ts'
+      - run: npm run lint

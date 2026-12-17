@@ -61,7 +61,14 @@ const step = {
     screenId: { type: 'string' },
     action: { type: 'string', enum: stepActions },
     hotspotId: { type: 'string' },
-    expectedValue: { type: 'string' },
+    expectedValue: {
+      type: 'string',
+      description: 'Для select — value опции. В старых уроках без expectedText здесь видимый текст.',
+    },
+    expectedText: {
+      type: 'string',
+      description: 'Для select — видимый текст опции. Поле необязательно: нет его — старый урок, сравнение по value с запасным путём по тексту.',
+    },
     confirm: { anyOf: [{ type: 'string', enum: confirms }, { type: 'null' }] },
     nextScreenId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
     instruction: { type: 'string' },
@@ -120,6 +127,7 @@ export const lessonJsonSchema = {
         },
         warnings: { type: 'array', items: { type: 'string' } },
         defaultRenderMode: { type: 'string', enum: ['dom', 'screenshot'] },
+        autoRenderMatchThreshold: { type: 'integer', minimum: 0, maximum: 100 },
       },
     },
   },

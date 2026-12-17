@@ -5,15 +5,17 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { STUDIO_API_VERSION, fetchPlatformVersion, isApiCompatible } from './apiVersion.ts'
-import { parseLesson, type Lesson, type LessonStep } from '../../shared/lesson.ts'
+import { parseAutoRenderMatchThreshold, parseLesson, type Lesson, type LessonStep } from '../../shared/lesson.ts'
 import { normalizeStartUrl } from '../../shared/startUrl.ts'
 import { lessonIdFromName, recordInteractive, type RecordingControls } from '../capture/interactive.ts'
 import { buildCapture, writeCatalog } from '../builder/build.ts'
 import { serveLessons } from '../builder/staticServer.ts'
 import { packHtml } from '../pack/packHtml.ts'
 import { exportLessonPackage, importLessonPackage } from '../package/lessonPackage.ts'
-import { assertRecordingBrowser, chromiumInstalled, detectBrowsers, gostBrowserHint, launchHeadless, settingsFromSaved, type BrowserId, type BrowserLaunch, type StudioSettings } from './browsers.ts'
-import { exchangeTicket, forgetPlatformLink, normalizeServer, publicLink, publishLesson, readPlatformLink } from './platform.ts'
+import { assertRecordingBrowser, chromiumInstalled, detectBrowsers, gostBrowserHint, launchHeadless, resolveRecordingRequest, settingsFromSaved, type BrowserId, type BrowserLaunch, type StudioSettings } from './browsers.ts'
+import { createStudioSecret, isLoopbackHost, isMutatingMethod, isStudioLoopbackOrigin, rejectUnauthenticatedMutation } from './localAuth.ts'
+import { exchangeTicket, forgetPlatformLink, migratePlatformFile, normalizeServer, publicLink, publishLesson, readPlatformLink } from './platform.ts'
+import { hasDotSegment, isInsideRoot } from './safePath.ts'
 import { attachStepAudio, lessonFile } from './attachAudio.ts'
 import { withLessonLock, writeLessonAtomic } from './lessonLock.ts'
 import { log } from './log.ts'
@@ -82,6 +84,7 @@ type Session = {
   url: string
   lessonName: string
   mode: 'dom' | 'screenshot' | 'auto'
+  autoRenderMatchThreshold: number
   lessonId: string
 }
 
@@ -93,10 +96,15 @@ function settingsFile(lessonsDir: string): string {
 
 async function readSettings(lessonsDir: string): Promise<StudioSettings> {
   try {
-    const parsed = JSON.parse(await readFile(settingsFile(lessonsDir), 'utf8')) as { browser?: string; channel?: string; executablePath?: string }
+    const parsed = JSON.parse(await readFile(settingsFile(lessonsDir), 'utf8')) as {
+      browser?: string
+      channel?: string
+      executablePath?: string
+      autoRenderMatchThreshold?: unknown
+    }
     return settingsFromSaved(parsed)
   } catch {
-    return { browser: 'chromium', executablePath: '' }
+    return settingsFromSaved({})
   }
 }
 
@@ -206,9 +214,14 @@ function sendFile(response: http.ServerResponse, file: string) {
 }
 
 function serveStatic(staticDir: string, pathname: string, response: http.ServerResponse): boolean {
-  const decoded = decodeURIComponent(pathname.split('?')[0] ?? '/')
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(pathname.split('?')[0] ?? '/')
+  } catch {
+    return false
+  }
   const target = path.resolve(staticDir, '.' + (decoded === '/' ? '/index.html' : decoded))
-  if (!target.startsWith(path.resolve(staticDir))) return false
+  if (!isInsideRoot(staticDir, target)) return false
   if (existsSync(target) && statSync(target).isFile()) {
     sendFile(response, target)
     return true
@@ -221,24 +234,34 @@ function serveStatic(staticDir: string, pathname: string, response: http.ServerR
   return false
 }
 
-export async function startStudio(options: StudioOptions): Promise<{ url: string; close: () => Promise<void> }> {
+export async function startStudio(options: StudioOptions): Promise<{ url: string; secret: string; close: () => Promise<void> }> {
   void refreshWhisperModelBytes()
   const lessonsDir = options.lessonsDir
+  const secret = createStudioSecret()
   await mkdir(lessonsDir, { recursive: true })
+  await migratePlatformFile(lessonsDir)
   leftoverCachePromise = refreshLeftoverCache(path.dirname(lessonsDir))
   configureTranscribeQueue(lessonsDir)
+  let boundPort = options.port
 
   const server = http.createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1')
       if (url.pathname.startsWith('/api/')) {
-        await handleApi(request, response, url, options)
+        await handleApi(request, response, url, options, { secret, port: boundPort })
         return
       }
       if (url.pathname.startsWith('/lessons/')) {
-        const relative = decodeURIComponent(url.pathname.slice('/lessons/'.length))
+        let relative = ''
+        try {
+          relative = decodeURIComponent(url.pathname.slice('/lessons/'.length))
+        } catch {
+          response.writeHead(404)
+          response.end('not found')
+          return
+        }
         const file = path.resolve(lessonsDir, relative)
-        if (!file.startsWith(lessonsDir) || !existsSync(file) || statSync(file).isDirectory()) {
+        if (!isInsideRoot(lessonsDir, file) || hasDotSegment(lessonsDir, file) || !existsSync(file) || statSync(file).isDirectory()) {
           response.writeHead(404)
           response.end('not found')
           return
@@ -270,14 +293,17 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
-    server.listen(options.port, '127.0.0.1', () => resolve())
+    server.listen(options.port, '127.0.0.1', () => {
+      const address = server.address()
+      boundPort = typeof address === 'object' && address ? address.port : options.port
+      resolve()
+    })
   })
-  const address = server.address()
-  const port = typeof address === 'object' && address ? address.port : options.port
-  const url = `http://127.0.0.1:${port}/`
+  const url = `http://127.0.0.1:${boundPort}/`
   if (options.open) openBrowser(url)
   return {
     url,
+    secret,
     close: async () => {
       if (session) await session.controls.stop().catch(() => undefined)
       await new Promise<void>((resolve) => server.close(() => resolve()))
@@ -293,10 +319,30 @@ function openBrowser(url: string) {
   child.unref()
 }
 
-async function handleApi(request: http.IncomingMessage, response: http.ServerResponse, url: URL, options: StudioOptions) {
+async function handleApi(
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  url: URL,
+  options: StudioOptions,
+  guard: { secret: string; port: number },
+) {
   const { lessonsDir, capturesDir } = options
   if (url.pathname === '/api/presence') {
     if (handlePresence(request, response, studioVersionOf(options))) return
+  }
+  if (isMutatingMethod(request.method) && rejectUnauthenticatedMutation(request, response, guard.secret)) return
+  if (request.method === 'GET' && url.pathname === '/api/session') {
+    if (!isLoopbackHost(request.headers.host)) {
+      sendJson(response, 403, { error: 'Сессия доступна только с этого компьютера' })
+      return
+    }
+    const origin = request.headers.origin
+    if (typeof origin === 'string' && origin.trim() && origin.trim().toLowerCase() !== 'null' && !isStudioLoopbackOrigin(origin, guard.port)) {
+      sendJson(response, 403, { error: 'Сессия доступна только странице студии' })
+      return
+    }
+    sendJson(response, 200, { secret: guard.secret })
+    return
   }
   if (request.method === 'GET' && url.pathname === '/api/health') {
     sendJson(response, 200, { ok: true })
@@ -346,11 +392,19 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
     return
   }
   if (request.method === 'PUT' && url.pathname === '/api/settings') {
-    const body = JSON.parse(await readBody(request)) as { browser?: string; executablePath?: string }
-    const settings: StudioSettings = {
+    const body = JSON.parse(await readBody(request)) as {
+      browser?: string
+      executablePath?: string
+      autoRenderMatchThreshold?: unknown
+    }
+    // Сохранение пути браузера из формы записи не передаёт порог — тогда оставляем сохранённый.
+    const prior = await readSettings(lessonsDir)
+    const settings: StudioSettings = settingsFromSaved({
       browser: browserChoice(body.browser),
       executablePath: body.executablePath ?? '',
-    }
+      autoRenderMatchThreshold:
+        body.autoRenderMatchThreshold !== undefined ? body.autoRenderMatchThreshold : prior.autoRenderMatchThreshold,
+    })
     await writeFile(settingsFile(lessonsDir), JSON.stringify(settings, null, 2))
     sendJson(response, 200, settings)
     return
@@ -415,14 +469,14 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
     return
   }
   if (request.method === 'POST' && url.pathname === '/api/platform/link') {
-    // Задание с платформы (запасной путь кнопки «Записать в студии») или из ссылки uitrainer://new.
-    // Тело — JSON, но приходит как text/plain из fetch(no-cors), поэтому тип не проверяем.
+    // Задание с платформы: страница студии (в адресе server и ticket) или оболочка по ссылке uitrainer://new.
+    // Пустой Origin и строка «null» уже отклонены для любого изменения.
     const body = JSON.parse(await readBody(request)) as { server?: string; ticket?: string; course?: string }
     if (!body.server || !body.ticket) throw new Error('Нужны server и ticket')
     const server = normalizeServer(body.server)
     const origin = request.headers.origin
-    if (origin && origin !== 'null' && new URL(origin).origin !== new URL(server).origin) {
-      sendJson(response, 403, { error: `Задание пришло со страницы ${origin}, а сервер в нём ${server}` })
+    if (typeof origin !== 'string' || (!isStudioLoopbackOrigin(origin, guard.port) && new URL(origin).origin !== new URL(server).origin)) {
+      sendJson(response, 403, { error: `Задание пришло со страницы ${origin ?? ''}, а сервер в нём ${server}` })
       return
     }
     const link = await exchangeTicket(lessonsDir, server, body.ticket, body.course, options.port)
@@ -548,6 +602,7 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
       url?: string
       lessonName?: string
       mode?: 'dom' | 'screenshot' | 'auto'
+      autoRenderMatchThreshold?: unknown
       browser?: string
       executablePath?: string
     }
@@ -556,9 +611,19 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
       sendJson(response, 400, { error: normalized.error })
       return
     }
-    const settings: StudioSettings = {
-      browser: browserChoice(body.browser),
-      executablePath: body.executablePath ?? '',
+    let settings: StudioSettings
+    try {
+      const prior = await readSettings(lessonsDir)
+      const resolved = resolveRecordingRequest(body, prior)
+      settings = {
+        ...resolved,
+        autoRenderMatchThreshold: parseAutoRenderMatchThreshold(
+          body.autoRenderMatchThreshold !== undefined ? body.autoRenderMatchThreshold : prior.autoRenderMatchThreshold,
+        ),
+      }
+    } catch (error) {
+      sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) })
+      return
     }
     await writeFile(settingsFile(lessonsDir), JSON.stringify(settings, null, 2))
     const launch = assertRecordingBrowser(settings.browser, settings.executablePath)
@@ -570,6 +635,7 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
       url: normalized.url,
       lessonName,
       mode: body.mode ?? 'auto',
+      autoRenderMatchThreshold: settings.autoRenderMatchThreshold,
       launch,
       capturesDir,
       listeners: [],
@@ -644,6 +710,7 @@ async function handleApi(request: http.IncomingMessage, response: http.ServerRes
       url: current.url,
       lessonName: current.lessonName,
       mode: current.mode,
+      autoRenderMatchThreshold: current.autoRenderMatchThreshold,
       launch: current.launch,
       capturesDir,
       listeners: [],
@@ -672,6 +739,7 @@ async function openRecording(input: {
   url: string
   lessonName: string
   mode: 'dom' | 'screenshot' | 'auto'
+  autoRenderMatchThreshold?: number
   launch: BrowserLaunch
   capturesDir: string
   listeners: http.ServerResponse[]
@@ -685,6 +753,7 @@ async function openRecording(input: {
       lessonName: input.lessonName,
       lessonId,
       mode: input.mode,
+      autoRenderMatchThreshold: input.autoRenderMatchThreshold,
       capturesDir: input.capturesDir,
       headless: process.env.UITRAINER_HEADLESS === '1',
       channel: input.launch.channel,
@@ -713,6 +782,8 @@ async function openRecording(input: {
           url: input.url,
           lessonName: input.lessonName,
           mode: input.mode,
+          autoRenderMatchThreshold:
+            input.autoRenderMatchThreshold ?? settingsFromSaved({}).autoRenderMatchThreshold,
           lessonId,
         }
         broadcast(session, { type: input.event, steps: [] })

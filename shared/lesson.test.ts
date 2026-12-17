@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   buildInstruction,
   chooseRenderMode,
+  parseAutoRenderMatchThreshold,
+  DEFAULT_AUTO_RENDER_MATCH_THRESHOLD,
   createState,
   judge,
   parseLesson,
   reduceLesson,
   instructionForStep,
   instructionIsCustom,
+  migrateLesson,
+  migrateSelectStep,
+  screenshotControlAttempt,
+  selectAttempt,
   selectOptionValues,
   selectValueKnown,
   syncInstructionIfDefault,
@@ -252,6 +258,24 @@ describe('buildInstruction', () => {
   });
 });
 
+describe('parseAutoRenderMatchThreshold', () => {
+  it('по умолчанию возвращает 85', () => {
+    expect(parseAutoRenderMatchThreshold(undefined)).toBe(DEFAULT_AUTO_RENDER_MATCH_THRESHOLD);
+  });
+
+  it('принимает целое от 0 до 100', () => {
+    expect(parseAutoRenderMatchThreshold(0)).toBe(0);
+    expect(parseAutoRenderMatchThreshold(100)).toBe(100);
+    expect(parseAutoRenderMatchThreshold('72.4')).toBe(72);
+  });
+
+  it('отклоняет значения вне диапазона', () => {
+    expect(() => parseAutoRenderMatchThreshold(-1)).toThrow(/0 до 100/);
+    expect(() => parseAutoRenderMatchThreshold(101)).toThrow(/0 до 100/);
+    expect(() => parseAutoRenderMatchThreshold('x')).toThrow(/0 до 100/);
+  });
+});
+
 describe('chooseRenderMode', () => {
   it('оставляет разметку, если повтор похож на оригинал', () => {
     expect(chooseRenderMode('auto', [0.99, 0.97])).toBe('dom');
@@ -260,6 +284,70 @@ describe('chooseRenderMode', () => {
   it('переключается на скриншот, если повтор сильно расходится', () => {
     expect(chooseRenderMode('auto', [0.4, 0.5])).toBe('screenshot');
     expect(chooseRenderMode('screenshot', [0.99])).toBe('screenshot');
+  });
+
+  it('учитывает настраиваемый порог по среднему сходству', () => {
+    expect(chooseRenderMode('auto', [0.86, 0.86], 85)).toBe('dom');
+    expect(chooseRenderMode('auto', [0.86, 0.86], 87)).toBe('screenshot');
+    expect(chooseRenderMode('auto', [0.8, 0.8], 85)).toBe('screenshot');
+  });
+});
+
+describe('select: запись и оба режима плеера', () => {
+  const recorded = { value: 'fz44', text: '44-ФЗ' };
+  const current = step({
+    action: 'select',
+    hotspotId: 'law',
+    expectedValue: 'fz44',
+    expectedText: '44-ФЗ',
+    nextScreenId: null,
+    instruction: 'На экране «Главная» выберите «44-ФЗ» в списке «Закон».',
+  });
+
+  it('считает верным выбор, записанный как value и текст, в разметке и на скриншоте', () => {
+    for (const mode of ['dom', 'screenshot'] as const) {
+      const attempt = mode === 'screenshot'
+        ? screenshotControlAttempt({ id: 'law', kind: 'select' }, recorded)
+        : selectAttempt('law', recorded);
+      expect(attempt.type).toBe('select');
+      expect(judge(current, attempt)).toBe('correct');
+    }
+  });
+
+  it('не принимает клик по списку и чужое value', () => {
+    expect(judge(current, { type: 'click', hotspotId: 'law' })).toBe('wrong-target');
+    expect(screenshotControlAttempt({ id: 'go', kind: 'button' })).toEqual({ type: 'click', hotspotId: 'go' });
+    expect(judge(current, selectAttempt('law', { value: 'fz223', text: '223-ФЗ' }))).toBe('wrong-value');
+    expect(judge(current, selectAttempt('law', { value: '44-ФЗ', text: '44-ФЗ' }))).toBe('wrong-value');
+  });
+
+  it('для старого урока принимает видимый текст, если value опции другой', () => {
+    const legacy = step({ action: 'select', hotspotId: 'law', expectedValue: '44-ФЗ', nextScreenId: null });
+    const migrated = migrateLesson(lessonWith([legacy]));
+    const stored = migrated.steps[0];
+    expect(stored?.expectedText).toBeUndefined();
+    expect(stored && judge(stored, selectAttempt('law', recorded))).toBe('correct');
+    expect(stored && judge(stored, screenshotControlAttempt({ id: 'law', kind: 'select' }, recorded))).toBe('correct');
+    expect(stored && judge(stored, selectAttempt('law', { value: 'fz223', text: '223-ФЗ' }))).toBe('wrong-value');
+  });
+
+  it('поднимает старый шаг до value и текста, когда известны опции', () => {
+    const upgraded = migrateSelectStep(
+      { action: 'select', expectedValue: '44-ФЗ' },
+      [{ value: 'fz44', text: '44-ФЗ' }, { value: 'fz223', text: '223-ФЗ' }],
+    );
+    expect(upgraded).toEqual({ expectedValue: 'fz44', expectedText: '44-ФЗ' });
+    const stored = step({ action: 'select', hotspotId: 'law', ...upgraded });
+    expect(judge(stored, selectAttempt('law', recorded))).toBe('correct');
+    expect(migrateSelectStep({ action: 'select', expectedValue: '44-ФЗ' })).toEqual({ expectedValue: '44-ФЗ' });
+    const kept = migrateLesson(lessonWith([step({
+      action: 'select',
+      hotspotId: 'law',
+      expectedValue: 'fz44',
+      expectedText: '44-ФЗ',
+    })]));
+    expect(kept.steps[0]?.expectedValue).toBe('fz44');
+    expect(kept.steps[0]?.expectedText).toBe('44-ФЗ');
   });
 });
 

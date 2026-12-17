@@ -35,7 +35,10 @@ export type CaptureAction = {
   screenId: string;
   kind: 'fill' | 'click' | 'press' | 'select';
   confirm: 'match' | 'enter' | null;
+  /** Для select — value опции. В старых записях без text здесь видимый текст. */
   value: string;
+  /** Для select — видимый текст опции. */
+  text?: string;
   hotspotId: string;
   selector: string;
   label: string;
@@ -62,4 +65,6 @@ export type CaptureBundle = {
   actions: CaptureAction[];
   assets: SavedAsset[];
   preferredRender?: 'dom' | 'screenshot' | 'auto';
+  /** Порог среднего сходства (0–100 %) для режима auto при сборке урока. */
+  autoRenderMatchThreshold?: number;
 };

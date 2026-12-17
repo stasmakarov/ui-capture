@@ -1,19 +1,19 @@
 # Учебная платформа uitrainer — дизайн-документ (черновик на согласование)
 
-Репозиторий по-прежнему называется `ui-capture`. Текущие имена пакетов, команды и схемы — в [design-document.md](design-document.md#имена-и-пакеты). Ниже исторический план; команды в нём приведены к текущему CLI.
+Репозиторий по-прежнему называется `ui-capture`. Текущие имена пакетов, команды и схемы — в [design-document.md](design-document.md#имена-и-пакеты). Ниже исторический план; команды в нём приведены к текущему CLI. Обновлено по фактическому состоянию репозитория: версия 0.6.0 (Windows-студия 0.7.0), `tools/cli.ts` и остальные `tools/*` на месте, M1 и M2 закрыты (см. §8), фактические REST-пути — в §6.
 
 Автор: Grok Bot · Согласовал: Станислав Макаров · Дата: 04.11.2026 · Статус: согласован; M1 — 0.5.0, M2 (бэкенд Jmix, публикация из студии, ЖЦ урока) — 0.6.0
 
 ## 0. Что известно о текущем репозитории
 
-Прочитано (только чтение) из `stanislav-makarov/ui-capture`, ветка `main`: `README.md`, `package.json`, `shared/lesson.ts`, `lessons/index.json`, дерево файлов.
+Раздел обновлён по фактическому состоянию репозитория (0.6.0; Windows-студия 0.7.0). Исходно прочитано из `stanislav-makarov/ui-capture`, ветка `main`: `README.md`, `package.json`, `shared/lesson.ts`, `lessons/index.json`, дерево файлов.
 
 Факты:
-- `package.json`: версия `0.3.0`, Node ≥ 22, React 19, Vite, Playwright, `rrweb-snapshot`, `@xenova/transformers` (локальный Whisper), `vite-plugin-singlefile`.
+- `package.json`: версия `0.6.0` (у `desktop/package.json` — `0.7.0`), Node ≥ 22, React 19, Vite, Playwright, `rrweb-snapshot`, `@xenova/transformers` (локальный Whisper), `vite-plugin-singlefile`.
 - Студия: `npm start` → `tools/cli.ts studio`, локальная страница `http://127.0.0.1:44731/`; запись с микрофоном, аудио режется по шагам, Whisper (`npx uitrainer whisper-download`) кладёт реплику в подсказку шага. Есть редактор шагов и «Скачать trainer.html».
 - Конвейер: `captures/<id>/` (rrweb-снимок, замороженный HTML, скриншот 1280×800, журнал действий, `net/`-ресурсы) → `build:lessons` → `lessons/<id>/` (`lesson.json`, `screens/sN.html`, `original/`, `replay/`, `compare/`, `assets/`) + `lessons/index.json` (каталог).
 - `trainer.html` — один файл через `vite-plugin-singlefile`: экраны в `iframe srcdoc`, картинки как `data:`, аудио внутри.
-- Схема `shared/lesson.ts`, `schemaVersion: 1`:
+- Схема `lesson-schema/src/lesson.ts` (`shared/lesson.ts` только реэкспортирует), `schemaVersion: 1`:
   - `Lesson { id, title, description, sourceSite, viewport, screens[], steps[], meta }`;
   - `LessonScreen { id, title, url, html, screenshot, hotspots[], viewport }`;
   - `Hotspot { id, kind(input|textarea|select|button|link|tab|clickable), label, selector, box{x,y,width,height} }`;
@@ -24,7 +24,7 @@
 
 Допущения (не проверено, пометка **[доп.]**):
 - **[доп.]** `screen.html`, `screen.screenshot`, `step.audio` — относительные пути внутри папки урока (а не inline-контент); в `trainer.html` они инлайнятся при сборке.
-- **[доп.]** В видимом дереве нет `tools/cli.ts`, `tools/capture/*`, `tools/pack/*`, на которые ссылается `package.json` (видны только `tools/builder/*`). Возможно, дерево было обрезано или файлы не закоммичены — уточнить.
+- ~~**[доп.]** В видимом дереве нет `tools/cli.ts`, `tools/capture/*`, `tools/pack/*`~~ — устарело: файлы есть в репозитории (M1 закрыт).
 - **[доп.]** Формат аудио — WAV (есть `shared/wav.ts`).
 
 ## 1. Цели и границы
@@ -93,7 +93,7 @@ npm workspaces для `lesson-schema`, `player`, `studio`, `student-portal`; Gra
 
 Потоки:
 1. **Запись**: студия → `captures/` → `lessons/<id>/` (как сейчас).
-2. **Публикация**: студия собирает `<id>.lesson.zip` (`lesson.json` + `screens/` + `assets/` + аудио + скриншоты; без `captures/`, `compare/`, `replay/`) → `POST /api/v1/studio/lessons/{externalId}/versions`. Бэкенд валидирует схему, считает SHA-256, раскладывает файлы, всегда создаёт `LessonVersion` в статусе «Черновик» (см. §4).
+2. **Публикация**: студия собирает `<id>.lesson.zip` (`lesson.json` + `screens/` + `assets/` + аудио + скриншоты; без `captures/`, `compare/`, `replay/`) → `POST /api/lessons/import`. Бэкенд валидирует схему, считает SHA-256, раскладывает файлы, всегда создаёт `LessonVersion` в статусе «Черновик» (см. §4).
 3. **Проверка и назначение**: версия проходит проверку и публикуется; тренер включает её в ревизию курса, публикует ревизию и назначает курс группе/пользователю со сроком.
 4. **Прохождение**: портал получает `lesson.json` выбранной версии, плеер грузит экраны/аудио по URL с бэкенда, шлёт результаты шагов пакетами.
 5. **Прогресс**: бэкенд закрывает `Attempt`, пересчитывает `CourseProgress`; тренер видит отчёты.
@@ -259,11 +259,20 @@ Row-level: `trainer` — `{E}.owner = :current_user` для `Group`, `Course`, `
 
 ## 6. REST API
 
-Аутентификация — Jmix Authorization Server (Spring Authorization Server), JWT:
-- **Портал**: Authorization Code + PKCE, public client `student-portal`, access 15 мин, refresh 8 ч. Учётки — локальные пользователи Jmix (AD/LDAP — позже).
-- **Студия**: персональный `StudioToken` (opaque, хэш в БД, срок, отзыв) в `Authorization: Bearer`; обмен на короткий JWT через `POST /api/v1/studio/token`. **Решение:** в MVP — персональный отзываемый токен (выпуск/отзыв тренером в Vaadin, показывается один раз, срок по умолчанию 90 дней). Причины: студия — локальный CLI/страница без пользовательского входа, токен проще и не требует браузерного редиректа на `127.0.0.1`. Device Code flow — после MVP.
+> **Обновлено по факту реализации (0.6.0):** фактические пути — `/api/lessons/import`, `/api/studio/exchange`, `/api/studio/whoami` (и `/api/studio/releases/win`, `/api/version`), без префикса `/api/v1/...`. Остальные пути ниже — план из исходного дизайна, в 0.6.0 они не реализованы.
 
-Студия → платформа:
+Аутентификация — Jmix Authorization Server (Spring Authorization Server), JWT (план для портала; в 0.6.0 REST студии работает без сессии и CSRF):
+- **Портал**: Authorization Code + PKCE, public client `student-portal`, access 15 мин, refresh 8 ч. Учётки — локальные пользователи Jmix (AD/LDAP — позже).
+- **Студия**: персональный `StudioToken` (opaque, хэш в БД, срок, отзыв) в `Authorization: Bearer`; обмен тикета на токен — через `POST /api/studio/exchange`. **Решение:** в MVP — персональный отзываемый токен (выпуск/отзыв тренером в Vaadin, показывается один раз, срок по умолчанию 90 дней). Причины: студия — локальный CLI/страница без пользовательского входа, токен проще и не требует браузерного редиректа на `127.0.0.1`. Device Code flow — после MVP.
+
+Студия → платформа (фактически в 0.6.0):
+| Метод | Путь | Назначение |
+|---|---|---|
+| POST | `/api/lessons/import` | `.lesson.zip` в теле (`application/zip`) или multipart-поле `file`; Bearer-токен, необязательный `X-Course-Id`. 201 → `{lessonId, versionNo}`, черновик или новая версия |
+| POST | `/api/studio/exchange` | обмен одноразового тикета на персональный токен студии (`{ticket, port}` → `{token, username, courseId, courseTitle}`) |
+| GET | `/api/studio/whoami` | проверка токена |
+
+Студия → платформа (план, не реализовано в 0.6.0):
 | Метод | Путь | Назначение |
 |---|---|---|
 | GET | `/api/v1/studio/ping` | проверка токена, версия схемы, лимит размера |
@@ -271,7 +280,7 @@ Row-level: `trainer` — `{E}.owner = :current_user` для `Group`, `Course`, `
 | POST | `/api/v1/studio/lessons/{externalId}/versions` | multipart `package.zip` (+ `Idempotency-Key`, `submitForReview`); 201 → `{lessonId, versionNo, status: DRAFT\|IN_REVIEW}`; 409 при совпадении sha |
 | POST | `/api/v1/studio/lessons/{externalId}/versions/{n}/submit` | Черновик → На проверке |
 
-Переходы ЖЦ (для Vaadin это вызовы тех же сервисов; REST — для автоматизации и студии):
+Переходы ЖЦ (план; для Vaadin это вызовы тех же сервисов, REST — для автоматизации и студии):
 | Метод | Путь | Кто |
 |---|---|---|
 | POST | `/api/v1/lesson-versions/{id}/transitions` `{action: submit\|approve\|reject\|reopen\|archive\|restore, comment}` | по матрице §5 (approve/reject — в т. ч. автор) |
@@ -285,7 +294,7 @@ Row-level: `trainer` — `{E}.owner = :current_user` для `Group`, `Course`, `
 
 Ручная загрузка `package.zip` — в Vaadin-экране «Уроки».
 
-Портал → платформа:
+Портал → платформа (план, не реализовано в 0.6.0):
 | Метод | Путь | Назначение |
 |---|---|---|
 | GET | `/api/v1/me` | профиль, роли |

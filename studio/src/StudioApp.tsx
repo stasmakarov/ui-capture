@@ -8,6 +8,7 @@ import { sliceRecording, type StepMark } from './sliceAudio.ts'
 import { downloadLabel } from '../../tools/studio/downloadProgress.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { StepEditor } from './StepEditor.tsx'
+import { studioFetch } from './studioApi.ts'
 import './studio.css'
 
 type View = 'catalog' | 'new' | 'recording' | 'preview' | 'editor'
@@ -105,7 +106,7 @@ export function StudioApp() {
     setNotice(null)
     setPublishing(id)
     try {
-      const response = await fetch(`/api/lessons/${id}/publish`, { method: 'POST' })
+      const response = await studioFetch(`/api/lessons/${id}/publish`, { method: 'POST' })
       const payload = await response.json() as { error?: string; title?: string; versionNo?: number; adminUrl?: string; status?: string }
       if (!response.ok) { setError(payload.error ?? 'Не удалось опубликовать'); return }
       const course = platform.connected && platform.courseTitle ? ` Курс: ${platform.courseTitle}.` : ''
@@ -126,7 +127,7 @@ export function StudioApp() {
       const server = params.get('server')
       const ticket = params.get('ticket')
       if (server && ticket) {
-        const response = await fetch('/api/platform/link', {
+        const response = await studioFetch('/api/platform/link', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ server, ticket, course: params.get('course') }),
@@ -234,7 +235,7 @@ export function StudioApp() {
         )}
         {notice && <p className="installed" role="status" data-testid="platform-notice">{notice}</p>}
         <PlatformBar platform={platform} onForget={async () => {
-          await fetch('/api/platform', { method: 'DELETE' })
+          await studioFetch('/api/platform', { method: 'DELETE' })
           await reloadPlatform()
         }} />
         {view === 'catalog' && (
@@ -270,7 +271,7 @@ export function StudioApp() {
             }}
             onImport={async (file) => {
               setError(null)
-              const response = await fetch('/api/import', {
+              const response = await studioFetch('/api/import', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/zip' },
                 body: await file.arrayBuffer(),
@@ -281,7 +282,7 @@ export function StudioApp() {
             }}
             onDownload={async () => {
               setError(null)
-              const response = await fetch('/api/export', {
+              const response = await studioFetch('/api/export', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ ids: selected.length ? selected : catalog.map((item) => item.id) }),
@@ -329,7 +330,7 @@ export function StudioApp() {
                     progress(`Отправляю звук: ${index + 1} из ${n}`)
                     if (!clip?.size) continue
                     try {
-                      const response = await fetch(`/api/lessons/${id}/steps/${encodeURIComponent(stepId)}/audio`, {
+                      const response = await studioFetch(`/api/lessons/${id}/steps/${encodeURIComponent(stepId)}/audio`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'audio/wav' },
                         body: clip,
@@ -368,7 +369,7 @@ export function StudioApp() {
                 setView('editor')
               }}>Править шаги</button>
               <button type="button" className="tertiary" onClick={() => {
-                void fetch(`/api/lessons/${previewId}/transcribe-missing`, { method: 'POST' })
+                void studioFetch(`/api/lessons/${previewId}/transcribe-missing`, { method: 'POST' })
               }}>Распознать шаги без текста</button>
             </div>
             <TranscribeSummary lessonId={previewId} states={transcribe[previewId] ?? {}} />
@@ -406,13 +407,13 @@ export function StudioApp() {
               }
               setEditor(lesson)
             }}
-            onTranscribeMissing={() => { void fetch(`/api/lessons/${editor.id}/transcribe-missing`, { method: 'POST' }) }}
+            onTranscribeMissing={() => { void studioFetch(`/api/lessons/${editor.id}/transcribe-missing`, { method: 'POST' }) }}
             onBack={() => {
               if (dirty) setLeaveOpen(true)
               else { setPreviewId(editor.id); setView('preview') }
             }}
             onSave={async () => {
-              const response = await fetch(`/api/lessons/${editor.id}`, {
+              const response = await studioFetch(`/api/lessons/${editor.id}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(editor),
@@ -431,7 +432,7 @@ export function StudioApp() {
             onTranscribe={async (stepId) => {
               localNarration.current.delete(stepKey(editor.id, stepId))
               localHint.current.delete(stepKey(editor.id, stepId))
-              const response = await fetch(`/api/lessons/${editor.id}/steps/${encodeURIComponent(stepId)}/transcribe`, { method: 'POST' })
+              const response = await studioFetch(`/api/lessons/${editor.id}/steps/${encodeURIComponent(stepId)}/transcribe`, { method: 'POST' })
               if (!response.ok) {
                 const payload = await response.json() as { error?: string }
                 setError(payload.error ?? 'Не удалось распознать')
@@ -447,7 +448,7 @@ export function StudioApp() {
             tone="danger"
             onCancel={() => setPendingDelete(null)}
             onConfirm={async () => {
-              await fetch(`/api/lessons/${pendingDelete.id}`, { method: 'DELETE' })
+              await studioFetch(`/api/lessons/${pendingDelete.id}`, { method: 'DELETE' })
               setPendingDelete(null)
               await reload()
             }}
@@ -472,7 +473,7 @@ export function StudioApp() {
             extraLabel="Больше не показывать"
             onCancel={() => setOneDriveOpen(false)}
             onExtra={async () => {
-              await fetch('/api/studio-info/onedrive-dismiss', { method: 'POST' })
+              await studioFetch('/api/studio-info/onedrive-dismiss', { method: 'POST' })
               setOneDriveOpen(false)
             }}
             onConfirm={() => {
@@ -504,7 +505,7 @@ export function StudioApp() {
         )}
         {aboutOpen && (
           <AboutDialog
-            info={studioInfo ?? { studioVersion: '0.6.0', studioApiVersion: 1, port: 44731, dataDir: '', platform: { connected: false } }}
+            info={studioInfo ?? { studioVersion: '0.7.0', studioApiVersion: 1, port: 44731, dataDir: '', platform: { connected: false } }}
             desktop={desktop}
             onClose={() => setAboutOpen(false)}
           />
@@ -664,6 +665,7 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
   const [chromium, setChromium] = useState<ChromiumStatus | null>(null)
   const [browser, setBrowser] = useState<BrowserChoice>('chromium')
   const [customPath, setCustomPath] = useState('')
+  const [matchThreshold, setMatchThreshold] = useState('85')
   const [browserHint, setBrowserHint] = useState(GOST_HINT)
   const [mics, setMics] = useState<MediaDeviceInfo[]>([])
   const [micId, setMicId] = useState('')
@@ -698,9 +700,16 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
       if (payload.hint) setBrowserHint(payload.hint)
     }).catch(() => undefined)
     void fetch('/api/settings').then(async (response) => {
-      const settings = await response.json() as { browser: BrowserChoice; executablePath: string }
+      const settings = await response.json() as {
+        browser: BrowserChoice
+        executablePath: string
+        autoRenderMatchThreshold?: number
+      }
       setBrowser(settings.browser)
       setCustomPath(settings.executablePath)
+      if (typeof settings.autoRenderMatchThreshold === 'number') {
+        setMatchThreshold(String(settings.autoRenderMatchThreshold))
+      }
     }).catch(() => undefined)
     return () => navigator.mediaDevices?.removeEventListener('devicechange', onChange)
   }, [])
@@ -778,15 +787,34 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
             return
           }
           setUrl(normalized.url)
-          const response = await fetch('/api/record/start', {
+          const threshold = Number(matchThreshold)
+          if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100) {
+            setStartError('Порог сходства для режима «Авто» должен быть от 0 до 100')
+            requestAnimationFrame(() => startErrorRef.current?.scrollIntoView({ block: 'nearest' }))
+            return
+          }
+          if (browser === 'custom') {
+            const saved = await studioFetch('/api/settings', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ browser: 'custom', executablePath: customPath }),
+            })
+            if (!saved.ok) {
+              const payload = await saved.json() as { error?: string }
+              setStartError(payload.error ?? 'Не удалось сохранить путь к браузеру')
+              requestAnimationFrame(() => startErrorRef.current?.scrollIntoView({ block: 'nearest' }))
+              return
+            }
+          }
+          const response = await studioFetch('/api/record/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               url: normalized.url,
               lessonName,
               mode,
+              autoRenderMatchThreshold: Math.round(threshold),
               browser,
-              executablePath: browser === 'custom' ? customPath : '',
             }),
           })
           let payload: { error?: string } = {}
@@ -834,6 +862,21 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
             <option value="screenshot">Только скриншоты</option>
           </select>
         </label>
+        {mode === 'auto' && (
+          <label>Порог сходства для «Авто», %
+            <input
+              type="number"
+              name="matchThreshold"
+              min={0}
+              max={100}
+              value={matchThreshold}
+              onChange={(event) => setMatchThreshold(event.target.value)}
+            />
+          </label>
+        )}
+        {mode === 'auto' && (
+          <p className="hint wide">Среднее сходство повторов по экранам ниже порога — урок соберётся со скриншотами. По умолчанию 85.</p>
+        )}
         <label>Браузер для записи
           <select name="browser" value={browser} onChange={(event) => setBrowser(event.target.value as BrowserChoice)}>
             {browsers.map((item) => (
@@ -1067,7 +1110,7 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
     try {
       const blob = await stopRecorder(recorder.current, chunks.current)
       releaseMic()
-      const response = await fetch('/api/record/stop', { method: 'POST' })
+      const response = await studioFetch('/api/record/stop', { method: 'POST' })
       const payload = await response.json() as { id?: string; steps?: Array<{ id: string }>; error?: string }
       if (!response.ok || !payload.id) {
         onError(payload.error ?? 'Не удалось остановить запись')
@@ -1107,7 +1150,7 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
       const blobWait = stopRecorder(recorder.current, chunks.current)
       await blobWait.catch(() => undefined)
       releaseMic()
-      const response = await fetch('/api/record/reset', { method: 'POST' })
+      const response = await studioFetch('/api/record/reset', { method: 'POST' })
       const payload = await response.json() as { error?: string }
       if (!response.ok) {
         onError(payload.error ?? 'Не удалось начать запись сначала')
@@ -1125,7 +1168,7 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
     if (busy || undoing || steps.length === 0) return
     setUndoing(true)
     try {
-      const response = await fetch('/api/record/undo', { method: 'POST' })
+      const response = await studioFetch('/api/record/undo', { method: 'POST' })
       if (!response.ok) {
         const payload = await response.json() as { error?: string }
         onError(payload.error ?? 'Не удалось отменить шаг')
@@ -1162,7 +1205,7 @@ function Recording({ bannerHost, onError, onStopped, onResetFailed, onRestart }:
       {bannerHost && !stopped && createPortal(stopButton, bannerHost)}
       {!stopped && <div className="row">
         <button type="button" className="tertiary" disabled={busy} onClick={async () => {
-          await fetch(paused ? '/api/record/resume' : '/api/record/pause', { method: 'POST' })
+          await studioFetch(paused ? '/api/record/resume' : '/api/record/pause', { method: 'POST' })
           if (paused) {
             runningSince.current = performance.now()
             recorder.current?.resume()
@@ -1351,7 +1394,7 @@ function SpeechInstallButton({ whisper, onWhisper, onError }: {
   return (
     <button type="button" className="tertiary" disabled={downloading} onClick={async () => {
       onError('')
-      const response = await fetch('/api/whisper/download', { method: 'POST' })
+      const response = await studioFetch('/api/whisper/download', { method: 'POST' })
       const payload = await response.json() as Whisper & { error?: string }
       if (!response.ok) {
         onError(payload.error ?? 'Не удалось установить распознавание речи. Проверьте интернет и повторите.')
@@ -1383,7 +1426,7 @@ function ChromiumInstall({ browsers, onBrowsers }: {
   return (
     <div>
       <button type="button" className="tertiary" disabled={status.phase === 'installing'} onClick={async () => {
-        const response = await fetch('/api/browsers/install-chromium', { method: 'POST' })
+        const response = await studioFetch('/api/browsers/install-chromium', { method: 'POST' })
         onBrowsers(await response.json() as BrowsersPayload)
       }}>{status.phase === 'installing' ? 'Устанавливаю…' : 'Установить Chromium'}</button>
       {status.phase === 'error' && <p className="error" role="alert">{status.error}</p>}
