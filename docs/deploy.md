@@ -13,15 +13,18 @@ systemd + Spring Boot jar. HTTPS и nginx в этом документе тол�
 
 ## Первичная настройка
 
-Скопируйте `deploy/app.env.example` вне репозитория и заполните его до запуска скрипта. Скрипт открывает UFW `8090/tcp`, поэтому `UITRAINER_ADMIN_PASSWORD` (логин `admin`, длинный случайный пароль), пароль БД и `UITRAINER_PUBLIC_URL` должны уже быть в файле, который попадёт на сервер.
+Скопируйте `deploy/app.env.example` вне репозитория и заполните его до открытия порта. В том числе задайте непустой `UITRAINER_ADMIN_PASSWORD` (логин `admin`, длинный случайный пароль), пароль БД и `UITRAINER_PUBLIC_URL`.
 
 ```bash
 cp deploy/deploy.local.env.example deploy/deploy.local.env
 # прописать UITRAINER_DEPLOY_HOST=root@<SERVER_IP>
+# подготовить app.env с UITRAINER_ADMIN_PASSWORD и остальными значениями
 ./scripts/server-setup.sh --env-file /path/to/app.env
 ```
 
-Скрипт идемпотентен. Ставит OpenJDK 21, родной PostgreSQL (роль и БД `uitrainer`), пользователя `uitrainer`, каталоги `/opt/uitrainer` и `/var/lib/uitrainer/files`, unit `uitrainer.service` (enable, без start), `/etc/uitrainer/app.env`, UFW 8090/tcp.
+Скрипт идемпотентен. Ставит OpenJDK 21, родной PostgreSQL (роль и БД `uitrainer`), пользователя `uitrainer`, каталоги `/opt/uitrainer` и `/var/lib/uitrainer/files`, unit `uitrainer.service` (enable, без start), `/etc/uitrainer/app.env`.
+
+**UFW 8090/tcp** открывается только если в загружаемом или уже лежащем на сервере `app.env` задан непустой `UITRAINER_ADMIN_PASSWORD`, либо если явно передан флаг `--open-ufw-8090` (небезопасно: порт снаружи без готового пароля администратора). Запуск `./scripts/server-setup.sh` без `--env-file` и без пароля на сервере **не** открывает 8090; в логе будет подсказка про `--env-file` и SSH-туннель `ssh -L 8090:127.0.0.1:8090 …`.
 
 Проверьте на сервере `UITRAINER_PUBLIC_URL=http://<SERVER_IP>:8090` — это адрес в ссылке `uitrainer://…&server=…`. Пароль администратора к этому моменту уже задан: порт не открывают с пустым `UITRAINER_ADMIN_PASSWORD`.
 
@@ -41,7 +44,7 @@ cp deploy/deploy.local.env.example deploy/deploy.local.env
 
 Только сборка: `./scripts/build-prod-jar.sh --skip-deploy` или Gradle `buildProdJar`.
 
-Дождитесь `Service healthy`. Платформа: `http://<SERVER_IP>:8090`.
+Дождитесь `Service healthy`. Платформа: `http://<SERVER_IP>:8090` (если UFW уже открыт).
 
 Профили `dev` и `local` на сервере не включать. Демо-пользователи (`admin`, `trainer` и остальные) и подсказка на экране входа есть только в профиле `dev`. Профиль `test` — для автотестов.
 
@@ -101,7 +104,7 @@ proxy_set_header X-Forwarded-Proto $scheme;
 
 ## Сквозная проверка после деплоя
 
-1. В `app.env` задан `UITRAINER_ADMIN_PASSWORD`. `deployProd` → вход `admin` и этот пароль по `http://IP:8090`.
+1. В `app.env` задан `UITRAINER_ADMIN_PASSWORD`, UFW 8090 открыт. `deployProd` → вход `admin` и этот пароль по `http://IP:8090`.
 2. Создать преподавателя. Загрузить релиз студии (`.exe` + `latest.yml`) если есть артефакт CI.
 3. «Скачать студию» → установка NSIS.
 4. «Записать в студии» → `uitrainer://` с `server=UITRAINER_PUBLIC_URL` → обмен тикета.
