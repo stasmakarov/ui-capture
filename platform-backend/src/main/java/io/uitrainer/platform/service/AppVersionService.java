@@ -13,7 +13,7 @@ import java.time.Instant;
 @Service
 public class AppVersionService {
 
-    public static final String FALLBACK_VERSION = "0.6.0";
+    public static final String FALLBACK_VERSION = "0.7.0";
 
     private final ObjectProvider<BuildProperties> buildProperties;
     private final ObjectProvider<GitProperties> gitProperties;
