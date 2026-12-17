@@ -62,4 +62,6 @@ export type CaptureBundle = {
   actions: CaptureAction[];
   assets: SavedAsset[];
   preferredRender?: 'dom' | 'screenshot' | 'auto';
+  /** Порог среднего сходства (0–100 %) для режима auto при сборке урока. */
+  autoRenderMatchThreshold?: number;
 };

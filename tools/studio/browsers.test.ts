@@ -37,9 +37,22 @@ describe('settingsFromSaved', () => {
   it('переносит старый путь Яндекс Браузера в пункт списка', () => {
     const yandex = '/Applications/Yandex.app/Contents/MacOS/Yandex'
     const options = detectBrowsers((file) => file === yandex)
-    expect(settingsFromSaved({ executablePath: yandex }, options)).toEqual({ browser: 'yandex', executablePath: '' })
-    expect(settingsFromSaved({ channel: 'chrome' }, options)).toEqual({ browser: 'chrome', executablePath: '' })
-    expect(settingsFromSaved({ executablePath: '/opt/browser' }, options)).toEqual({ browser: 'custom', executablePath: '/opt/browser' })
+    expect(settingsFromSaved({ executablePath: yandex }, options)).toEqual({
+      browser: 'yandex',
+      executablePath: '',
+      autoRenderMatchThreshold: 85,
+    })
+    expect(settingsFromSaved({ channel: 'chrome' }, options)).toEqual({
+      browser: 'chrome',
+      executablePath: '',
+      autoRenderMatchThreshold: 85,
+    })
+    expect(settingsFromSaved({ executablePath: '/opt/browser' }, options)).toEqual({
+      browser: 'custom',
+      executablePath: '/opt/browser',
+      autoRenderMatchThreshold: 85,
+    })
+    expect(settingsFromSaved({ autoRenderMatchThreshold: 90 }, options).autoRenderMatchThreshold).toBe(90)
   })
 })
 

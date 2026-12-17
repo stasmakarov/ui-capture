@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { explainLaunchError, explainOpenError } from './errors.ts';
 import { loadInpageScript } from './inpageBundle.ts';
+import { parseAutoRenderMatchThreshold } from '../../shared/lesson.ts';
 import type { CaptureAction, CaptureBundle, CaptureScreen, DescribedElement, SavedAsset } from './types.ts';
 import { removeScreenFiles, shouldRecaptureAfterUndo, undoLastAction } from './undo.ts';
 
@@ -263,6 +264,7 @@ export type RecordOptions = {
   lessonName: string;
   lessonId: string;
   mode: 'dom' | 'screenshot' | 'auto';
+  autoRenderMatchThreshold?: number;
   capturesDir: string;
   headless: boolean;
   channel?: string;
@@ -538,6 +540,9 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
     actions,
     assets,
     preferredRender: options.mode,
+    ...(options.mode === 'auto'
+      ? { autoRenderMatchThreshold: parseAutoRenderMatchThreshold(options.autoRenderMatchThreshold) }
+      : {}),
   };
   await writeFile(path.join(captureDir, 'capture.json'), JSON.stringify(bundle, null, 2));
   console.log(`Запись сохранена: ${screens.length} экранов, ${actions.length} действий, ${assets.length} ресурсов`);

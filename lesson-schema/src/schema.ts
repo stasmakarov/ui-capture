@@ -120,6 +120,7 @@ export const lessonJsonSchema = {
         },
         warnings: { type: 'array', items: { type: 'string' } },
         defaultRenderMode: { type: 'string', enum: ['dom', 'screenshot'] },
+        autoRenderMatchThreshold: { type: 'integer', minimum: 0, maximum: 100 },
       },
     },
   },

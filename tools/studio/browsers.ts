@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import type { Browser } from 'playwright'
+import { parseAutoRenderMatchThreshold } from '../../shared/lesson.ts'
 
 export type BrowserId = 'chromium' | 'chrome' | 'yandex' | 'custom'
 
@@ -183,21 +184,24 @@ export async function launchHeadless(
 
 export const gostBrowserHint = 'Если сайт не открывается из-за сертификата (российские сертификаты ГОСТ), выберите Яндекс Браузер.'
 
-export type StudioSettings = { browser: BrowserId; executablePath: string }
+export type StudioSettings = { browser: BrowserId; executablePath: string; autoRenderMatchThreshold: number }
 
 export function settingsFromSaved(
-  parsed: { browser?: string; channel?: string; executablePath?: string },
+  parsed: { browser?: string; channel?: string; executablePath?: string; autoRenderMatchThreshold?: unknown },
   options = detectBrowsers(),
 ): StudioSettings {
+  const autoRenderMatchThreshold = parseAutoRenderMatchThreshold(parsed.autoRenderMatchThreshold)
   if (parsed.browser === 'chromium' || parsed.browser === 'chrome' || parsed.browser === 'yandex' || parsed.browser === 'custom') {
-    return { browser: parsed.browser, executablePath: parsed.executablePath ?? '' }
+    return { browser: parsed.browser, executablePath: parsed.executablePath ?? '', autoRenderMatchThreshold }
   }
   const executablePath = parsed.executablePath ?? ''
   if (executablePath) {
     const known = options.find((item) => item.executablePath === executablePath)
-    if (known && known.id !== 'chromium' && known.id !== 'custom') return { browser: known.id, executablePath: '' }
-    return { browser: 'custom', executablePath }
+    if (known && known.id !== 'chromium' && known.id !== 'custom') {
+      return { browser: known.id, executablePath: '', autoRenderMatchThreshold }
+    }
+    return { browser: 'custom', executablePath, autoRenderMatchThreshold }
   }
-  if (parsed.channel === 'chrome') return { browser: 'chrome', executablePath: '' }
-  return { browser: 'chromium', executablePath: '' }
+  if (parsed.channel === 'chrome') return { browser: 'chrome', executablePath: '', autoRenderMatchThreshold }
+  return { browser: 'chromium', executablePath: '', autoRenderMatchThreshold }
 }

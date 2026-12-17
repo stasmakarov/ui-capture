@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildInstruction,
   chooseRenderMode,
+  parseAutoRenderMatchThreshold,
+  DEFAULT_AUTO_RENDER_MATCH_THRESHOLD,
   createState,
   judge,
   parseLesson,
@@ -252,6 +254,24 @@ describe('buildInstruction', () => {
   });
 });
 
+describe('parseAutoRenderMatchThreshold', () => {
+  it('по умолчанию возвращает 85', () => {
+    expect(parseAutoRenderMatchThreshold(undefined)).toBe(DEFAULT_AUTO_RENDER_MATCH_THRESHOLD);
+  });
+
+  it('принимает целое от 0 до 100', () => {
+    expect(parseAutoRenderMatchThreshold(0)).toBe(0);
+    expect(parseAutoRenderMatchThreshold(100)).toBe(100);
+    expect(parseAutoRenderMatchThreshold('72.4')).toBe(72);
+  });
+
+  it('отклоняет значения вне диапазона', () => {
+    expect(() => parseAutoRenderMatchThreshold(-1)).toThrow(/0 до 100/);
+    expect(() => parseAutoRenderMatchThreshold(101)).toThrow(/0 до 100/);
+    expect(() => parseAutoRenderMatchThreshold('x')).toThrow(/0 до 100/);
+  });
+});
+
 describe('chooseRenderMode', () => {
   it('оставляет разметку, если повтор похож на оригинал', () => {
     expect(chooseRenderMode('auto', [0.99, 0.97])).toBe('dom');
@@ -260,6 +280,12 @@ describe('chooseRenderMode', () => {
   it('переключается на скриншот, если повтор сильно расходится', () => {
     expect(chooseRenderMode('auto', [0.4, 0.5])).toBe('screenshot');
     expect(chooseRenderMode('screenshot', [0.99])).toBe('screenshot');
+  });
+
+  it('учитывает настраиваемый порог по среднему сходству', () => {
+    expect(chooseRenderMode('auto', [0.86, 0.86], 85)).toBe('dom');
+    expect(chooseRenderMode('auto', [0.86, 0.86], 87)).toBe('screenshot');
+    expect(chooseRenderMode('auto', [0.8, 0.8], 85)).toBe('screenshot');
   });
 });
 
