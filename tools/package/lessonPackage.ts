@@ -9,6 +9,8 @@ export const PACKAGE_FORMAT = 'ui-capture-lesson'
 export const PACKAGE_FORMAT_VERSION = 1
 
 const PACKED_DIRS = ['screens', 'original', 'assets', 'audio']
+const PACKED_DIR_SET = new Set(PACKED_DIRS)
+const ROOT_FILES = new Set(['lesson.json', 'trainer.html'])
 
 export type ManifestFile = { path: string; sha256: string; bytes: number }
 
@@ -27,9 +29,16 @@ function sha256(bytes: Uint8Array): string {
 }
 
 export function assertPackagePath(relative: string) {
-  const parts = relative.split('/')
-  if (!relative || relative.startsWith('/') || parts.some((part) => part === '..' || part === '')) {
+  if (!relative || relative.startsWith('/') || relative.includes('\\')) {
     throw new Error(`Недопустимый путь в пакете: ${relative}`)
+  }
+  const parts = relative.split('/')
+  if (parts.some((part) => part === '' || part === '..' || part === '.')) {
+    throw new Error(`Недопустимый путь в пакете: ${relative}`)
+  }
+  const first = parts[0]!
+  if (parts.length === 1 ? !ROOT_FILES.has(relative) : !PACKED_DIR_SET.has(first)) {
+    throw new Error(`Файл вне разрешённых каталогов (screens/, original/, assets/, audio/): ${relative}`)
   }
 }
 
@@ -100,7 +109,7 @@ export function buildPackageBytes(files: Map<string, Uint8Array>, createdAt = '2
 }
 
 export function openPackage(archive: Uint8Array): { manifest: LessonManifest; lesson: Lesson; files: Map<string, Uint8Array> } {
-  const files = unzipStore(archive)
+  const files = unzipStore(archive, { validatePath: assertPackagePath })
   const manifestBytes = files.get('manifest.json')
   if (!manifestBytes) throw new Error('В пакете нет manifest.json')
   const manifest = JSON.parse(new TextDecoder().decode(manifestBytes)) as LessonManifest

@@ -13,6 +13,7 @@ import io.uitrainer.platform.entity.GroupMember;
 import io.uitrainer.platform.entity.GroupStatus;
 import io.uitrainer.platform.entity.Lesson;
 import io.uitrainer.platform.entity.LessonStatus;
+import io.uitrainer.platform.entity.LessonVersion;
 import io.uitrainer.platform.entity.StudioToken;
 import io.uitrainer.platform.entity.StudyGroup;
 import io.uitrainer.platform.entity.User;
@@ -157,6 +158,43 @@ class RowLevelSecurityTest {
         return auth.withUser(username, () -> dataManager.load(Course.class).id(courseId)
                 .fetchPlan(fp -> fp.addFetchPlan("_base").add("lessons", "_base")).one()
                 .getLessons().stream().map(Lesson::getExternalId).toList());
+    }
+
+    @Test
+    void leadTeacherSeesOnlyPublishedLessonVersion() {
+        Course course = auth.withUser("trainer", () -> {
+            Course c = saveCourse("trainer", "Ведение без черновика версии");
+            c.setSharing(CourseSharing.ALL_TEACHERS);
+            return dataManager.save(c);
+        });
+        String externalId = TestPackages.uniqueId("lead-ver");
+        UUID lessonId = auth.withUser("trainer", () -> {
+            UUID id = importService.importPackage(TestPackages.validZip(externalId, "v1"), course.getId(), "test")
+                    .lesson().getId();
+            lifecycle.transition(id, LessonStatus.PUBLISHED, null);
+            return id;
+        });
+        Lesson afterImport = auth.withSystem(() -> dataManager.load(Lesson.class).id(lessonId)
+                .fetchPlan(fp -> fp.addFetchPlan("_base")
+                        .add("currentVersion", "_base")
+                        .add("publishedVersion", "_base"))
+                .one());
+        UUID publishedVersionId = afterImport.getPublishedVersion().getId();
+        auth.withUser("trainer", () -> importService.importPackage(TestPackages.validZip(externalId, "v2"), course.getId(), "test"));
+        Lesson withDraft = auth.withSystem(() -> dataManager.load(Lesson.class).id(lessonId)
+                .fetchPlan(fp -> fp.addFetchPlan("_base")
+                        .add("currentVersion", "_base")
+                        .add("publishedVersion", "_base"))
+                .one());
+        UUID draftVersionId = withDraft.getCurrentVersion().getId();
+        assertThat(draftVersionId).isNotEqualTo(publishedVersionId);
+
+        assertThat(auth.withUser("trainer2", () -> dataManager.load(LessonVersion.class).id(publishedVersionId).optional()))
+                .isPresent();
+        assertThat(auth.withUser("trainer2", () -> dataManager.load(LessonVersion.class).id(draftVersionId).optional()))
+                .isEmpty();
+        assertThat(auth.withUser("trainer", () -> dataManager.load(LessonVersion.class).id(draftVersionId).optional()))
+                .isPresent();
     }
 
     @Test

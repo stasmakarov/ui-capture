@@ -24,12 +24,12 @@ public interface TrainerOwnDataRole {
             + "or (c.sharing = 'SELECTED' and exists (select s from uic_CourseSharedWith s where s.course.id = c.id "
             + "and s.trainer.username = :current_user_username)))))";
 
-    String NESTED_LESSON_VISIBLE = "({E}.lesson.course is null and {E}.lesson.author.username = :current_user_username) "
+    String NESTED_LESSON_VISIBLE = "({E}.lesson.author.username = :current_user_username) "
             + "or exists (select c from uic_Course c, uic_Lesson l where l.id = {E}.lesson.id and l.course.id = c.id "
             + "and c.owner.username = :current_user_username) "
             + "or exists (select a from uic_CourseCoauthor a, uic_Lesson l where l.id = {E}.lesson.id and a.course.id = l.course.id "
             + "and a.trainer.username = :current_user_username) "
-            + "or ({E}.lesson.status = 'PUBLISHED' and exists (select c from uic_Course c, uic_Lesson l where l.id = {E}.lesson.id "
+            + "or ({E}.lesson.status = 'PUBLISHED' and {E}.lesson.publishedVersion.id = {E}.id and exists (select c from uic_Course c, uic_Lesson l where l.id = {E}.lesson.id "
             + "and l.course.id = c.id and (c.sharing = 'ALL_TEACHERS' "
             + "or (c.sharing = 'SELECTED' and exists (select s from uic_CourseSharedWith s where s.course.id = c.id "
             + "and s.trainer.username = :current_user_username)))))";

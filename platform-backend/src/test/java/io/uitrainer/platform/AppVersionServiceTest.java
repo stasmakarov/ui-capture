@@ -50,9 +50,9 @@ class AppVersionServiceTest {
     @Test
     void withoutBuildPropertiesFallsBack() {
         AppVersionService service = new AppVersionService(provider(null), provider(null), studio(null));
-        assertThat(service.platformVersion()).isEqualTo("0.6.0");
+        assertThat(service.platformVersion()).isEqualTo("0.7.0");
         AppVersionService.Info info = service.current();
-        assertThat(info.version()).isEqualTo("0.6.0");
+        assertThat(info.version()).isEqualTo("0.7.0");
         assertThat(info.commit()).isNull();
         assertThat(info.branch()).isNull();
         assertThat(info.date()).isNull();

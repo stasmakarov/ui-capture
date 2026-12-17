@@ -1,22 +1,26 @@
 import { createServer, type IncomingMessage } from 'node:http'
-import { cp, mkdtemp, rm, stat } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { openPackage } from '../package/lessonPackage.ts'
 import { exchangeTicket, publicLink, publishLesson, readPlatformLink } from './platform.ts'
+import { platformFile } from './platformFile.ts'
 
 type Seen = { url: string; headers: IncomingMessage['headers']; body: Buffer }
 
 describe('студия ↔ платформа', () => {
   const seen: Seen[] = []
   let root = ''
+  let lessonsDir = ''
   let server = ''
   let close: () => Promise<void> = async () => undefined
 
   beforeAll(async () => {
     root = await mkdtemp(path.join(tmpdir(), 'ui-platform-'))
-    await cp(path.resolve('lessons', 'spisok-zadach'), path.join(root, 'spisok-zadach'), { recursive: true })
+    lessonsDir = path.join(root, 'lessons')
+    await mkdir(lessonsDir, { recursive: true })
+    await cp(path.resolve('lessons', 'spisok-zadach'), path.join(lessonsDir, 'spisok-zadach'), { recursive: true })
     const http = createServer((request, response) => {
       const chunks: Buffer[] = []
       request.on('data', (chunk: Buffer) => chunks.push(chunk))
@@ -51,16 +55,18 @@ describe('студия ↔ платформа', () => {
   })
 
   it('обменивает тикет на токен и хранит его только локально (0600)', async () => {
-    await expect(exchangeTicket(root, server, 'uictk_bad')).rejects.toThrow('Тикет уже использован')
-    const link = await exchangeTicket(root, `${server}/`, 'uictk_good', 'c-1')
+    await expect(exchangeTicket(lessonsDir, server, 'uictk_bad')).rejects.toThrow('Тикет уже использован')
+    const link = await exchangeTicket(lessonsDir, `${server}/`, 'uictk_good', 'c-1')
     expect(link.server).toBe(server)
     expect(link.courseId).toBe('c-1')
-    const stored = await readPlatformLink(root)
+    const stored = await readPlatformLink(lessonsDir)
     expect(stored?.token).toBe('uicst_secret-token')
     expect(stored?.displayName).toBe('Тренер Иванова')
+    expect(platformFile(lessonsDir)).toBe(path.join(root, '.studio-platform.json'))
     if (process.platform !== 'win32') {
-      expect((await stat(path.join(root, '.studio-platform.json'))).mode & 0o777).toBe(0o600)
+      expect((await stat(platformFile(lessonsDir))).mode & 0o777).toBe(0o600)
     }
+    await expect(stat(path.join(lessonsDir, '.studio-platform.json'))).rejects.toThrow()
     const published = publicLink(stored)
     expect(JSON.stringify(published)).not.toContain('secret-token')
     expect(JSON.stringify(published)).not.toContain('tokenPrefix')
@@ -68,7 +74,7 @@ describe('студия ↔ платформа', () => {
   })
 
   it('«Опубликовать на сервер» отправляет проверяемый .lesson.zip с Bearer-токеном и курсом', async () => {
-    const result = await publishLesson(root, 'spisok-zadach', { withTrainer: false })
+    const result = await publishLesson(lessonsDir, 'spisok-zadach', { withTrainer: false })
     expect(result.status).toBe('DRAFT')
     expect(result.adminUrl).toBe(`${server}/lessons/l-1`)
     const request = seen.find((item) => item.url === '/api/lessons/import')!
@@ -78,5 +84,50 @@ describe('студия ↔ платформа', () => {
     const opened = openPackage(new Uint8Array(request.body))
     expect(opened.lesson.id).toBe('spisok-zadach')
     expect(opened.manifest.files.length).toBeGreaterThan(1)
+  })
+
+  it('переносит токен из каталога уроков в папку данных и удаляет старую копию', async () => {
+    const home = path.join(root, 'moved')
+    const lessons = path.join(home, 'lessons')
+    await mkdir(lessons, { recursive: true })
+    const legacy = path.join(lessons, '.studio-platform.json')
+    await writeFile(legacy, JSON.stringify({
+      server: 'http://127.0.0.1:9',
+      token: 'uicst_legacy',
+      username: 't',
+      displayName: null,
+      courseId: null,
+      courseTitle: null,
+      expiresAt: null,
+      linkedAt: '2020-01-01T00:00:00.000Z',
+    }))
+    const link = await readPlatformLink(lessons)
+    expect(link?.token).toBe('uicst_legacy')
+    expect(platformFile(lessons)).toBe(path.join(home, '.studio-platform.json'))
+    await expect(stat(legacy)).rejects.toThrow()
+    if (process.platform !== 'win32') {
+      expect((await stat(platformFile(lessons))).mode & 0o777).toBe(0o600)
+    }
+  })
+
+  it('если токен уже в папке данных, файл в каталоге уроков удаляется', async () => {
+    const home = path.join(root, 'both')
+    const lessons = path.join(home, 'lessons')
+    await mkdir(lessons, { recursive: true })
+    const legacy = path.join(lessons, '.studio-platform.json')
+    const body = (token: string) => JSON.stringify({
+      server: 'http://127.0.0.1:9',
+      token,
+      username: 't',
+      displayName: null,
+      courseId: null,
+      courseTitle: null,
+      expiresAt: null,
+      linkedAt: '2020-01-01T00:00:00.000Z',
+    })
+    await writeFile(platformFile(lessons), body('uicst_new'))
+    await writeFile(legacy, body('uicst_old'))
+    expect((await readPlatformLink(lessons))?.token).toBe('uicst_new')
+    await expect(stat(legacy)).rejects.toThrow()
   })
 })

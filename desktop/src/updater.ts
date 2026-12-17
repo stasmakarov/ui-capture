@@ -1,20 +1,21 @@
-import { autoUpdater, type UpdateInfo, type ProgressInfo } from 'electron-updater'
+import { autoUpdater, type ProgressInfo, type UpdateDownloadedEvent, type UpdateInfo } from 'electron-updater'
 import { app, BrowserWindow, dialog } from 'electron'
-import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import path from 'node:path'
+import { unlink } from 'node:fs/promises'
+import { InstallerChecksumError, verifyInstallerSha512 } from './installerSha512.ts'
+import { log } from '../../tools/studio/log.ts'
+import { resolveUpdateFeedUrl, UpdateFeedConfigError } from './updateFeed.ts'
 
 const SIX_HOURS = 6 * 60 * 60 * 1000
 
-let lessonsDirForUpdates = ''
 let pendingVersion = ''
+let configuredFeedUrl = ''
 
-export function startUpdater(lessonsDir: string): void {
+export function startUpdater(): void {
   if (!app.isPackaged) return
-  lessonsDirForUpdates = lessonsDir
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = true
-  void applyFeed(lessonsDir)
+  autoUpdater.disableWebInstaller = true
+  void configureFeedAndCheck()
   autoUpdater.on('update-available', (info: UpdateInfo) => {
     pendingVersion = info.version
     sendProgress({ version: info.version, percent: 0 })
@@ -22,53 +23,14 @@ export function startUpdater(lessonsDir: string): void {
   autoUpdater.on('download-progress', (progress: ProgressInfo) => {
     sendProgress({ version: pendingVersion || app.getVersion(), percent: Math.round(progress.percent) })
   })
-  autoUpdater.on('update-downloaded', () => {
-    sendProgress(null)
-    const win = BrowserWindow.getAllWindows()[0]
-    const box = win
-      ? dialog.showMessageBox(win, {
-          type: 'info',
-          buttons: ['Перезапустить', 'Позже'],
-          defaultId: 0,
-          message: 'Обновление загружено. Перезапустить сейчас?',
-        })
-      : dialog.showMessageBox({
-          type: 'info',
-          buttons: ['Перезапустить', 'Позже'],
-          defaultId: 0,
-          message: 'Обновление загружено. Перезапустить сейчас?',
-        })
-    void box.then((result) => {
-      if (result.response === 0) autoUpdater.quitAndInstall()
-    })
+  autoUpdater.on('update-downloaded', (event: UpdateDownloadedEvent) => {
+    void onUpdateDownloaded(event)
   })
   autoUpdater.on('error', (error) => {
-    const downloading = pendingVersion.length > 0
-    sendProgress(null)
-    if (!downloading) return
-    pendingVersion = ''
-    const detail = error instanceof Error ? error.message : String(error)
-    const win = BrowserWindow.getAllWindows()[0]
-    const box = win
-      ? dialog.showMessageBox(win, {
-          type: 'warning',
-          buttons: ['Повторить', 'Закрыть'],
-          defaultId: 0,
-          message: `Не удалось скачать обновление: ${detail}`,
-        })
-      : dialog.showMessageBox({
-          type: 'warning',
-          buttons: ['Повторить', 'Закрыть'],
-          defaultId: 0,
-          message: `Не удалось скачать обновление: ${detail}`,
-        })
-    void box.then((result) => {
-      if (result.response === 0) void checkUpdatesNow()
-    })
+    void onUpdaterError(error)
   })
-  void autoUpdater.checkForUpdates().catch(() => undefined)
   setInterval(() => {
-    void autoUpdater.checkForUpdates().catch(() => undefined)
+    void configureFeedAndCheck()
   }, SIX_HOURS)
 }
 
@@ -77,12 +39,12 @@ export async function checkUpdatesNow(): Promise<void> {
     await dialog.showMessageBox({ message: 'Обновления выключены в режиме разработки.' })
     return
   }
-  const server = await platformServer(lessonsDirForUpdates)
-  if (!server) {
-    await dialog.showMessageBox({ message: 'Студия не подключена к платформе — обновления берутся оттуда' })
+  try {
+    await applyConfiguredFeed()
+  } catch (error) {
+    await showFeedConfigError(error)
     return
   }
-  await applyFeed(lessonsDirForUpdates)
   try {
     const result = await autoUpdater.checkForUpdates()
     const current = app.getVersion()
@@ -94,33 +56,147 @@ export async function checkUpdatesNow(): Promise<void> {
       await dialog.showMessageBox({ message: `У вас последняя версия ${current}` })
     }
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error)
+    const detail = formatUpdaterError(error)
     await dialog.showMessageBox({
       type: 'warning',
-      message: `Не удалось проверить обновления (${server}). ${detail}`,
+      message: `Не удалось проверить обновления (${configuredFeedUrl}). ${detail}`,
     })
   }
+}
+
+async function configureFeedAndCheck(): Promise<void> {
+  try {
+    await applyConfiguredFeed()
+  } catch (error) {
+    log.warn('[updater]', error instanceof Error ? error.message : String(error))
+    return
+  }
+  await autoUpdater.checkForUpdates().catch(() => undefined)
+}
+
+async function applyConfiguredFeed(): Promise<void> {
+  const url = await resolveUpdateFeedUrl({
+    isPackaged: app.isPackaged,
+    resourcesPath: app.isPackaged ? process.resourcesPath : null,
+  })
+  configuredFeedUrl = url
+  autoUpdater.setFeedURL({ provider: 'generic', url })
+}
+
+async function onUpdateDownloaded(event: UpdateDownloadedEvent): Promise<void> {
+  const expectedSha512 = sha512FromUpdateInfo(event)
+  try {
+    await verifyInstallerSha512(event.downloadedFile, expectedSha512)
+  } catch (error) {
+    sendProgress(null)
+    pendingVersion = ''
+    const detail = error instanceof Error ? error.message : String(error)
+    log.error('[updater] проверка sha512 перед установкой:', detail)
+    await unlink(event.downloadedFile).catch(() => undefined)
+    const win = BrowserWindow.getAllWindows()[0]
+    const message =
+      error instanceof InstallerChecksumError
+        ? detail
+        : `Не удалось проверить установщик перед запуском: ${detail}`
+    const box = win
+      ? dialog.showMessageBox(win, { type: 'error', message })
+      : dialog.showMessageBox({ type: 'error', message })
+    await box
+    return
+  }
+  sendProgress(null)
+  const win = BrowserWindow.getAllWindows()[0]
+  const box = win
+    ? dialog.showMessageBox(win, {
+        type: 'info',
+        buttons: ['Перезапустить', 'Позже'],
+        defaultId: 0,
+        message: 'Обновление загружено и проверено. Перезапустить сейчас?',
+      })
+    : dialog.showMessageBox({
+        type: 'info',
+        buttons: ['Перезапустить', 'Позже'],
+        defaultId: 0,
+        message: 'Обновление загружено и проверено. Перезапустить сейчас?',
+      })
+  const result = await box
+  if (result.response === 0) autoUpdater.quitAndInstall()
+}
+
+async function onUpdaterError(error: Error): Promise<void> {
+  const downloading = pendingVersion.length > 0
+  sendProgress(null)
+  const detail = formatUpdaterError(error)
+  log.warn('[updater]', detail)
+  if (isChecksumMismatch(error)) {
+    pendingVersion = ''
+    const win = BrowserWindow.getAllWindows()[0]
+    const message =
+      'Контрольная сумма загруженного установщика не совпадает с фидом (sha512). Обновление отменено.'
+    const box = win
+      ? dialog.showMessageBox(win, {
+          type: 'error',
+          buttons: ['Закрыть'],
+          message,
+          detail,
+        })
+      : dialog.showMessageBox({ type: 'error', buttons: ['Закрыть'], message, detail })
+    await box
+    return
+  }
+  if (!downloading) return
+  pendingVersion = ''
+  const win = BrowserWindow.getAllWindows()[0]
+  const box = win
+    ? dialog.showMessageBox(win, {
+        type: 'warning',
+        buttons: ['Повторить', 'Закрыть'],
+        defaultId: 0,
+        message: `Не удалось скачать обновление: ${detail}`,
+      })
+    : dialog.showMessageBox({
+        type: 'warning',
+        buttons: ['Повторить', 'Закрыть'],
+        defaultId: 0,
+        message: `Не удалось скачать обновление: ${detail}`,
+      })
+  const result = await box
+  if (result.response === 0) void checkUpdatesNow()
+}
+
+function sha512FromUpdateInfo(info: UpdateDownloadedEvent): string {
+  const files = info.files
+  if (files && files.length > 0) {
+    const exe =
+      files.find((f) => /\.exe$/i.test(f.url)) ??
+      files.find((f) => Boolean(f.sha512))
+    if (exe?.sha512) return exe.sha512
+  }
+  if (info.sha512) return info.sha512
+  return ''
+}
+
+function isChecksumMismatch(error: Error): boolean {
+  const code = (error as Error & { code?: string }).code
+  return code === 'ERR_CHECKSUM_MISMATCH'
+}
+
+function formatUpdaterError(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return String(error)
+}
+
+async function showFeedConfigError(error: unknown): Promise<void> {
+  const message =
+    error instanceof UpdateFeedConfigError
+      ? error.message
+      : `Настройка фида обновлений: ${formatUpdaterError(error)}`
+  log.error('[updater]', message)
+  await dialog.showMessageBox({ type: 'warning', message })
 }
 
 function sendProgress(payload: { version: string; percent: number } | null): void {
   for (const win of BrowserWindow.getAllWindows()) {
     win.webContents.send('desktop:update-progress', payload)
   }
-}
-
-async function platformServer(lessonsDir: string): Promise<string | null> {
-  const file = path.join(lessonsDir, '.studio-platform.json')
-  if (!existsSync(file)) return null
-  try {
-    const parsed = JSON.parse(await readFile(file, 'utf8')) as { server?: string }
-    return parsed.server?.replace(/\/+$/, '') || null
-  } catch {
-    return null
-  }
-}
-
-async function applyFeed(lessonsDir: string): Promise<void> {
-  const server = await platformServer(lessonsDir)
-  if (!server) return
-  autoUpdater.setFeedURL({ provider: 'generic', url: `${server}/api/studio/releases/win` })
 }
