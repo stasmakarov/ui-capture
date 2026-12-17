@@ -10,6 +10,10 @@ import {
   reduceLesson,
   instructionForStep,
   instructionIsCustom,
+  migrateLesson,
+  migrateSelectStep,
+  screenshotControlAttempt,
+  selectAttempt,
   selectOptionValues,
   selectValueKnown,
   syncInstructionIfDefault,
@@ -286,6 +290,64 @@ describe('chooseRenderMode', () => {
     expect(chooseRenderMode('auto', [0.86, 0.86], 85)).toBe('dom');
     expect(chooseRenderMode('auto', [0.86, 0.86], 87)).toBe('screenshot');
     expect(chooseRenderMode('auto', [0.8, 0.8], 85)).toBe('screenshot');
+  });
+});
+
+describe('select: запись и оба режима плеера', () => {
+  const recorded = { value: 'fz44', text: '44-ФЗ' };
+  const current = step({
+    action: 'select',
+    hotspotId: 'law',
+    expectedValue: 'fz44',
+    expectedText: '44-ФЗ',
+    nextScreenId: null,
+    instruction: 'На экране «Главная» выберите «44-ФЗ» в списке «Закон».',
+  });
+
+  it('считает верным выбор, записанный как value и текст, в разметке и на скриншоте', () => {
+    for (const mode of ['dom', 'screenshot'] as const) {
+      const attempt = mode === 'screenshot'
+        ? screenshotControlAttempt({ id: 'law', kind: 'select' }, recorded)
+        : selectAttempt('law', recorded);
+      expect(attempt.type).toBe('select');
+      expect(judge(current, attempt)).toBe('correct');
+    }
+  });
+
+  it('не принимает клик по списку и чужое value', () => {
+    expect(judge(current, { type: 'click', hotspotId: 'law' })).toBe('wrong-target');
+    expect(screenshotControlAttempt({ id: 'go', kind: 'button' })).toEqual({ type: 'click', hotspotId: 'go' });
+    expect(judge(current, selectAttempt('law', { value: 'fz223', text: '223-ФЗ' }))).toBe('wrong-value');
+    expect(judge(current, selectAttempt('law', { value: '44-ФЗ', text: '44-ФЗ' }))).toBe('wrong-value');
+  });
+
+  it('для старого урока принимает видимый текст, если value опции другой', () => {
+    const legacy = step({ action: 'select', hotspotId: 'law', expectedValue: '44-ФЗ', nextScreenId: null });
+    const migrated = migrateLesson(lessonWith([legacy]));
+    const stored = migrated.steps[0];
+    expect(stored?.expectedText).toBeUndefined();
+    expect(stored && judge(stored, selectAttempt('law', recorded))).toBe('correct');
+    expect(stored && judge(stored, screenshotControlAttempt({ id: 'law', kind: 'select' }, recorded))).toBe('correct');
+    expect(stored && judge(stored, selectAttempt('law', { value: 'fz223', text: '223-ФЗ' }))).toBe('wrong-value');
+  });
+
+  it('поднимает старый шаг до value и текста, когда известны опции', () => {
+    const upgraded = migrateSelectStep(
+      { action: 'select', expectedValue: '44-ФЗ' },
+      [{ value: 'fz44', text: '44-ФЗ' }, { value: 'fz223', text: '223-ФЗ' }],
+    );
+    expect(upgraded).toEqual({ expectedValue: 'fz44', expectedText: '44-ФЗ' });
+    const stored = step({ action: 'select', hotspotId: 'law', ...upgraded });
+    expect(judge(stored, selectAttempt('law', recorded))).toBe('correct');
+    expect(migrateSelectStep({ action: 'select', expectedValue: '44-ФЗ' })).toEqual({ expectedValue: '44-ФЗ' });
+    const kept = migrateLesson(lessonWith([step({
+      action: 'select',
+      hotspotId: 'law',
+      expectedValue: 'fz44',
+      expectedText: '44-ФЗ',
+    })]));
+    expect(kept.steps[0]?.expectedValue).toBe('fz44');
+    expect(kept.steps[0]?.expectedText).toBe('44-ФЗ');
   });
 });
 

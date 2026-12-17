@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   createState,
   currentScreen,
-  parseLesson,
+  migrateLesson,
   reduceLesson,
   type Attempt,
   type Lesson,
@@ -102,7 +102,7 @@ export default function App() {
     setReadyToken(null);
     const packed = embeddedPack?.lessons.find((item) => item.lesson.id === id);
     if (packed) {
-      const parsed = parseLesson(packed.lesson);
+      const parsed = migrateLesson(packed.lesson);
       setLesson(parsed);
       setRenderMode(parsed.meta.defaultRenderMode);
       setMedia({ documents: packed.documents, screenshots: packed.screenshots });
@@ -117,7 +117,7 @@ export default function App() {
         return response.json() as Promise<unknown>;
       })
       .then((data) => {
-        const parsed = parseLesson(data);
+        const parsed = migrateLesson(data);
         setLesson(parsed);
         setRenderMode(parsed.meta.defaultRenderMode);
         setRuntime(createState(mode));

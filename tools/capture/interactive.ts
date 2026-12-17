@@ -23,12 +23,13 @@ type Reported = {
   type: 'click' | 'fill' | 'select';
   described: DescribedElement;
   value: string;
+  text?: string;
   confirm: 'match' | 'enter' | null;
   changedInputs: Array<{ described: DescribedElement; value: string }>;
   href?: string;
 };
 
-const RECORDER = `
+export const recorderScript = `
 (() => {
   if (window.__trainerRecorder) return;
   window.__trainerRecorder = true;
@@ -74,7 +75,7 @@ const RECORDER = `
     if (!host) return;
     const type = (host.getAttribute('type') || 'text').toLowerCase();
     const textual = host.tagName === 'TEXTAREA' || (host.tagName === 'INPUT' && !['button', 'submit', 'checkbox', 'radio', 'image', 'reset'].includes(type));
-    if (textual) return;
+    if (textual || host.tagName === 'SELECT') return;
     push({
       type: 'click',
       described: window.__trainer.describe(host),
@@ -102,7 +103,8 @@ const RECORDER = `
     push({
       type: 'select',
       described: window.__trainer.describe(target),
-      value: selected ? selected.text.trim() || target.value : target.value,
+      value: target.value,
+      text: selected ? selected.text.trim() : '',
       confirm: null,
       changedInputs: [],
     });
@@ -329,7 +331,7 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
     rememberEvent(source.page, payload);
   });
   await context.addInitScript(script);
-  await context.addInitScript(RECORDER);
+  await context.addInitScript(recorderScript);
   const watchPage = (next: Page) => {
     if (pages.has(next)) return;
     pages.add(next);
@@ -405,11 +407,13 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
         options.onAction?.(actions[actions.length - 1]!);
       }
       const described = remember(screen, event.described);
+      const selectText = event.type === 'select' ? (event.text ?? '') : undefined;
       actions.push({
         screenId: screen.id,
         kind: event.type === 'fill' ? 'fill' : event.type === 'select' ? 'select' : 'click',
         confirm: event.type === 'fill' ? event.confirm : null,
         value: event.value,
+        ...(selectText !== undefined ? { text: selectText } : {}),
         hotspotId: described.hotspotId,
         selector: described.selector,
         label: described.label,

@@ -35,7 +35,10 @@ export type CaptureAction = {
   screenId: string;
   kind: 'fill' | 'click' | 'press' | 'select';
   confirm: 'match' | 'enter' | null;
+  /** Для select — value опции. В старых записях без text здесь видимый текст. */
   value: string;
+  /** Для select — видимый текст опции. */
+  text?: string;
   hotspotId: string;
   selector: string;
   label: string;

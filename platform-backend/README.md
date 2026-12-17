@@ -1,6 +1,6 @@
 # Платформа uitrainer (Jmix 2.8, Vaadin Flow, PostgreSQL)
 
-Бэкенд платформы (этап M2, версия 0.6.0). Как поднять окружение, демо-логины и как связать студию с сервером, описано в корневом [README](../README.md#платформа-m2-jmix-публикация-из-студии).
+Бэкенд платформы (этап M2, версия 0.7.0). Как поднять окружение, демо-логины и как связать студию с сервером, описано в корневом [README](../README.md#платформа-m2-jmix-публикация-из-студии).
 
 ## Запуск
 
@@ -34,7 +34,7 @@ SPRING_PROFILES_ACTIVE=dev,local ./gradlew bootRun
 URL/логин/пароль приложения: `main.datasource.*` / `UITRAINER_DB_URL`, `UITRAINER_DB_USER`, `UITRAINER_DB_PASSWORD`
 (по умолчанию `uicapture` / `uicapture` на `localhost:5432/uicapture`). На сервере профили `dev`/`local` не включают;
 настройка только переменными `UITRAINER_DB_URL`, `UITRAINER_DB_USER`, `UITRAINER_DB_PASSWORD`, `UITRAINER_ADMIN_PASSWORD`,
-`UITRAINER_FILES_DIR`, `UITRAINER_PUBLIC_URL`, `UITRAINER_STUDIO_*`, `PORT`. `UITRAINER_ADMIN_PASSWORD` задают до открытия порта 8090:
+`UITRAINER_FILES_DIR`, `UITRAINER_PUBLIC_URL`, `UITRAINER_STUDIO_*`, `UITRAINER_IMPORT_MAX_UPLOAD_SIZE`, `PORT`. `UITRAINER_ADMIN_PASSWORD` задают до открытия порта 8090:
 это пароль первого пользователя `admin` (см. [деплой](../docs/deploy.md)). Тесты читают `application-test.properties` (`UITRAINER_TEST_DB_URL`),
 не `application-local.properties`. Другой логин/пароль для тестов — через `UITRAINER_DB_USER` / `UITRAINER_DB_PASSWORD`.
 

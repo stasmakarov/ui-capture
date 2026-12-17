@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectBrowsers, gostBrowserHint, resolveBrowserLaunch, resolveHeadlessLaunch, settingsFromSaved } from './browsers.ts'
+import { detectBrowsers, gostBrowserHint, resolveBrowserLaunch, resolveHeadlessLaunch, resolveRecordingRequest, settingsFromSaved } from './browsers.ts'
 
 describe('detectBrowsers', () => {
   it('находит Chrome и Яндекс Браузер по путям в /Applications', () => {
@@ -53,6 +53,30 @@ describe('settingsFromSaved', () => {
       autoRenderMatchThreshold: 85,
     })
     expect(settingsFromSaved({ autoRenderMatchThreshold: 90 }, options).autoRenderMatchThreshold).toBe(90)
+  })
+})
+
+describe('resolveRecordingRequest', () => {
+  const yandex = '/Applications/Yandex.app/Contents/MacOS/Yandex'
+  const options = detectBrowsers((file) => file === yandex, () => true)
+  const saved = { browser: 'chromium' as const, executablePath: '', autoRenderMatchThreshold: 90 }
+
+  it('для пункта списка берёт найденный браузер и не принимает чужой путь', () => {
+    expect(resolveRecordingRequest({ browser: 'yandex' }, saved, options)).toEqual({ browser: 'yandex', executablePath: '', autoRenderMatchThreshold: 90 })
+    expect(resolveRecordingRequest({ browser: 'chromium' }, saved, options)).toEqual({ browser: 'chromium', executablePath: '', autoRenderMatchThreshold: 90 })
+    expect(() => resolveRecordingRequest({ browser: 'yandex', executablePath: '/bin/evil' }, saved, options)).toThrow(/нельзя передать/)
+    expect(() => resolveRecordingRequest({ browser: 'chromium', executablePath: '/bin/evil' }, saved, options)).toThrow(/нельзя передать/)
+  })
+
+  it('для своего браузера берёт путь только из локальных настроек', () => {
+    const custom = { browser: 'custom' as const, executablePath: '/opt/browser', autoRenderMatchThreshold: 90 }
+    expect(resolveRecordingRequest({ browser: 'custom' }, custom, options)).toEqual(custom)
+    expect(resolveRecordingRequest({ browser: 'custom', executablePath: '/opt/browser' }, custom, options)).toEqual(custom)
+    expect(() => resolveRecordingRequest({ browser: 'custom', executablePath: '/bin/evil' }, custom, options)).toThrow(/нельзя передать/)
+  })
+
+  it('путь найденного браузера выбирает этот браузер из списка', () => {
+    expect(resolveRecordingRequest({ browser: 'custom', executablePath: yandex }, saved, options)).toEqual({ browser: 'yandex', executablePath: '', autoRenderMatchThreshold: 90 })
   })
 })
 

@@ -1,9 +1,10 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { buildPackageBytes, collectLessonFiles } from '../package/lessonPackage.ts'
 import { packHtml } from '../pack/packHtml.ts'
 import { assertApiCompatible, fetchPlatformVersion, type PlatformVersionInfo } from './apiVersion.ts'
+import { legacyPlatformFile, platformFile } from './platformFile.ts'
 
 /** Связь студии с платформой (M2): токен студии, сервер и курс, выданные по тикету с платформы. */
 export type PlatformLink = {
@@ -31,8 +32,30 @@ export type PublishResult = {
   adminUrl: string
 }
 
-export function platformFile(lessonsDir: string): string {
-  return path.join(lessonsDir, '.studio-platform.json')
+export { legacyPlatformFile, platformFile } from './platformFile.ts'
+
+async function fileExists(file: string): Promise<boolean> {
+  try {
+    await stat(file)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Переносит токен из lessons/.studio-platform.json в папку данных. Если новый файл уже есть, старый удаляется. */
+export async function migratePlatformFile(lessonsDir: string): Promise<void> {
+  const next = platformFile(lessonsDir)
+  const legacy = legacyPlatformFile(lessonsDir)
+  if (path.resolve(next) === path.resolve(legacy)) return
+  if (!(await fileExists(legacy))) return
+  if (!(await fileExists(next))) {
+    await mkdir(path.dirname(next), { recursive: true })
+    await rename(legacy, next)
+    if (process.platform !== 'win32') await chmod(next, 0o600).catch(() => undefined)
+    return
+  }
+  await rm(legacy, { force: true })
 }
 
 export function normalizeServer(value: string): string {
@@ -47,6 +70,7 @@ export function normalizeServer(value: string): string {
 }
 
 export async function readPlatformLink(lessonsDir: string): Promise<PlatformLink | null> {
+  await migratePlatformFile(lessonsDir)
   try {
     const parsed = JSON.parse(await readFile(platformFile(lessonsDir), 'utf8')) as PlatformLink
     if (!parsed.server || !parsed.token) return null
@@ -63,18 +87,21 @@ export function publicLink(link: PlatformLink | null): PublicPlatformLink | { co
 }
 
 export async function savePlatformLink(lessonsDir: string, link: PlatformLink): Promise<void> {
-  await mkdir(lessonsDir, { recursive: true })
+  await migratePlatformFile(lessonsDir)
   const file = platformFile(lessonsDir)
+  await mkdir(path.dirname(file), { recursive: true })
   if (process.platform === 'win32') {
     await writeFile(file, JSON.stringify(link, null, 2))
   } else {
     await writeFile(file, JSON.stringify(link, null, 2), { mode: 0o600 })
     await chmod(file, 0o600).catch(() => undefined)
   }
+  await rm(legacyPlatformFile(lessonsDir), { force: true })
 }
 
 export async function forgetPlatformLink(lessonsDir: string): Promise<void> {
   await rm(platformFile(lessonsDir), { force: true })
+  await rm(legacyPlatformFile(lessonsDir), { force: true })
 }
 
 async function errorText(response: Response): Promise<string> {
@@ -175,7 +202,7 @@ export async function publishLesson(lessonsDir: string, id: string, options: { w
   const headers: Record<string, string> = {
     'Content-Type': 'application/zip',
     Authorization: `Bearer ${link.token}`,
-    'X-Studio-Version': options.studioVersion ?? '0.6.0',
+    'X-Studio-Version': options.studioVersion ?? '0.7.0',
   }
   if (link.courseId) headers['X-Course-Id'] = link.courseId
   const response = await fetch(`${link.server}/api/lessons/import`, { method: 'POST', headers, body: Buffer.from(bytes) })
