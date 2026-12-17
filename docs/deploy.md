@@ -13,15 +13,17 @@ systemd + Spring Boot jar. HTTPS и nginx в этом документе тол�
 
 ## Первичная настройка
 
+Скопируйте `deploy/app.env.example` вне репозитория и заполните его до запуска скрипта. Скрипт открывает UFW `8090/tcp`, поэтому `UITRAINER_ADMIN_PASSWORD` (логин `admin`, длинный случайный пароль), пароль БД и `UITRAINER_PUBLIC_URL` должны уже быть в файле, который попадёт на сервер.
+
 ```bash
 cp deploy/deploy.local.env.example deploy/deploy.local.env
 # прописать UITRAINER_DEPLOY_HOST=root@<SERVER_IP>
-./scripts/server-setup.sh
+./scripts/server-setup.sh --env-file /path/to/app.env
 ```
 
 Скрипт идемпотентен. Ставит OpenJDK 21, родной PostgreSQL (роль и БД `uitrainer`), пользователя `uitrainer`, каталоги `/opt/uitrainer` и `/var/lib/uitrainer/files`, unit `uitrainer.service` (enable, без start), `/etc/uitrainer/app.env`, UFW 8090/tcp.
 
-Проверьте на сервере `UITRAINER_PUBLIC_URL=http://<SERVER_IP>:8090` — это адрес в ссылке `uitrainer://…&server=…`.
+Проверьте на сервере `UITRAINER_PUBLIC_URL=http://<SERVER_IP>:8090` — это адрес в ссылке `uitrainer://…&server=…`. Пароль администратора к этому моменту уже задан: порт не открывают с пустым `UITRAINER_ADMIN_PASSWORD`.
 
 Реальный `app.env` и `deploy.local.env` не коммитить.
 
@@ -41,7 +43,17 @@ cp deploy/deploy.local.env.example deploy/deploy.local.env
 
 Дождитесь `Service healthy`. Платформа: `http://<SERVER_IP>:8090`.
 
-Профили `dev` и `local` на сервере **не** включать. Демо-пользователи (`trainer` и остальные) создаются только в `dev`/`test`. На проде после Liquibase есть `admin` / `admin`. Преподавателя создайте кнопкой в кабинете администратора.
+Профили `dev` и `local` на сервере не включать. Демо-пользователи (`admin`, `trainer` и остальные) и подсказка на экране входа есть только в профиле `dev`. Профиль `test` — для автотестов.
+
+На проде Liquibase не создаёт пользователя с известным паролем. В `/etc/uitrainer/app.env` до первого старта задайте:
+
+```
+UITRAINER_ADMIN_PASSWORD=<длинный случайный пароль>
+```
+
+Логин — `admin`. Если учётки ещё нет, приложение создаст её с этим паролем и не запишет пароль в журнал. Если в базе остался прежний демо-пароль, он будет заменён. Уже заданный свой пароль повторно не перезаписывается: после первого входа переменную можно убрать. Пустое значение, когда администратора нет или демо-пароль ещё действует, останавливает запуск.
+
+Преподавателя создайте кнопкой в кабинете администратора.
 
 ## Обновление
 
@@ -89,7 +101,7 @@ proxy_set_header X-Forwarded-Proto $scheme;
 
 ## Сквозная проверка после деплоя
 
-1. `deployProd` → логин `admin`/`admin` с Windows по `http://IP:8090`.
+1. В `app.env` задан `UITRAINER_ADMIN_PASSWORD`. `deployProd` → вход `admin` и этот пароль по `http://IP:8090`.
 2. Создать преподавателя. Загрузить релиз студии (`.exe` + `latest.yml`) если есть артефакт CI.
 3. «Скачать студию» → установка NSIS.
 4. «Записать в студии» → `uitrainer://` с `server=UITRAINER_PUBLIC_URL` → обмен тикета.

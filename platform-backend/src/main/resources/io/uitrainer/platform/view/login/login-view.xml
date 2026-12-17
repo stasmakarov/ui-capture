@@ -17,6 +17,9 @@
                           username="msg://loginForm.errorUsername"
                           password="msg://loginForm.errorPassword"/>
         </loginForm>
-        <span text="Демо: admin, reviewer, trainer, student (пароль = логин)" classNames="text-secondary"/>
+        <span id="demoHint"
+              text="Демо: admin, reviewer, trainer, student (пароль = логин)"
+              classNames="text-secondary"
+              visible="false"/>
     </layout>
 </view>
