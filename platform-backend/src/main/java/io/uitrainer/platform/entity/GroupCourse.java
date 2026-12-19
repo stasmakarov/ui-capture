@@ -40,6 +40,15 @@ public class GroupCourse {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     private Course course;
 
+    /**
+     * Закреплённая опубликованная ревизия. {@code null} — совместимость с назначениями до ревизий:
+     * берётся последняя опубликованная ревизия курса, иначе живой состав {@code Course.lessons}.
+     */
+    @OnDeleteInverse(DeletePolicy.DENY)
+    @JoinColumn(name = "COURSE_REVISION_ID")
+    @ManyToOne(fetch = FetchType.LAZY)
+    private CourseRevision courseRevision;
+
     @Column(name = "SORT_ORDER", nullable = false)
     private Integer sortOrder = 0;
 
@@ -59,6 +68,8 @@ public class GroupCourse {
     public void setGroup(StudyGroup group) { this.group = group; }
     public Course getCourse() { return course; }
     public void setCourse(Course course) { this.course = course; }
+    public CourseRevision getCourseRevision() { return courseRevision; }
+    public void setCourseRevision(CourseRevision courseRevision) { this.courseRevision = courseRevision; }
     public Integer getSortOrder() { return sortOrder; }
     public void setSortOrder(Integer sortOrder) { this.sortOrder = sortOrder; }
     public LocalDate getDueDate() { return dueDate; }

@@ -55,6 +55,8 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private LessonOrderService lessonOrder;
     @Autowired
     private CourseAccessService courseAccess;
+    @Autowired
+    private io.uitrainer.platform.service.CourseRevisionService courseRevisions;
 
     @ViewComponent
     private JmixButton recordInStudio;
@@ -88,6 +90,18 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private JmixButton createSharedButton;
     @ViewComponent
     private JmixButton removeSharedButton;
+    @ViewComponent
+    private DataGrid<io.uitrainer.platform.entity.CourseRevision> revisionsDataGrid;
+    @ViewComponent
+    private CollectionContainer<io.uitrainer.platform.entity.CourseRevision> revisionsDc;
+    @ViewComponent
+    private io.jmix.flowui.model.CollectionLoader<io.uitrainer.platform.entity.CourseRevision> revisionsDl;
+    @ViewComponent
+    private JmixButton createRevisionDraftButton;
+    @ViewComponent
+    private JmixButton publishRevisionButton;
+    @ViewComponent
+    private JmixButton archiveRevisionButton;
 
     private boolean rearrangingLessons;
 
@@ -102,6 +116,29 @@ public class CourseDetailView extends StandardDetailView<Course> {
         lessonsDataGrid.addSelectionListener(e -> refreshMoveButtons());
         containsSensitiveDataField.setItems(List.of(Boolean.TRUE, Boolean.FALSE));
         containsSensitiveDataField.setItemLabelGenerator(value -> Boolean.TRUE.equals(value) ? "Да" : "Нет");
+        revisionsDl.setParameter("courseId", new java.util.UUID(0L, 0L));
+        createRevisionDraftButton.addClickListener(e -> createRevisionDraft());
+        publishRevisionButton.addClickListener(e -> publishSelectedRevision());
+        archiveRevisionButton.addClickListener(e -> archiveSelectedRevision());
+        revisionsDataGrid.addSelectionListener(e -> refreshRevisionButtons());
+        revisionsDataGrid.addComponentColumn(revision ->
+                        io.uitrainer.platform.view.lesson.StatusBadges.revisionBadge(revision.getStatus()))
+                .setHeader("Статус")
+                .setKey("statusBadge")
+                .setAutoWidth(true);
+        revisionsDataGrid.addColumn(revision -> courseRevisions.lessonCount(revision.getId()))
+                .setHeader("Уроков")
+                .setKey("lessonCount")
+                .setAutoWidth(true);
+        revisionsDataGrid.addColumn(revision -> courseRevisions.pinnedGroupCount(revision.getId()))
+                .setHeader("Групп")
+                .setKey("pinnedGroups")
+                .setAutoWidth(true);
+        revisionsDataGrid.addColumn(revision -> revision.getRevisionNumber() == null
+                        ? "" : "v" + revision.getRevisionNumber())
+                .setHeader("Ревизия")
+                .setKey("revisionLabel")
+                .setAutoWidth(true);
     }
 
     @Subscribe
@@ -120,7 +157,9 @@ public class CourseDetailView extends StandardDetailView<Course> {
             saveAndCloseButton.setVisible(false);
             hideLessonMutations();
             hideAccessMutations();
+            hideRevisionMutations();
             refreshSharedVisibility();
+            reloadRevisions();
             return;
         }
         if (!access.isAdmin()) {
@@ -135,6 +174,8 @@ public class CourseDetailView extends StandardDetailView<Course> {
         sharingField.addValueChangeListener(e -> refreshSharedVisibility());
         refreshSharedVisibility();
         refreshMoveButtons();
+        reloadRevisions();
+        refreshRevisionButtons();
     }
 
     @Subscribe
@@ -234,6 +275,76 @@ public class CourseDetailView extends StandardDetailView<Course> {
         }
         moveUpButton.setVisible(false);
         moveDownButton.setVisible(false);
+    }
+
+    private void reloadRevisions() {
+        Course course = getEditedEntity();
+        if (entityStates.isNew(course) || course.getId() == null) {
+            revisionsDc.getMutableItems().clear();
+            createRevisionDraftButton.setEnabled(false);
+            return;
+        }
+        revisionsDl.setParameter("courseId", course.getId());
+        revisionsDl.load();
+        createRevisionDraftButton.setEnabled(courseAccess.canEdit(course));
+    }
+
+    private void refreshRevisionButtons() {
+        io.uitrainer.platform.entity.CourseRevision selected = revisionsDataGrid.getSingleSelectedItem();
+        boolean editor = courseAccess.canEdit(getEditedEntity());
+        publishRevisionButton.setEnabled(editor && selected != null
+                && selected.getStatus() == io.uitrainer.platform.entity.CourseRevisionStatus.DRAFT);
+        archiveRevisionButton.setEnabled(editor && selected != null
+                && selected.getStatus() == io.uitrainer.platform.entity.CourseRevisionStatus.PUBLISHED);
+    }
+
+    private void hideRevisionMutations() {
+        createRevisionDraftButton.setVisible(false);
+        publishRevisionButton.setVisible(false);
+        archiveRevisionButton.setVisible(false);
+    }
+
+    private void createRevisionDraft() {
+        Course course = getEditedEntity();
+        if (entityStates.isNew(course)) {
+            Notification.show("Сначала сохраните курс", 4000, Notification.Position.MIDDLE);
+            return;
+        }
+        try {
+            courseRevisions.createDraftFromCourse(course);
+            reloadRevisions();
+            Notification.show("Черновик ревизии создан", 3000, Notification.Position.BOTTOM_END);
+        } catch (RuntimeException ex) {
+            Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE);
+        }
+    }
+
+    private void publishSelectedRevision() {
+        io.uitrainer.platform.entity.CourseRevision selected = revisionsDataGrid.getSingleSelectedItem();
+        if (selected == null) {
+            return;
+        }
+        try {
+            courseRevisions.publishRevision(selected, selected.getNotes());
+            reloadRevisions();
+            Notification.show("Ревизия опубликована", 3000, Notification.Position.BOTTOM_END);
+        } catch (RuntimeException ex) {
+            Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE);
+        }
+    }
+
+    private void archiveSelectedRevision() {
+        io.uitrainer.platform.entity.CourseRevision selected = revisionsDataGrid.getSingleSelectedItem();
+        if (selected == null) {
+            return;
+        }
+        try {
+            courseRevisions.archiveRevision(selected);
+            reloadRevisions();
+            Notification.show("Ревизия архивирована", 3000, Notification.Position.BOTTOM_END);
+        } catch (RuntimeException ex) {
+            Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE);
+        }
     }
 
     private void record(boolean forceFallback) {

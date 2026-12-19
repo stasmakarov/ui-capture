@@ -22,6 +22,16 @@
             <collection id="coauthorsDc" property="coauthors"/>
             <collection id="sharedWithDc" property="sharedWith"/>
         </instance>
+        <collection id="revisionsDc" class="io.uitrainer.platform.entity.CourseRevision">
+            <fetchPlan extends="_base">
+                <property name="lessons" fetchPlan="_base"/>
+            </fetchPlan>
+            <loader id="revisionsDl" readOnly="true">
+                <query>
+                    <![CDATA[select r from uic_CourseRevision r where r.course.id = :courseId order by r.revisionNumber desc]]>
+                </query>
+            </loader>
+        </collection>
         <collection id="usersDc" class="io.uitrainer.platform.entity.User">
             <fetchPlan extends="_instance_name">
                 <property name="username"/>
@@ -124,6 +134,19 @@
                 <column property="sourceSite"/>
                 <column property="status"/>
                 <column property="currentVersion"/>
+            </columns>
+        </dataGrid>
+        <h4 text="msg://revisions"/>
+        <hbox id="revisionsButtonsPanel" classNames="buttons-panel">
+            <button id="createRevisionDraftButton" text="msg://createRevisionDraft" themeNames="primary"/>
+            <button id="publishRevisionButton" text="msg://publishRevision"/>
+            <button id="archiveRevisionButton" text="msg://archiveRevision"/>
+        </hbox>
+        <dataGrid id="revisionsDataGrid" dataContainer="revisionsDc" width="100%" minHeight="12em">
+            <columns>
+                <column property="revisionNumber"/>
+                <column property="publishedAt"/>
+                <column property="notes"/>
             </columns>
         </dataGrid>
         <hbox id="detailActions">

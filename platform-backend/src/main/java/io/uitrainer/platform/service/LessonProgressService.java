@@ -30,15 +30,17 @@ public class LessonProgressService {
     private final CurrentUserAccess access;
     private final GroupProgressService groupProgress;
     private final LessonAttemptInsert attemptInsert;
+    private final CourseRevisionService courseRevisions;
 
     public LessonProgressService(DataManager dataManager, TimeSource timeSource,
                                  CurrentUserAccess access, GroupProgressService groupProgress,
-                                 LessonAttemptInsert attemptInsert) {
+                                 LessonAttemptInsert attemptInsert, CourseRevisionService courseRevisions) {
         this.dataManager = dataManager;
         this.timeSource = timeSource;
         this.access = access;
         this.groupProgress = groupProgress;
         this.attemptInsert = attemptInsert;
+        this.courseRevisions = courseRevisions;
     }
 
     @Nullable
@@ -58,7 +60,7 @@ public class LessonProgressService {
         if (existing != null) {
             return existing;
         }
-        LessonVersion version = lesson.getPublishedVersion();
+        LessonVersion version = pinnedVersion(student, lesson);
         if (version == null) {
             throw new ConflictException("У урока нет опубликованной версии");
         }
@@ -131,12 +133,39 @@ public class LessonProgressService {
 
     private void assertAccessible(User student, Lesson lesson) {
         Course course = lesson.getCourse();
-        if (course == null || lesson.getStatus() != LessonStatus.PUBLISHED) {
+        if (course == null) {
             throw new ConflictException("Урок недоступен");
         }
         if (!groupProgress.canStudentOpenLesson(student, lesson)) {
             throw new ConflictException("Курс пока закрыт");
         }
+        if (pinnedVersion(student, lesson) == null && lesson.getStatus() != LessonStatus.PUBLISHED) {
+            throw new ConflictException("Урок недоступен");
+        }
+    }
+
+    @Nullable
+    private LessonVersion pinnedVersion(User student, Lesson lesson) {
+        if (lesson.getCourse() == null) {
+            return lesson.getPublishedVersion();
+        }
+        List<io.uitrainer.platform.entity.GroupCourse> lines = dataManager.unconstrained()
+                .load(io.uitrainer.platform.entity.GroupCourse.class)
+                .query("select gc from uic_GroupCourse gc, uic_GroupMember m "
+                        + "where gc.group = m.group and m.student.id = :s and gc.course.id = :c")
+                .parameter("s", student.getId())
+                .parameter("c", lesson.getCourse().getId())
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE)
+                        .add("course", FetchPlan.BASE)
+                        .add("courseRevision", FetchPlan.BASE))
+                .list();
+        for (io.uitrainer.platform.entity.GroupCourse line : lines) {
+            CourseRevisionService.EffectiveLesson effective = courseRevisions.findEffectiveLesson(line, lesson.getId());
+            if (effective != null && effective.lessonVersion() != null) {
+                return effective.lessonVersion();
+            }
+        }
+        return lesson.getPublishedVersion();
     }
 
     private Lesson loadLesson(UUID lessonId) {
