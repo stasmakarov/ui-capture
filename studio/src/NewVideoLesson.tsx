@@ -77,7 +77,7 @@ async function uploadVideoFile(
     xhr.open('POST', `/api/video-sessions?filename=${encodeURIComponent(file.name)}`)
     xhr.setRequestHeader('X-Studio-Secret', secret)
     xhr.setRequestHeader('Content-Type', 'application/octet-stream')
-    xhr.setRequestHeader('X-Filename', file.name)
+    xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name))
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100))
     }

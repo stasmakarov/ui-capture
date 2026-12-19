@@ -258,6 +258,15 @@ function headerValue(value: string | string[] | undefined): string | undefined {
   return undefined
 }
 
+function decodeUploadFilename(value: string | undefined): string | undefined {
+  if (!value) return undefined
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
 function filenameFromContentDisposition(header: string | undefined): string | undefined {
   if (!header) return undefined
   const utf = header.match(/filename\*=UTF-8''([^;]+)/i)
@@ -275,8 +284,8 @@ function filenameFromContentDisposition(header: string | undefined): string | un
 }
 
 export function uploadFilenameOf(request: http.IncomingMessage, url: URL): string | undefined {
-  return headerValue(request.headers['x-filename'])
-    ?? headerValue(request.headers['x-file-name'])
+  return decodeUploadFilename(headerValue(request.headers['x-filename']))
+    ?? decodeUploadFilename(headerValue(request.headers['x-file-name']))
     ?? filenameFromContentDisposition(headerValue(request.headers['content-disposition']))
     ?? url.searchParams.get('filename')
     ?? url.searchParams.get('name')

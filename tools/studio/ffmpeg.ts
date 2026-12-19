@@ -28,6 +28,10 @@ export type FfmpegResolveOptions = {
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
   bundledDirs?: string[]
+  /** Каталог resources упакованного Electron; `null` отключает автопоиск. */
+  resourcesPath?: string | null
+  execPath?: string
+  moduleDir?: string
 }
 
 export type RunBinaryOptions = {
@@ -75,14 +79,24 @@ function moduleDir(): string {
   return path.dirname(fileURLToPath(import.meta.url))
 }
 
-function defaultBundledDirs(env: NodeJS.ProcessEnv): string[] {
+function electronResourcesPath(): string | undefined {
+  const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath
+  return resources?.trim() || undefined
+}
+
+/** Каталоги, где desktop-сборка и локальный репозиторий кладут ffmpeg/ffprobe. */
+export function bundledFfmpegSearchDirs(options: FfmpegResolveOptions = {}): string[] {
+  const env = options.env ?? process.env
   const dirs: string[] = []
   const fromEnv = env.UITRAINER_FFMPEG_DIR?.trim()
   if (fromEnv) dirs.push(fromEnv)
-  const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath
+  const resources = options.resourcesPath === undefined ? electronResourcesPath() : options.resourcesPath?.trim()
   if (resources) dirs.push(path.join(resources, 'ffmpeg'))
-  dirs.push(path.join(path.dirname(process.execPath), 'ffmpeg'))
-  const here = moduleDir()
+  const execPath = options.execPath ?? process.execPath
+  dirs.push(path.join(path.dirname(execPath), 'ffmpeg'))
+  dirs.push(path.join(path.dirname(execPath), 'resources', 'ffmpeg'))
+  const here = options.moduleDir ?? moduleDir()
+  dirs.push(path.join(here, '..', 'ffmpeg'))
   dirs.push(path.join(here, '..', '..', 'desktop', 'ffmpeg'))
   dirs.push(path.join(here, 'ffmpeg'))
   return dirs
@@ -166,7 +180,7 @@ export async function resolveFfmpegBinary(
   if (configuredHit) return { path: configuredHit, source: 'configured' }
   const envHit = await firstExisting(candidatesFromEnv(env, kind, platform), platform)
   if (envHit) return { path: envHit, source: 'env' }
-  const bundledDirs = options.bundledDirs ?? defaultBundledDirs(env)
+  const bundledDirs = options.bundledDirs ?? bundledFfmpegSearchDirs(options)
   const bundledHit = await firstExisting(
     bundledDirs.map((dir) => path.join(dir, binaryName(kind, platform))),
     platform,

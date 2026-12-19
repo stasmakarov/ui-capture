@@ -9,6 +9,12 @@ const desktop = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const root = path.dirname(desktop)
 const watch = process.argv.includes('--dev')
 
+const ffmpegBundle = spawnSync(process.execPath, [path.join(desktop, 'scripts/bundleFfmpeg.mjs')], {
+  cwd: root,
+  stdio: 'inherit',
+})
+if (ffmpegBundle.status !== 0) process.exit(ffmpegBundle.status ?? 1)
+
 if (!watch) {
   const vite = spawnSync('npx', ['vite', 'build'], { cwd: root, stdio: 'inherit', shell: true })
   if (vite.status !== 0) process.exit(vite.status ?? 1)

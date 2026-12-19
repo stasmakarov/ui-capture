@@ -18,6 +18,7 @@ import {
   normalizeProbe,
   sanitizeUploadExtension,
   sessionDirFor,
+  uploadFilenameOf,
   videoSessionsRoot,
 } from './videoLesson.ts'
 
@@ -111,6 +112,12 @@ describe('идентификатор и лимиты видеосессии', ()
     expect(() => sanitizeUploadExtension('clip.avi')).toThrow(VideoLessonError)
     expect(() => sanitizeUploadExtension('../secret.mp4')).toThrow(VideoLessonError)
     expect(() => sanitizeUploadExtension('dir/clip.mp4')).toThrow(VideoLessonError)
+  })
+
+  it('читает имя файла из percent-encoded заголовка X-Filename', () => {
+    const request = { headers: { 'x-filename': encodeURIComponent('секретный ролик.mp4') } } as unknown as http.IncomingMessage
+    const url = new URL('http://127.0.0.1/api/video-sessions')
+    expect(uploadFilenameOf(request, url)).toBe('секретный ролик.mp4')
   })
 
   it('нормализует probe и проверяет длительность, размер и контейнер', () => {

@@ -44,6 +44,8 @@ jobs:
         shell: bash
         run: |
           test -f desktop/release/win-unpacked/resources/inpage.js
+          test -f desktop/release/win-unpacked/resources/ffmpeg/ffmpeg.exe
+          test -f desktop/release/win-unpacked/resources/ffmpeg/ffprobe.exe
           ELECTRON_RUN_AS_NODE=1 "desktop/release/win-unpacked/uitrainer Studio.exe" "$GITHUB_WORKSPACE/desktop/scripts/smoke-inpage.cjs"
       - uses: actions/upload-artifact@v4
         with:
