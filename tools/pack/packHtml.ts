@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Lesson } from '../../shared/lesson.ts'
+import { sanitizeLessonForExport } from '../../shared/lessonPackage.ts'
 import { fileDataUri, inlineScreenHtml } from './inlineAssets.ts'
 
 export type PackOptions = {
@@ -67,7 +68,7 @@ export async function packHtml(options: PackOptions): Promise<{ outFile: string;
       }
       screenshots[screen.id] = fileDataUri(path.join(root, screen.screenshot))
     }
-    lessons.push({ lesson, documents, screenshots })
+    lessons.push({ lesson: sanitizeLessonForExport(lesson), documents, screenshots })
   }
   if (lessons.length === 0) throw new Error(`В ${options.lessonsDir} нет уроков с lesson.json`)
   const catalog = lessons.map(({ lesson }) => ({

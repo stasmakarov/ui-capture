@@ -1,4 +1,9 @@
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { packHtml } from '../tools/pack/packHtml.ts';
+import { exportLessonPackage, openPackage } from '../tools/package/lessonPackage.ts';
 import {
   anonymizationStatusOf,
   buildInstruction,
@@ -612,5 +617,133 @@ describe('anonymization', () => {
     expect(() => parseLesson(minimalLesson({
       meta: { ...minimalLesson().meta, derivedFrom: { op: 'join', lessonIds: ['a'] } },
     }))).toThrow(/derivedFrom\.op/);
+  });
+});
+
+describe('importSource видео', () => {
+  const screen = {
+    id: 's1',
+    title: 'Главная',
+    url: '',
+    html: '',
+    screenshot: 'original/s1.png',
+    viewport: { width: 1280, height: 800 },
+    hotspots: [],
+  };
+
+  function videoLesson(importSource: Record<string, unknown>, extraMeta: Record<string, unknown> = {}) {
+    return {
+      schemaVersion: 1,
+      id: 'video-lesson',
+      title: 'Из видео',
+      description: '',
+      sourceSite: '',
+      viewport: { width: 1280, height: 800 },
+      screens: [screen],
+      steps: [{
+        id: 'step-1',
+        index: 0,
+        screenId: 's1',
+        action: 'click',
+        hotspotId: 'go',
+        expectedValue: '',
+        confirm: null,
+        nextScreenId: null,
+        instruction: 'Нажмите.',
+        hint: '',
+        errorText: '',
+      }],
+      meta: {
+        generatedAt: '2026-12-19T00:00:00.000Z',
+        generator: 'studio-video',
+        stepCount: 1,
+        manuallyEditedSteps: 0,
+        autoStepRatio: 1,
+        fidelity: [],
+        warnings: [],
+        defaultRenderMode: 'screenshot',
+        sourceKind: 'screenshots',
+        importSource,
+        ...extraMeta,
+      },
+    };
+  }
+
+  const validImportSource = {
+    kind: 'video',
+    fileName: 'часть 1.mkv',
+    durationMs: 930000,
+    width: 1280,
+    height: 720,
+    fps: 30,
+    range: { startMs: 0, endMs: 930000 },
+    crop: { x: 0, y: 40, width: 1280, height: 680 },
+    masks: [
+      { x: 10, y: 10, width: 200, height: 40, mode: 'fill', color: '#000000' },
+      { x: 40, y: 80, width: 120, height: 24, mode: 'blur', startMs: 1000, endMs: 4000 },
+    ],
+    hasAudio: true,
+    frameTimestampsMs: [1500],
+  };
+
+  it('разбирает importSource с масками на весь отрезок и с интервалом', () => {
+    const parsed = parseLesson(videoLesson(validImportSource, { containsSensitiveData: true }));
+    expect(parsed.meta.sourceKind).toBe('screenshots');
+    expect(parsed.meta.containsSensitiveData).toBe(true);
+    expect(parsed.meta.importSource?.fileName).toBe('часть 1.mkv');
+    expect(parsed.meta.importSource?.masks).toEqual(validImportSource.masks);
+    expect(parseLesson(videoLesson({ ...validImportSource, fileName: undefined })).meta.importSource?.fileName).toBeUndefined();
+  });
+
+  it('отклоняет неверный интервал маски и sourceKind video', () => {
+    expect(() => parseLesson(videoLesson({
+      ...validImportSource,
+      masks: [{ x: 1, y: 1, width: 10, height: 10, mode: 'fill', startMs: 5000, endMs: 1000 }],
+    }))).toThrow(/startMs < endMs/);
+    expect(() => parseLesson(videoLesson({
+      ...validImportSource,
+      masks: [{ x: 1, y: 1, width: 10, height: 10, mode: 'blur', startMs: 1000 }],
+    }))).toThrow(/startMs и endMs/);
+    expect(() => parseLesson({
+      ...videoLesson(validImportSource),
+      meta: { ...videoLesson(validImportSource).meta, sourceKind: 'video' },
+    })).toThrow(/sourceKind/);
+  });
+
+  it('вырезает fileName и masks из .lesson.zip и trainer.html', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'ui-video-pack-'));
+    const lessonDir = path.join(root, 'video-lesson');
+    await mkdir(path.join(lessonDir, 'original'), { recursive: true });
+    const lesson = videoLesson(validImportSource, { containsSensitiveData: true });
+    await writeFile(path.join(lessonDir, 'lesson.json'), JSON.stringify(lesson, null, 2));
+    await writeFile(path.join(lessonDir, 'original/s1.png'), Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    ));
+    const templatePath = path.join(root, 'template.html');
+    await writeFile(templatePath, `<!doctype html><html><body>
+<script type="application/json" id="uitrainer-pack">{"catalog":[],"lessons":[]}</script>
+</body></html>`);
+    try {
+      const packed = openPackage(await exportLessonPackage(lessonDir));
+      expect(packed.lesson.meta.importSource?.fileName).toBeUndefined();
+      expect(packed.lesson.meta.importSource?.masks).toBeUndefined();
+      expect(packed.lesson.meta.importSource?.frameTimestampsMs).toEqual([1500]);
+      expect(packed.lesson.meta.importSource?.range).toEqual({ startMs: 0, endMs: 930000 });
+      const packedJson = new TextDecoder().decode(packed.files.get('lesson.json'));
+      expect(packedJson).not.toContain('часть 1.mkv');
+      expect(packedJson).not.toContain('"masks"');
+      expect(packedJson).not.toContain('"fileName"');
+
+      const outFile = path.join(root, 'trainer.html');
+      await packHtml({ lessonsDir: root, outFile, ids: ['video-lesson'], templatePath });
+      const html = await readFile(outFile, 'utf8');
+      expect(html).not.toContain('часть 1.mkv');
+      expect(html).not.toContain('"fileName"');
+      expect(html).not.toContain('"masks"');
+      expect(html).toContain('"frameTimestampsMs":[1500]');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

@@ -94,17 +94,25 @@ export type LessonDerivedFrom = {
   lessonIds: string[];
 };
 
+export type LessonImportMaskMode = 'blur' | 'fill';
+
 export type LessonImportMask = {
   x: number;
   y: number;
   width: number;
   height: number;
-  style: 'fill' | 'blur';
+  mode: LessonImportMaskMode;
+  color?: string;
+  /** Начало интервала маски. Нет поля вместе с endMs — маска на весь выбранный отрезок. */
+  startMs?: number;
+  /** Конец интервала маски. Если задан, должно выполняться 0 <= startMs < endMs. */
+  endMs?: number;
 };
 
 export type LessonImportSource = {
   kind: 'video';
-  fileName: string;
+  /** Только имя файла, без пути. В экспортированном пакете поле вырезается. */
+  fileName?: string;
   durationMs: number;
   width: number;
   height: number;
@@ -597,6 +605,45 @@ function readBoxLike(value: unknown, label: string): { x: number; y: number; wid
   };
 }
 
+const IMPORT_MASK_MODES = new Set<LessonImportMaskMode>(['blur', 'fill']);
+
+function readTimeInterval(
+  startValue: unknown,
+  endValue: unknown,
+  label: string,
+): { startMs: number; endMs: number } {
+  const startMs = readNonNegativeNumber(startValue, `${label}.startMs`);
+  const endMs = readNonNegativeNumber(endValue, `${label}.endMs`);
+  if (!(startMs < endMs)) throw new Error(`${label}: нужно 0 <= startMs < endMs`);
+  return { startMs, endMs };
+}
+
+function readImportMask(value: unknown, index: number): LessonImportMask {
+  const label = `meta.importSource.masks[${index}]`;
+  const box = readBoxLike(value, label);
+  if (!isRecord(value)) throw new Error(`${label} задан неверно`);
+  const mode = value.mode ?? value.style;
+  if (typeof mode !== 'string' || !IMPORT_MASK_MODES.has(mode as LessonImportMaskMode)) {
+    throw new Error(`${label}.mode должен быть blur или fill`);
+  }
+  const mask: LessonImportMask = { ...box, mode: mode as LessonImportMaskMode };
+  if (value.color !== undefined) {
+    if (typeof value.color !== 'string') throw new Error(`${label}.color должен быть строкой`);
+    mask.color = value.color;
+  }
+  const hasStart = value.startMs !== undefined;
+  const hasEnd = value.endMs !== undefined;
+  if (hasStart !== hasEnd) {
+    throw new Error(`${label}: startMs и endMs задаются вместе`);
+  }
+  if (hasStart && hasEnd) {
+    const interval = readTimeInterval(value.startMs, value.endMs, label);
+    mask.startMs = interval.startMs;
+    mask.endMs = interval.endMs;
+  }
+  return mask;
+}
+
 function readImportSource(value: unknown): LessonImportSource {
   if (!isRecord(value)) throw new Error('meta.importSource задан неверно');
   if (value.kind !== 'video') throw new Error('meta.importSource.kind должен быть video');
@@ -604,30 +651,27 @@ function readImportSource(value: unknown): LessonImportSource {
   if (!Array.isArray(value.frameTimestampsMs)) throw new Error('meta.importSource.frameTimestampsMs должен быть массивом');
   const source: LessonImportSource = {
     kind: 'video',
-    fileName: readString(value, 'fileName'),
     durationMs: readNonNegativeNumber(value.durationMs, 'meta.importSource.durationMs'),
     width: readNonNegativeNumber(value.width, 'meta.importSource.width'),
     height: readNonNegativeNumber(value.height, 'meta.importSource.height'),
     fps: readNonNegativeNumber(value.fps, 'meta.importSource.fps'),
-    range: {
-      startMs: readNonNegativeNumber(value.range.startMs, 'meta.importSource.range.startMs'),
-      endMs: readNonNegativeNumber(value.range.endMs, 'meta.importSource.range.endMs'),
-    },
+    range: readTimeInterval(value.range.startMs, value.range.endMs, 'meta.importSource.range'),
     hasAudio: value.hasAudio === true,
     frameTimestampsMs: value.frameTimestampsMs.map((item, index) =>
       readNonNegativeNumber(item, `meta.importSource.frameTimestampsMs[${index}]`)),
   };
   if (typeof value.hasAudio !== 'boolean') throw new Error('meta.importSource.hasAudio должен быть boolean');
+  if (value.fileName !== undefined) {
+    if (typeof value.fileName !== 'string') throw new Error('meta.importSource.fileName должен быть строкой');
+    if (value.fileName.includes('/') || value.fileName.includes('\\')) {
+      throw new Error('meta.importSource.fileName должен быть именем файла без пути');
+    }
+    source.fileName = value.fileName;
+  }
   if (value.crop !== undefined) source.crop = readBoxLike(value.crop, 'meta.importSource.crop');
   if (value.masks !== undefined) {
     if (!Array.isArray(value.masks)) throw new Error('meta.importSource.masks должен быть массивом');
-    source.masks = value.masks.map((mask, index) => {
-      const box = readBoxLike(mask, `meta.importSource.masks[${index}]`);
-      if (!isRecord(mask) || (mask.style !== 'fill' && mask.style !== 'blur')) {
-        throw new Error('meta.importSource.masks[].style должен быть fill или blur');
-      }
-      return { ...box, style: mask.style };
-    });
+    source.masks = value.masks.map((mask, index) => readImportMask(mask, index));
   }
   return source;
 }

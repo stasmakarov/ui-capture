@@ -89,6 +89,59 @@ class LessonJsonValidatorTest {
     }
 
     @Test
+    void acceptsImportSourceWithoutFileNameAndWithMaskInterval() throws Exception {
+        ObjectNode lesson = (ObjectNode) mapper.readTree(TestPackages.screenshotLessonFiles("shot-video", "Видео").get("lesson.json"));
+        ObjectNode meta = (ObjectNode) lesson.get("meta");
+        ObjectNode importSource = meta.putObject("importSource");
+        importSource.put("kind", "video");
+        importSource.put("durationMs", 9000);
+        importSource.put("width", 1280);
+        importSource.put("height", 720);
+        importSource.put("fps", 10);
+        ObjectNode range = importSource.putObject("range");
+        range.put("startMs", 0);
+        range.put("endMs", 9000);
+        importSource.put("hasAudio", false);
+        importSource.putArray("frameTimestampsMs").add(1000);
+        ObjectNode mask = importSource.putArray("masks").addObject();
+        mask.put("x", 8);
+        mask.put("y", 8);
+        mask.put("width", 40);
+        mask.put("height", 16);
+        mask.put("mode", "blur");
+        mask.put("startMs", 200);
+        mask.put("endMs", 800);
+        assertThatCode(() -> validator.validate(lesson)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void rejectsInvalidMaskInterval() throws Exception {
+        ObjectNode lesson = (ObjectNode) mapper.readTree(TestPackages.screenshotLessonFiles("shot-video-bad", "Видео").get("lesson.json"));
+        ObjectNode importSource = ((ObjectNode) lesson.get("meta")).putObject("importSource");
+        importSource.put("kind", "video");
+        importSource.put("durationMs", 9000);
+        importSource.put("width", 1280);
+        importSource.put("height", 720);
+        importSource.put("fps", 10);
+        ObjectNode range = importSource.putObject("range");
+        range.put("startMs", 0);
+        range.put("endMs", 9000);
+        importSource.put("hasAudio", false);
+        importSource.putArray("frameTimestampsMs").add(1000);
+        ObjectNode mask = importSource.putArray("masks").addObject();
+        mask.put("x", 8);
+        mask.put("y", 8);
+        mask.put("width", 40);
+        mask.put("height", 16);
+        mask.put("mode", "fill");
+        mask.put("startMs", 800);
+        mask.put("endMs", 200);
+        assertThatThrownBy(() -> validator.validate(lesson))
+                .isInstanceOf(PackageException.class)
+                .hasMessageContaining("startMs < endMs");
+    }
+
+    @Test
     void rejectsInvalidDerivedFrom() throws Exception {
         ObjectNode lesson = (ObjectNode) mapper.readTree(TestPackages.screenshotLessonFiles("shot-derived-bad", "Скриншоты").get("lesson.json"));
         ObjectNode derivedFrom = ((ObjectNode) lesson.get("meta")).putObject("derivedFrom");

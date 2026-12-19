@@ -126,7 +126,16 @@ public class LessonJsonValidator {
         if (kind == null || !kind.isTextual() || !"video".equals(kind.asText())) {
             throw new PackageException("meta.importSource.kind должен быть video");
         }
-        readString(importSource, "fileName");
+        JsonNode fileName = importSource.get("fileName");
+        if (fileName != null && !fileName.isNull()) {
+            if (!fileName.isTextual()) {
+                throw new PackageException("meta.importSource.fileName должен быть строкой");
+            }
+            String name = fileName.asText();
+            if (name.contains("/") || name.contains("\\")) {
+                throw new PackageException("meta.importSource.fileName должен быть именем файла без пути");
+            }
+        }
         readNonNegative(importSource, "durationMs");
         readNonNegative(importSource, "width");
         readNonNegative(importSource, "height");
@@ -135,8 +144,7 @@ public class LessonJsonValidator {
         if (range == null || !range.isObject()) {
             throw new PackageException("meta.importSource.range задан неверно");
         }
-        readNonNegative(range, "startMs");
-        readNonNegative(range, "endMs");
+        readTimeInterval(range, "meta.importSource.range");
         JsonNode hasAudio = importSource.get("hasAudio");
         if (hasAudio == null || !hasAudio.isBoolean()) {
             throw new PackageException("meta.importSource.hasAudio должен быть boolean");
@@ -149,6 +157,54 @@ public class LessonJsonValidator {
             if (item == null || !item.isNumber() || item.asDouble() < 0) {
                 throw new PackageException("meta.importSource.frameTimestampsMs должен содержать числа ≥ 0");
             }
+        }
+        JsonNode masks = importSource.get("masks");
+        if (masks != null && !masks.isNull()) {
+            if (!masks.isArray()) {
+                throw new PackageException("meta.importSource.masks должен быть массивом");
+            }
+            int index = 0;
+            for (JsonNode mask : masks) {
+                validateImportMask(mask, index++);
+            }
+        }
+    }
+
+    private void validateImportMask(JsonNode mask, int index) {
+        String label = "meta.importSource.masks[" + index + "]";
+        if (mask == null || !mask.isObject()) {
+            throw new PackageException(label + " задан неверно");
+        }
+        readNumber(mask, "x");
+        readNumber(mask, "y");
+        readNumber(mask, "width");
+        readNumber(mask, "height");
+        JsonNode mode = mask.get("mode");
+        if (mode == null || mode.isNull()) {
+            mode = mask.get("style");
+        }
+        if (mode == null || !mode.isTextual() || (!"blur".equals(mode.asText()) && !"fill".equals(mode.asText()))) {
+            throw new PackageException(label + ".mode должен быть blur или fill");
+        }
+        JsonNode color = mask.get("color");
+        if (color != null && !color.isNull() && !color.isTextual()) {
+            throw new PackageException(label + ".color должен быть строкой");
+        }
+        boolean hasStart = mask.has("startMs") && !mask.get("startMs").isNull();
+        boolean hasEnd = mask.has("endMs") && !mask.get("endMs").isNull();
+        if (hasStart != hasEnd) {
+            throw new PackageException(label + ": startMs и endMs задаются вместе");
+        }
+        if (hasStart) {
+            readTimeInterval(mask, label);
+        }
+    }
+
+    private void readTimeInterval(JsonNode source, String label) {
+        readNonNegative(source, "startMs");
+        readNonNegative(source, "endMs");
+        if (!(source.get("startMs").asDouble() < source.get("endMs").asDouble())) {
+            throw new PackageException(label + ": нужно 0 <= startMs < endMs");
         }
     }
 
