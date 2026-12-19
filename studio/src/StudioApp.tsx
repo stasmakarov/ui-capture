@@ -16,7 +16,9 @@ import {
   shouldGuardAnonymize,
 } from './anonymizerUi.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { MergeLessonsDialog } from './MergeLessonsDialog.tsx'
 import { NewScreenshotLesson } from './NewScreenshotLesson.tsx'
+import { SplitLessonDialog } from './SplitLessonDialog.tsx'
 import { StepEditor } from './StepEditor.tsx'
 import { studioFetch } from './studioApi.ts'
 import './studio.css'
@@ -30,6 +32,8 @@ type CatalogItem = {
   screens: number
   steps: number
   sourceKind?: 'recording' | 'screenshots'
+  courseId?: string
+  published?: boolean
   transcribing?: number
   anonymizationStatus?: 'pending' | 'done' | 'not_needed'
   hasAudio?: boolean
@@ -108,6 +112,9 @@ export function StudioApp() {
   const [createKind, setCreateKind] = useState<'record' | 'screenshots'>('record')
   const [oneDriveOpen, setOneDriveOpen] = useState(false)
   const [pendingNarration, setPendingNarration] = useState<Record<string, string>>({})
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const [splitLesson, setSplitLesson] = useState<Lesson | null>(null)
+  const [splitBoundary, setSplitBoundary] = useState<number | undefined>(undefined)
   const localNarration = useRef(new Set<string>())
   const localHint = useRef(new Set<string>())
   const previewRef = useRef(previewId)
@@ -190,6 +197,47 @@ export function StudioApp() {
 
   function isScreenshotCatalogItem(id: string): boolean {
     return catalogItem(id)?.sourceKind === 'screenshots'
+  }
+
+  function selectedCatalogItems(): CatalogItem[] {
+    return selected.map((id) => catalogItem(id)).filter((item): item is CatalogItem => !!item)
+  }
+
+  function mergeBlockedReason(): string | null {
+    const items = selectedCatalogItems()
+    if (items.length < 2) return 'Выберите не меньше двух уроков, чтобы склеить.'
+    const kinds = new Set(items.map((item) => item.sourceKind ?? 'recording'))
+    if (kinds.size > 1) return 'Склеивать можно только уроки одного типа: запись с записью или скриншоты со скриншотами.'
+    return null
+  }
+
+  async function openSplitDialog(id: string, boundary?: number) {
+    setError(null)
+    const response = await fetch(`/api/lessons/${encodeURIComponent(id)}`)
+    if (!response.ok) {
+      setError('Не удалось открыть урок для разрезки')
+      return
+    }
+    setSplitLesson(await response.json() as Lesson)
+    setSplitBoundary(boundary)
+  }
+
+  async function afterSplit(created: Array<{ id: string; title: string }>) {
+    setSplitLesson(null)
+    setSplitBoundary(undefined)
+    await reload()
+    const listed = created.map((item) => `«${item.title}»`).join(', ')
+    setNotice(`Созданы уроки: ${listed}`)
+    const first = created[0]
+    if (first) await openEditor(first.id)
+  }
+
+  async function afterMerge(result: { id: string; title: string }) {
+    setMergeOpen(false)
+    setSelected([])
+    await reload()
+    setNotice(`Создан урок «${result.title}»`)
+    await openEditor(result.id)
   }
 
   async function openEditor(id: string) {
@@ -463,6 +511,9 @@ export function StudioApp() {
             onOpen={(id) => { setPreviewId(id); setView('preview'); void loadTranscription(id) }}
             onEdit={async (id) => { await openEditor(id) }}
             onAnonymize={(id) => openAnonymizer(id, 'catalog')}
+            onSplit={(id) => { void openSplitDialog(id) }}
+            onMerge={() => { if (!mergeBlockedReason()) setMergeOpen(true) }}
+            mergeBlockedReason={mergeBlockedReason()}
             onDelete={(item) => setPendingDelete(item)}
             onPackage={(id) => { requestPackage(id) }}
             platformConnected={platform.connected}
@@ -666,6 +717,10 @@ export function StudioApp() {
               }
             }}
             anonymizationStatus={catalogItem(editor.id)?.anonymizationStatus ?? editor.anonymization?.status}
+            onSplitHere={(boundary) => {
+              setSplitLesson(editor)
+              setSplitBoundary(boundary)
+            }}
             onAnonymize={async () => {
               if (dirty) {
                 const response = await studioFetch(`/api/lessons/${editor.id}`, {
@@ -721,6 +776,23 @@ export function StudioApp() {
               }
               setView('catalog')
             }}
+          />
+        )}
+        {mergeOpen && (
+          <MergeLessonsDialog
+            lessons={selectedCatalogItems()}
+            onCancel={() => setMergeOpen(false)}
+            onMerged={(result) => { void afterMerge(result) }}
+          />
+        )}
+        {splitLesson && (
+          <SplitLessonDialog
+            lesson={splitLesson}
+            published={catalogItem(splitLesson.id)?.published === true}
+            initialBoundary={splitBoundary}
+            dirty={view === 'editor' && editor?.id === splitLesson.id && dirty}
+            onCancel={() => { setSplitLesson(null); setSplitBoundary(undefined) }}
+            onSplit={(created) => { void afterSplit(created) }}
           />
         )}
         {pendingDelete && (
@@ -859,7 +931,7 @@ function TranscribeSummary({ lessonId, states }: { lessonId: string; states: Rec
   )
 }
 
-function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, selected, whisper, browsers, onWhisper, onError, onBrowsers, onSelect, onNew, onOpen, onEdit, onAnonymize, onDelete, onDownload, onPackage, onImport, platformConnected, publishing, onPublish, transcribe }: {
+function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, selected, whisper, browsers, onWhisper, onError, onBrowsers, onSelect, onNew, onOpen, onEdit, onAnonymize, onSplit, onMerge, mergeBlockedReason, onDelete, onDownload, onPackage, onImport, platformConnected, publishing, onPublish, transcribe }: {
   items: CatalogItem[]
   recoveries: InterruptedCapture[]
   recoveryBusy: string | null
@@ -876,6 +948,9 @@ function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, select
   onOpen: (id: string) => void
   onEdit: (id: string) => void
   onAnonymize: (id: string) => void
+  onSplit: (id: string) => void
+  onMerge: () => void
+  mergeBlockedReason: string | null
   onDelete: (item: CatalogItem) => void
   onDownload: () => void
   onPackage: (id: string) => void
@@ -903,6 +978,17 @@ function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, select
       <div className="toolbar">
         <h1>Уроки</h1>
         <button type="button" className="primary" onClick={onNew}>Новый урок</button>
+        <button
+          type="button"
+          className="tertiary"
+          data-testid="merge-lessons"
+          disabled={mergeBlockedReason !== null}
+          title={mergeBlockedReason ?? undefined}
+          aria-describedby={mergeBlockedReason ? 'merge-lessons-hint' : undefined}
+          onClick={onMerge}
+        >
+          Склеить…
+        </button>
         <button type="button" className="tertiary" onClick={onDownload}>Скачать trainer.html</button>
         <label className="tertiary file-button">
           Импорт .lesson.zip
@@ -933,6 +1019,9 @@ function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, select
       {!noBrowser && browsers && !browsers.chromium.installed && systemBrowser && (
         <p className="muted">Используется браузер: {systemBrowser.label}</p>
       )}
+      {mergeBlockedReason && (
+        <p className="hint" id="merge-lessons-hint" data-testid="merge-lessons-hint">{mergeBlockedReason}</p>
+      )}
       {items.length === 0 && <p className="muted">Записей пока нет. Создайте первый урок.</p>}
       <div className="cards">
         {items.map((item) => (
@@ -940,10 +1029,11 @@ function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, select
             <label className="row">
               <input
                 type="checkbox"
+                data-testid={`select-lesson-${item.id}`}
                 checked={selected.includes(item.id)}
                 onChange={(event) => onSelect(event.target.checked ? [...selected, item.id] : selected.filter((id) => id !== item.id))}
               />
-              В экспорт
+              Выбрать
             </label>
             <h2>{item.title}</h2>
             <p>{item.description}</p>
@@ -968,6 +1058,7 @@ function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, select
                 </button>
               )}
               <button type="button" className="tertiary" onClick={() => onEdit(item.id)}>Править</button>
+              <button type="button" className="tertiary" data-testid={`split-${item.id}`} onClick={() => onSplit(item.id)}>Разрезать…</button>
               <button type="button" className="tertiary danger-text" onClick={() => onDelete(item)}>Удалить</button>
             </div>
           </article>

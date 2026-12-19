@@ -47,6 +47,7 @@ export function StepEditor({
   onReplaceLesson,
   anonymizationStatus,
   onAnonymize,
+  onSplitHere,
 }: {
   lesson: Lesson
   dirty: boolean
@@ -61,6 +62,7 @@ export function StepEditor({
   onReplaceLesson?: (lesson: Lesson) => void
   anonymizationStatus?: 'pending' | 'done' | 'not_needed'
   onAnonymize?: () => void
+  onSplitHere?: (boundary: number) => void
 }) {
   const screenshotLesson = isScreenshotLesson(lesson)
   const [selected, setSelected] = useState(0)
@@ -283,6 +285,18 @@ export function StepEditor({
           </button>
         )}
         {onTranscribeMissing && <button type="button" className="tertiary" onClick={onTranscribeMissing}>Распознать шаги без текста</button>}
+        {onSplitHere && (
+          <button
+            type="button"
+            className="tertiary"
+            data-testid="split-here"
+            disabled={lesson.steps.length < 2 || index === 0}
+            title={index === 0 ? 'Выберите шаг после первого, чтобы разрезать перед ним' : undefined}
+            onClick={() => onSplitHere(index)}
+          >
+            Разрезать здесь
+          </button>
+        )}
       </div>
       {screenshotLesson && (
         <p className="hint shot-privacy">

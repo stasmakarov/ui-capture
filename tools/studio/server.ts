@@ -15,7 +15,7 @@ import {
 } from '../../shared/lesson.ts'
 import { normalizeStartUrl } from '../../shared/startUrl.ts'
 import { lessonIdFromName, recordInteractive, type RecordingControls } from '../capture/interactive.ts'
-import { discardInterruptedCapture, listInterruptedCaptures, markLessonPublished, RecoveryHttpError, restoreInterruptedCapture } from './recovery.ts'
+import { discardInterruptedCapture, isLessonPublished, listInterruptedCaptures, markLessonPublished, RecoveryHttpError, restoreInterruptedCapture } from './recovery.ts'
 import {
   AnonymizerHttpError,
   applyAnonymizeLesson,
@@ -255,6 +255,8 @@ async function lessonList(lessonsDir: string) {
       steps: lesson.steps.length,
       autoStepRatio: lesson.meta.autoStepRatio,
       sourceKind: lesson.meta.sourceKind ?? 'recording',
+      courseId: lesson.meta.courseId,
+      published: await isLessonPublished(lessonsDir, lesson.id),
       transcribing: pending,
       anonymizationStatus: anonymizationStatusOf(lesson),
       hasAudio: lessonHasAudio(lesson),
