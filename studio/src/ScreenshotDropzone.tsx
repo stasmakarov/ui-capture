@@ -10,7 +10,7 @@ import {
   type PreviewShot,
   type ScreenshotImportReport,
 } from './screenshotStudio.ts'
-import { prepareZipImport } from './screenshotZipPreview.ts'
+import { prepareArchiveImport } from './screenshotZipPreview.ts'
 import { ScreenshotFilmstrip } from './ScreenshotFilmstrip.tsx'
 import { ScreenshotImportReportView } from './ScreenshotImportReport.tsx'
 
@@ -72,10 +72,10 @@ export function ScreenshotDropzone({
     }
   }
 
-  async function takeZip(file: File) {
+  async function takeArchive(file: File) {
     setError('')
     try {
-      await applyPrepared(await prepareZipImport(file), true)
+      await applyPrepared(await prepareArchiveImport(file), true)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Не удалось прочитать архив')
     }
@@ -87,7 +87,7 @@ export function ScreenshotDropzone({
     if (disabled) return
     const dropped = await readDroppedEntries(event.dataTransfer)
     if (dropped.fromFolder) await takeFolder(dropped.files)
-    else if (dropped.files.length === 1 && /\.zip$/i.test(dropped.files[0]!.name)) await takeZip(dropped.files[0]!)
+    else if (dropped.files.length === 1 && /\.(?:zip|rar)$/i.test(dropped.files[0]!.name)) await takeArchive(dropped.files[0]!)
     else await takeLoose(dropped.files, shots.length === 0)
   }
 
@@ -102,11 +102,11 @@ export function ScreenshotDropzone({
         onDragLeave={() => setDragOver(false)}
         onDrop={(event) => void onDrop(event)}
       >
-        <p>Перетащите PNG/JPG, папку или zip-архив</p>
+        <p>Перетащите PNG/JPG, папку или архив ZIP/RAR</p>
         <div className="row">
           <button type="button" className="primary" disabled={disabled} onClick={() => filesRef.current?.click()}>Выбрать скриншоты</button>
           <button type="button" className="tertiary" disabled={disabled} onClick={() => folderRef.current?.click()}>Выбрать папку</button>
-          <button type="button" className="tertiary" disabled={disabled} onClick={() => zipRef.current?.click()}>Загрузить zip</button>
+          <button type="button" className="tertiary" disabled={disabled} onClick={() => zipRef.current?.click()}>Загрузить архив (ZIP/RAR)</button>
         </div>
         <input
           ref={filesRef}
@@ -138,12 +138,12 @@ export function ScreenshotDropzone({
         <input
           ref={zipRef}
           type="file"
-          accept=".zip,application/zip"
+          accept=".zip,.rar,application/zip,application/vnd.rar,application/x-rar-compressed"
           hidden
           onChange={(event) => {
             const file = event.target.files?.[0]
             event.target.value = ''
-            if (file) void takeZip(file)
+            if (file) void takeArchive(file)
           }}
         />
       </div>

@@ -213,7 +213,7 @@ describe('урок из скриншотов (E2E)', () => {
     await page.getByRole('button', { name: 'Собрать из скриншотов' }).click()
     await page.getByRole('heading', { name: 'Собрать из скриншотов' }).waitFor()
 
-    await page.locator('.shot-drop input[accept=".zip,application/zip"]').setInputFiles(zipPath)
+    await page.locator('.shot-drop input[accept=".zip,.rar,application/zip,application/vnd.rar,application/x-rar-compressed"]').setInputFiles(zipPath)
     const report = page.locator('.import-report')
     await report.waitFor()
     await expectContains(report, 'Принято скриншотов: 3')

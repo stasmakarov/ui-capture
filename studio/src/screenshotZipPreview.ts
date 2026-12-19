@@ -5,6 +5,7 @@ import {
   normalizeOrderPath,
   orderByIndexFile,
 } from '../../shared/screenshotOrder.ts'
+import { detectRarKind, extractRarEntries, listRarEntries } from '../../shared/rarExtract.ts'
 import {
   MAX_ARCHIVE_ENTRIES,
   MAX_COMPRESSION_RATIO,
@@ -17,6 +18,7 @@ import {
   type PreparedImport,
   type ScreenshotSkip,
 } from './screenshotStudio.ts'
+import { loadBrowserUnrarWasm } from './unrarWasm.ts'
 
 const LOCAL_SIG = 0x04034b50
 const CENTRAL_SIG = 0x02014b50
@@ -145,10 +147,107 @@ function assertSafePreviewPath(raw: string): string {
   return raw
 }
 
+async function finishPreview(
+  archive: File,
+  images: { path: string; file: File }[],
+  skipped: ScreenshotSkip[],
+  indexCandidates: Map<string, string>,
+  rootPrefix: string,
+): Promise<PreparedImport> {
+  const rootIndexPath = rootPrefix ? `${rootPrefix}/index.txt` : 'index.txt'
+  const indexText = [...indexCandidates.entries()].find(([candidate]) => (
+    candidate.toLowerCase() === rootIndexPath.toLowerCase()
+  ))?.[1] ?? null
+
+  if (images.length === 0) throw new Error('В архиве нет PNG/JPG')
+  const ordered = orderByIndexFile(images, (item) => item.path, indexText, rootPrefix)
+  const shots = []
+  for (const item of ordered.ordered) {
+    shots.push(await previewShotFromFile(item.file, item.path))
+  }
+  return {
+    shots,
+    skipped,
+    warnings: ordered.warnings,
+    source: { kind: 'zip', archive },
+  }
+}
+
+async function prepareRarImport(archive: File, bytes: Uint8Array): Promise<PreparedImport> {
+  const wasmBinary = await loadBrowserUnrarWasm()
+  const catalog = await listRarEntries(bytes, wasmBinary)
+  if (catalog.length > MAX_ARCHIVE_ENTRIES) throw new Error(`В архиве больше ${MAX_ARCHIVE_ENTRIES} записей`)
+  const skipped: ScreenshotSkip[] = []
+  const images: { path: string; file: File }[] = []
+  const indexCandidates = new Map<string, string>()
+  const seenPaths: string[] = []
+  let unpackedTotal = 0
+
+  for (const entry of catalog) {
+    if (entry.directory) continue
+    seenPaths.push(assertSafePreviewPath(entry.path.replace(/\\/g, '/')))
+  }
+  const rootPrefix = commonArchiveRootPrefix(seenPaths)
+  const extracted = await extractRarEntries(
+    bytes,
+    wasmBinary,
+    (entry) => !entry.directory && !entry.encrypted && !entry.symlink,
+  )
+
+  for (const entry of extracted) {
+    if (entry.directory) continue
+    const safePath = normalizeOrderPath(entry.path.replace(/\\/g, '/'))
+    if (entry.encrypted) {
+      skipped.push({ path: safePath, reason: 'зашифрованная запись' })
+      continue
+    }
+    if (entry.symlink) {
+      skipped.push({ path: safePath, reason: 'симлинк' })
+      continue
+    }
+    if (entry.bytes === null) throw new Error('Повреждён rar-архив')
+    const unpacked = entry.bytes
+    if (entry.packSize <= 0 && unpacked.byteLength > 0) throw new Error('Слишком высокий коэффициент сжатия')
+    if (entry.packSize > 0 && unpacked.byteLength / entry.packSize > MAX_COMPRESSION_RATIO) {
+      throw new Error('Слишком высокий коэффициент сжатия')
+    }
+    unpackedTotal += unpacked.byteLength
+    if (unpacked.byteLength > MAX_SCREENSHOT_FILE_BYTES) throw new Error(`Файл ${safePath} больше допустимого размера после распаковки`)
+    if (unpackedTotal > MAX_LESSON_IMAGE_BYTES) throw new Error('Суммарный размер скриншотов урока слишком большой')
+    const junk = skipReasonForImportPath(safePath)
+    if (junk) {
+      skipped.push({ path: safePath, reason: junk })
+      continue
+    }
+    if (isIndexFileName(safePath)) {
+      if (isRootIndexPath(safePath, rootPrefix)) indexCandidates.set(safePath, decodeIndexFileBytes(unpacked))
+      continue
+    }
+    try {
+      inspectClientImage(unpacked)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'не PNG/JPEG'
+      skipped.push({ path: safePath, reason: reason === 'Поддерживаются только PNG и JPEG' ? 'не PNG/JPEG' : reason })
+      continue
+    }
+    const name = safePath.split('/').pop() || 'shot.png'
+    const type = unpacked[0] === 0x89 ? 'image/png' : 'image/jpeg'
+    images.push({ path: safePath, file: new File([new Uint8Array(unpacked)], name, { type }) })
+  }
+
+  return finishPreview(archive, images, skipped, indexCandidates, rootPrefix)
+}
+
+export async function prepareArchiveImport(archive: File): Promise<PreparedImport> {
+  const bytes = new Uint8Array(await archive.arrayBuffer())
+  if (detectRarKind(bytes)) return prepareRarImport(archive, bytes)
+  return prepareZipImport(archive)
+}
+
 export async function prepareZipImport(archive: File): Promise<PreparedImport> {
   const bytes = new Uint8Array(await archive.arrayBuffer())
   if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
-    throw new Error('Это не zip-архив')
+    throw new Error('Это не zip- или rar-архив')
   }
   const catalog = readZipCatalog(bytes)
   const skipped: ScreenshotSkip[] = []
@@ -194,21 +293,5 @@ export async function prepareZipImport(archive: File): Promise<PreparedImport> {
     images.push({ path: safePath, file: new File([new Uint8Array(unpacked)], name, { type }) })
   }
 
-  const rootIndexPath = rootPrefix ? `${rootPrefix}/index.txt` : 'index.txt'
-  const indexText = [...indexCandidates.entries()].find(([candidate]) => (
-    candidate.toLowerCase() === rootIndexPath.toLowerCase()
-  ))?.[1] ?? null
-
-  if (images.length === 0) throw new Error('В архиве нет PNG/JPG')
-  const ordered = orderByIndexFile(images, (item) => item.path, indexText, rootPrefix)
-  const shots = []
-  for (const item of ordered.ordered) {
-    shots.push(await previewShotFromFile(item.file, item.path))
-  }
-  return {
-    shots,
-    skipped,
-    warnings: ordered.warnings,
-    source: { kind: 'zip', archive },
-  }
+  return finishPreview(archive, images, skipped, indexCandidates, rootPrefix)
 }
