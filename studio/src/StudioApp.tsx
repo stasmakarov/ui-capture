@@ -7,13 +7,18 @@ import { mergeAutoNarrationBaseline, pendingForLesson } from '../../shared/trans
 import { sliceRecording, type StepMark } from './sliceAudio.ts'
 import { downloadLabel } from '../../tools/studio/downloadProgress.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
+import { NewScreenshotLesson } from './NewScreenshotLesson.tsx'
 import { StepEditor } from './StepEditor.tsx'
 import { studioFetch } from './studioApi.ts'
 import './studio.css'
 
 type View = 'catalog' | 'new' | 'recording' | 'preview' | 'editor'
 type CaptureMode = 'auto' | 'dom' | 'screenshot'
-type CatalogItem = { id: string; title: string; description: string; screens: number; steps: number; transcribing?: number }
+type CatalogItem = { id: string; title: string; description: string; screens: number; steps: number; sourceKind?: 'recording' | 'screenshots'; transcribing?: number }
+type PrivacyAction =
+  | { kind: 'publish'; id: string }
+  | { kind: 'package'; id: string }
+  | { kind: 'trainer'; ids: string[] }
 type InterruptedCapture = { id: string; title: string; screens: number; steps: number; capturedAt: string; url: string }
 type TranscribeStatus = 'queued' | 'running' | 'done' | 'skipped' | 'error'
 type StepTranscribeState = { status: TranscribeStatus; error?: string; updatedAt?: number }
@@ -76,6 +81,8 @@ export function StudioApp() {
   const [browsersInfo, setBrowsersInfo] = useState<BrowsersPayload | null>(null)
   const [transcribe, setTranscribe] = useState<Record<string, Record<string, StepTranscribeState>>>({})
   const [publishConfirm, setPublishConfirm] = useState<string | null>(null)
+  const [privacyConfirm, setPrivacyConfirm] = useState<PrivacyAction | null>(null)
+  const [createKind, setCreateKind] = useState<'record' | 'screenshots'>('record')
   const [oneDriveOpen, setOneDriveOpen] = useState(false)
   const [pendingNarration, setPendingNarration] = useState<Record<string, string>>({})
   const localNarration = useRef(new Set<string>())
@@ -152,6 +159,80 @@ export function StudioApp() {
     if (!response.ok) return
     const payload = await response.json() as { steps: Record<string, StepTranscribeState> }
     setTranscribe((current) => ({ ...current, [id]: payload.steps }))
+  }
+
+  function catalogItem(id: string): CatalogItem | undefined {
+    return catalog.find((item) => item.id === id)
+  }
+
+  function isScreenshotCatalogItem(id: string): boolean {
+    return catalogItem(id)?.sourceKind === 'screenshots'
+  }
+
+  async function openEditor(id: string) {
+    const response = await fetch(`/api/lessons/${id}`)
+    const lesson = await response.json() as Lesson
+    clearLocalEdits()
+    setPendingNarration({})
+    setEditor(lesson)
+    setBaseline(JSON.stringify(lesson))
+    setView('editor')
+    void loadTranscription(id)
+  }
+
+  function requestPublish(id: string) {
+    if (isScreenshotCatalogItem(id)) {
+      setPrivacyConfirm({ kind: 'publish', id })
+      return
+    }
+    continuePublish(id)
+  }
+
+  function continuePublish(id: string) {
+    if (pendingForLesson(transcribe[id], catalogItem(id)) > 0) setPublishConfirm(id)
+    else void publishLesson(id)
+  }
+
+  function requestPackage(id: string) {
+    if (isScreenshotCatalogItem(id)) {
+      setPrivacyConfirm({ kind: 'package', id })
+      return
+    }
+    window.location.href = `/api/lessons/${id}/package`
+  }
+
+  function requestTrainerExport() {
+    const ids = selected.length ? selected : catalog.map((item) => item.id)
+    if (ids.some((id) => isScreenshotCatalogItem(id))) {
+      setPrivacyConfirm({ kind: 'trainer', ids })
+      return
+    }
+    void downloadTrainer(ids)
+  }
+
+  async function downloadTrainer(ids: string[]) {
+    setError(null)
+    const response = await studioFetch('/api/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    })
+    const payload = await response.json() as { error?: string; file?: string }
+    if (!response.ok) { setError(payload.error ?? 'Не удалось собрать файл'); return }
+    window.location.href = `/lessons/${payload.file}`
+  }
+
+  async function proceedPrivacyAction(action: PrivacyAction) {
+    setPrivacyConfirm(null)
+    if (action.kind === 'publish') continuePublish(action.id)
+    else if (action.kind === 'package') window.location.href = `/api/lessons/${action.id}/package`
+    else await downloadTrainer(action.ids)
+  }
+
+  async function returnFromPrivacy(action: PrivacyAction) {
+    setPrivacyConfirm(null)
+    const id = action.kind === 'trainer' ? action.ids.find((item) => isScreenshotCatalogItem(item)) : action.id
+    if (id) await openEditor(id)
   }
 
   async function publishLesson(id: string) {
@@ -307,27 +388,15 @@ export function StudioApp() {
             onError={setError}
             onBrowsers={setBrowsersInfo}
             onSelect={setSelected}
-            onNew={() => { setError(null); setView('new') }}
+            onNew={() => { setError(null); setCreateKind('record'); setView('new') }}
             onOpen={(id) => { setPreviewId(id); setView('preview'); void loadTranscription(id) }}
-            onEdit={async (id) => {
-              const response = await fetch(`/api/lessons/${id}`)
-              const lesson = await response.json() as Lesson
-              clearLocalEdits()
-              setPendingNarration({})
-              setEditor(lesson)
-              setBaseline(JSON.stringify(lesson))
-              setView('editor')
-              void loadTranscription(id)
-            }}
+            onEdit={async (id) => { await openEditor(id) }}
             onDelete={(item) => setPendingDelete(item)}
-            onPackage={(id) => { window.location.href = `/api/lessons/${id}/package` }}
+            onPackage={(id) => { requestPackage(id) }}
             platformConnected={platform.connected}
             publishing={publishing}
             transcribe={transcribe}
-            onPublish={(id) => {
-              if (pendingForLesson(transcribe[id], catalog.find((item) => item.id === id)) > 0) setPublishConfirm(id)
-              else void publishLesson(id)
-            }}
+            onPublish={(id) => { requestPublish(id) }}
             onImport={async (file) => {
               setError(null)
               const response = await studioFetch('/api/import', {
@@ -339,35 +408,53 @@ export function StudioApp() {
               if (!response.ok) { setError(payload.error ?? 'Не удалось импортировать пакет'); return }
               await reload()
             }}
-            onDownload={async () => {
-              setError(null)
-              const response = await studioFetch('/api/export', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ids: selected.length ? selected : catalog.map((item) => item.id) }),
-              })
-              const payload = await response.json() as { error?: string; file?: string }
-              if (!response.ok) { setError(payload.error ?? 'Не удалось собрать файл'); return }
-              window.location.href = `/lessons/${payload.file}`
-            }}
+            onDownload={() => { requestTrainerExport() }}
           />
         )}
         {view === 'new' && (
-          <NewLesson
-            whisper={whisper}
-            courseTitle={platform.connected ? platform.courseTitle : null}
-            initial={draft}
-            onCancel={() => setView('catalog')}
-            onError={setError}
-            onWhisper={setWhisper}
-            onStarted={(next) => {
-              setDraft(next)
-              setRecordingWait(next.waitForStart)
-              setError(null)
-              setRecordingKey((value) => value + 1)
-              setView('recording')
-            }}
-          />
+          <>
+            <div className="row create-kind">
+              <button type="button" className={createKind === 'record' ? 'primary' : 'tertiary'} onClick={() => setCreateKind('record')}>
+                Записать в браузере
+              </button>
+              <button type="button" className={createKind === 'screenshots' ? 'primary' : 'tertiary'} onClick={() => setCreateKind('screenshots')}>
+                Собрать из скриншотов
+              </button>
+            </div>
+            {createKind === 'record' ? (
+              <NewLesson
+                whisper={whisper}
+                courseTitle={platform.connected ? platform.courseTitle : null}
+                initial={draft}
+                onCancel={() => setView('catalog')}
+                onError={setError}
+                onWhisper={setWhisper}
+                onStarted={(next) => {
+                  setDraft(next)
+                  setRecordingWait(next.waitForStart)
+                  setError(null)
+                  setRecordingKey((value) => value + 1)
+                  setView('recording')
+                }}
+              />
+            ) : (
+              <NewScreenshotLesson
+                onCancel={() => setView('catalog')}
+                onError={setError}
+                onCreated={async (lesson, createdReport) => {
+                  await reload()
+                  clearLocalEdits()
+                  setPendingNarration({})
+                  setEditor(lesson)
+                  setBaseline(JSON.stringify(lesson))
+                  if (createdReport && (createdReport.skipped.length > 0 || createdReport.warnings.length > 0)) {
+                    setNotice(`Импорт: принято ${createdReport.imported}, пропущено ${createdReport.skipped.length}, предупреждений ${createdReport.warnings.length}`)
+                  }
+                  setView('editor')
+                }}
+              />
+            )}
+          </>
         )}
         {view === 'recording' && (
           <Recording
@@ -473,6 +560,12 @@ export function StudioApp() {
               if (dirty) setLeaveOpen(true)
               else { setPreviewId(editor.id); setView('preview') }
             }}
+            onReplaceLesson={(lesson) => {
+              clearLocalEdits()
+              setEditor(lesson)
+              setBaseline(JSON.stringify(lesson))
+              void reload()
+            }}
             onSave={async () => {
               const response = await studioFetch(`/api/lessons/${editor.id}`, {
                 method: 'PUT',
@@ -482,13 +575,14 @@ export function StudioApp() {
               if (!response.ok) {
                 const payload = await response.json() as { error?: string }
                 setError(payload.error ?? 'Не удалось сохранить')
-                return
+                return false
               }
               const saved = await response.json() as Lesson
               clearLocalEdits()
               setEditor(saved)
               setBaseline(JSON.stringify(saved))
               await reload()
+              return true
             }}
             onTranscribe={async (stepId) => {
               localNarration.current.delete(stepKey(editor.id, stepId))
@@ -513,6 +607,17 @@ export function StudioApp() {
               setPendingDelete(null)
               await reload()
             }}
+          />
+        )}
+        {privacyConfirm && (
+          <ConfirmDialog
+            title="Проверьте скриншоты перед отправкой"
+            message="Проверьте, что на скриншотах нет реальных данных. Студия не распознаёт и не скрывает текст на самих изображениях."
+            confirmLabel={privacyConfirm.kind === 'publish' ? 'Отправить урок' : 'Экспортировать'}
+            cancelLabel="Вернуться к редактированию"
+            locked
+            onCancel={() => { void returnFromPrivacy(privacyConfirm) }}
+            onConfirm={() => { void proceedPrivacyAction(privacyConfirm) }}
           />
         )}
         {publishConfirm && (
@@ -697,7 +802,7 @@ function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, select
             </label>
             <h2>{item.title}</h2>
             <p>{item.description}</p>
-            <p className="meta">{item.screens} экр. · {item.steps} шаг.{transcribeBadge(item, transcribe)}</p>
+            <p className="meta">{item.screens} экр. · {item.steps} шаг.{item.sourceKind === 'screenshots' ? ' · скриншоты' : ''}{transcribeBadge(item, transcribe)}</p>
             <div className="row">
               <button type="button" className="tertiary" onClick={() => onOpen(item.id)}>Открыть</button>
               <button type="button" className="tertiary" onClick={() => onPackage(item.id)}>Пакет</button>

@@ -7,6 +7,7 @@ export function ConfirmDialog({
   cancelLabel = 'Отмена',
   extraLabel,
   tone = 'primary',
+  locked = false,
   onConfirm,
   onCancel,
   onExtra,
@@ -17,20 +18,21 @@ export function ConfirmDialog({
   cancelLabel?: string
   extraLabel?: string
   tone?: 'danger' | 'primary'
+  locked?: boolean
   onConfirm: () => void
   onCancel: () => void
   onExtra?: () => void
 }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCancel()
+      if (event.key === 'Escape' && !locked) onCancel()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onCancel])
+  }, [locked, onCancel])
 
   return (
-    <div className="dialog-backdrop" onMouseDown={onCancel}>
+    <div className="dialog-backdrop" onMouseDown={locked ? undefined : onCancel}>
       <div
         className="dialog"
         role="dialog"
