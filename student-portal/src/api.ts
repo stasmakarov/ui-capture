@@ -1,0 +1,95 @@
+import { flushPendingQueues } from '../../player/src/attemptReporter.ts'
+import type { AuthClient } from './auth.ts'
+import { getAuth } from './auth.ts'
+import { joinUrl, resolveApiBaseUrl } from './config.ts'
+import type { CourseDetail, CourseSummary, Me, ProgressSummary } from './types.ts'
+
+export type PortalApiOptions = {
+  apiBaseUrl?: string
+  auth?: AuthClient
+  fetchImpl?: typeof fetch
+}
+
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+export class PortalApi {
+  readonly apiBaseUrl: string
+  private readonly auth: AuthClient
+  private readonly fetchImpl: typeof fetch
+
+  constructor(options: PortalApiOptions = {}) {
+    this.apiBaseUrl = options.apiBaseUrl ?? resolveApiBaseUrl()
+    this.auth = options.auth ?? getAuth()
+    this.fetchImpl = options.fetchImpl ?? fetch
+  }
+
+  me(): Promise<Me> {
+    return this.getJson<Me>('/api/v1/me')
+  }
+
+  courses(): Promise<CourseSummary[]> {
+    return this.getJson<CourseSummary[]>('/api/v1/me/courses')
+  }
+
+  course(courseId: string, groupId: string): Promise<CourseDetail> {
+    const query = new URLSearchParams({ groupId })
+    return this.getJson<CourseDetail>(`/api/v1/me/courses/${encodeURIComponent(courseId)}?${query}`)
+  }
+
+  progress(): Promise<ProgressSummary> {
+    return this.getJson<ProgressSummary>('/api/v1/me/progress')
+  }
+
+  async syncPendingAttempts(): Promise<void> {
+    await flushPendingQueues(this.apiBaseUrl, () => this.auth.getAccessToken(), {
+      fetchImpl: this.fetchImpl,
+    })
+  }
+
+  private async getJson<T>(path: string): Promise<T> {
+    const response = await this.request(path)
+    if (!response.ok) throw await readApiError(response)
+    return await response.json() as T
+  }
+
+  private async request(path: string, retried = false): Promise<Response> {
+    const token = await this.auth.getAccessToken()
+    const response = await this.fetchImpl(joinUrl(this.apiBaseUrl, path), {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (response.status === 401 && !retried) {
+      await this.auth.refresh()
+      return this.request(path, true)
+    }
+    return response
+  }
+}
+
+let defaultApi: PortalApi | null = null
+
+export function getApi(): PortalApi {
+  if (!defaultApi) defaultApi = new PortalApi()
+  return defaultApi
+}
+
+export function resetApiForTests(): void {
+  defaultApi = null
+}
+
+async function readApiError(response: Response): Promise<ApiError> {
+  let message = 'Не удалось загрузить данные'
+  try {
+    const body = await response.json() as { error?: string }
+    if (body?.error) message = body.error
+  } catch {
+    // keep default
+  }
+  return new ApiError(response.status, message)
+}

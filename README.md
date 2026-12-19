@@ -59,7 +59,7 @@ npx uitrainer studio
 | `lesson-schema/` | Схема урока. Исходник — `src/lesson.ts`, JSON Schema — `schema/lesson.schema.json` (`npm run schema`) |
 | `player/` | Плеер (Покажи / Попробуй / Проверь) |
 | `studio/` | Экран студии. Сервер и запись — в `tools/` |
-| `student-portal/` | Заготовка портала ученика (M3) |
+| `student-portal/` | Портал ученика: вход PKCE, курсы и прохождение уроков |
 | `platform-backend/` | Сервер платформы (M2): Jmix 2.8, роли, группы, импорт уроков, жизненный цикл. Не npm |
 | `lessons/` | Уже записанные уроки, их открывает и студия, и плеер |
 | `tools/` | CLI, запись, сборка, пакет |

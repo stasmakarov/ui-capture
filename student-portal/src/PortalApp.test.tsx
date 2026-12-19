@@ -1,0 +1,235 @@
+/** @vitest-environment jsdom */
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { LessonPlayerProps } from '../../player/src/LessonPlayer.tsx'
+import { AuthClient, type StorageLike } from './auth.ts'
+import { PortalApi } from './api.ts'
+import { PortalApp } from './PortalApp.tsx'
+import type { CourseDetail, CourseSummary, Me, ProgressSummary } from './types.ts'
+
+function memoryStorage(): StorageLike {
+  const data = new Map<string, string>()
+  return {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => {
+      data.set(key, value)
+    },
+    removeItem: (key) => {
+      data.delete(key)
+    },
+  }
+}
+
+const me: Me = {
+  id: 'u1',
+  username: 'student',
+  fullName: 'Ученик Сидоров',
+  email: 'student@example.test',
+  roles: ['student'],
+}
+
+const courses: CourseSummary[] = [
+  {
+    groupId: 'g1',
+    groupName: 'Группа А',
+    courseId: 'c-done',
+    title: 'Основы портала',
+    description: 'Вводный курс',
+    sortOrder: 1,
+    accessible: true,
+    status: 'COMPLETED',
+    dueDate: '2026-12-30',
+    completedLessons: 2,
+    totalLessons: 2,
+  },
+  {
+    groupId: 'g1',
+    groupName: 'Группа А',
+    courseId: 'c-overdue',
+    title: 'Работа с реестром',
+    description: 'Практика',
+    sortOrder: 2,
+    accessible: true,
+    status: 'OVERDUE',
+    dueDate: '2026-12-01',
+    completedLessons: 1,
+    totalLessons: 3,
+  },
+  {
+    groupId: 'g2',
+    groupName: 'Группа Б',
+    courseId: 'c-locked',
+    title: 'Следующий модуль',
+    description: 'Откроется после предыдущего',
+    sortOrder: 1,
+    accessible: false,
+    status: 'NOT_STARTED',
+    dueDate: null,
+    completedLessons: 0,
+    totalLessons: 2,
+  },
+]
+
+const progress: ProgressSummary = {
+  totalCourses: 3,
+  completedCourses: 1,
+  overdueCourses: 1,
+  inProgressCourses: 0,
+  completedLessons: 3,
+  totalAttempts: 5,
+  recentAttempts: [],
+}
+
+const courseDetail: CourseDetail = {
+  ...courses[1]!,
+  lessons: [
+    {
+      lessonId: 'l1',
+      title: 'Найти карточку',
+      sortOrder: 1,
+      publishedVersionId: 'v1',
+      stepCount: 4,
+      effectivePassScore: 85,
+      completed: true,
+      bestScore: 90,
+      attemptCount: 2,
+      lastAttemptAt: '2026-12-10T10:00:00Z',
+    },
+    {
+      lessonId: 'l2',
+      title: 'Открыть вкладку',
+      sortOrder: 2,
+      publishedVersionId: 'v2',
+      stepCount: 3,
+      effectivePassScore: 85,
+      completed: false,
+      bestScore: null,
+      attemptCount: 0,
+      lastAttemptAt: null,
+    },
+  ],
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function seedAuth(): AuthClient {
+  const storage = memoryStorage()
+  storage.setItem('uitrainer.portal.tokens', JSON.stringify({
+    accessToken: 'jwt',
+    refreshToken: 'refresh',
+    expiresAt: Date.now() + 10 * 60_000,
+    tokenType: 'Bearer',
+  }))
+  return new AuthClient({
+    apiBaseUrl: 'https://platform.test',
+    storage,
+    replaceUrl: (url) => {
+      window.history.replaceState({}, '', url)
+    },
+  })
+}
+
+function mockApi(auth: AuthClient): PortalApi {
+  return new PortalApi({
+    apiBaseUrl: 'https://platform.test',
+    auth,
+    fetchImpl: (async (input) => {
+      const url = String(input)
+      if (url.endsWith('/api/v1/me')) return jsonResponse(me)
+      if (url.endsWith('/api/v1/me/courses')) return jsonResponse(courses)
+      if (url.endsWith('/api/v1/me/progress')) return jsonResponse(progress)
+      if (url.includes('/api/v1/me/courses/c-overdue')) return jsonResponse(courseDetail)
+      return jsonResponse({ error: `unexpected ${url}` }, 404)
+    }) as typeof fetch,
+  })
+}
+
+function StubPlayer({ lessonVersionId, initialMode, onAttemptFinished, onExit }: LessonPlayerProps) {
+  return (
+    <div>
+      <p>Плеер {lessonVersionId} · {initialMode}</p>
+      <button
+        type="button"
+        onClick={() => onAttemptFinished?.({
+          score: 90,
+          passScoreApplied: 85,
+          passed: true,
+          mistakes: 1,
+          firstTryCorrect: 3,
+          stepCount: 4,
+          finishedAt: '2026-12-19T12:00:00Z',
+          mode: 'TEST',
+        })}
+      >
+        Завершить попытку
+      </button>
+      <button type="button" onClick={() => onExit?.()}>Выйти из урока</button>
+    </div>
+  )
+}
+
+describe('PortalApp', () => {
+  beforeEach(() => {
+    window.history.replaceState({}, '', '/')
+    localStorage.clear()
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  it('показывает экран входа без сессии', () => {
+    const auth = new AuthClient({
+      apiBaseUrl: 'https://platform.test',
+      storage: memoryStorage(),
+    })
+    render(<PortalApp auth={auth} api={mockApi(auth)} player={StubPlayer} />)
+    expect(screen.getByRole('heading', { name: 'Тренажёр' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Войти' })).toBeTruthy()
+  })
+
+  it('показывает курсы со статусами просрочки, блокировки и завершения', async () => {
+    const auth = seedAuth()
+    render(<PortalApp auth={auth} api={mockApi(auth)} player={StubPlayer} />)
+    expect(await screen.findByRole('heading', { name: 'Мои курсы' })).toBeTruthy()
+    expect(screen.getByText('Ученик Сидоров')).toBeTruthy()
+    expect(screen.getByText('Основы портала')).toBeTruthy()
+    expect(screen.getByText('Пройден')).toBeTruthy()
+    expect(screen.getByText('Просрочен')).toBeTruthy()
+    expect(screen.getByText('Доступ откроется позже')).toBeTruthy()
+    expect(screen.getByText('Попытки')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Просроченные' })).toBeTruthy()
+  })
+
+  it('открывает список уроков, запускает урок и показывает итог попытки', async () => {
+    const user = userEvent.setup()
+    const auth = seedAuth()
+    render(<PortalApp auth={auth} api={mockApi(auth)} player={StubPlayer} />)
+    await screen.findByRole('heading', { name: 'Мои курсы' })
+    await user.click(screen.getByRole('button', { name: /Работа с реестром/ }))
+    expect(await screen.findByRole('heading', { name: 'Уроки курса' })).toBeTruthy()
+    expect(screen.getByText('Найти карточку')).toBeTruthy()
+    expect(screen.getAllByText(/Порог: 85%/).length).toBeGreaterThan(0)
+    expect(screen.getByText('Пройден · 90%')).toBeTruthy()
+    expect(screen.getByText('Не пройден')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Проверь' }))
+    expect(await screen.findByText('Плеер v2 · test')).toBeTruthy()
+    expect(screen.getByText('Режим: Проверь')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Завершить попытку' }))
+    expect(await screen.findByRole('heading', { name: 'Урок зачтён!' })).toBeTruthy()
+    expect(screen.getByText('90%')).toBeTruthy()
+    expect(screen.getByText('85%')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Попробовать ещё раз' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'К списку уроков' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'К списку уроков' }))
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Уроки курса' })).toBeTruthy()
+    })
+  })
+})
