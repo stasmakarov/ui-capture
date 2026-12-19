@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { judge, type Attempt, type LessonScreen, type LessonStep } from '../../shared/lesson.ts';
 import { bindDocument } from './domAttempts.ts';
+import { optionsForSelect } from './selectOptions.ts';
 import { Stage } from './Stage.tsx';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -73,6 +74,142 @@ async function mount(step: LessonStep, renderMode: 'dom' | 'screenshot') {
       onAttempt: (attempt: Attempt) => {
         attempts.push(attempt);
       },
+      onReady: () => undefined,
+    }));
+  });
+  return {
+    host,
+    attempts,
+    async unmount() {
+      await act(async () => root.unmount());
+      host.remove();
+    },
+  };
+}
+
+const screenshotScreen: LessonScreen = {
+  id: 's-shot',
+  title: 'Скриншот',
+  url: '',
+  html: '',
+  screenshot: 'original/s1.png',
+  viewport: { width: 1440, height: 900 },
+  hotspots: [
+    {
+      id: 'region',
+      kind: 'select',
+      label: 'Регион',
+      selector: '',
+      box: { x: 12, y: 24, width: 160, height: 28 },
+      options: [
+        { value: 'msk', text: 'Москва' },
+        { value: 'spb', text: 'Санкт-Петербург' },
+      ],
+    },
+  ],
+};
+
+describe('optionsForSelect без HTML', () => {
+  it('берёт варианты из hotspot.options', () => {
+    const hotspot = screenshotScreen.hotspots[0]!;
+    const step = selectStep({
+      screenId: 's-shot',
+      hotspotId: 'region',
+      expectedValue: 'msk',
+      expectedText: 'Москва',
+    });
+    expect(optionsForSelect(hotspot, null, step)).toEqual([
+      { value: 'msk', text: 'Москва' },
+      { value: 'spb', text: 'Санкт-Петербург' },
+    ]);
+  });
+});
+
+describe('скриншотный урок без HTML', () => {
+  it('не запрашивает html и рендерит select по hotspot.options', async () => {
+    const step = selectStep({
+      screenId: 's-shot',
+      hotspotId: 'region',
+      expectedValue: 'spb',
+      expectedText: 'Санкт-Петербург',
+    });
+    const fetches: string[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      fetches.push(String(input));
+      return Promise.reject(new Error('unexpected fetch'));
+    }) as typeof fetch;
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root: Root = createRoot(host);
+    const attempts: Attempt[] = [];
+    try {
+      await act(async () => {
+        root.render(createElement(Stage, {
+          lessonId: 'shot-lesson',
+          screen: screenshotScreen,
+          documentHtml: null,
+          screenshotSrc: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
+          step,
+          renderMode: 'screenshot',
+          interactive: true,
+          demoValue: null,
+          onAttempt: (attempt: Attempt) => attempts.push(attempt),
+          onReady: () => undefined,
+        }));
+      });
+      expect(fetches).toEqual([]);
+      const frame = host.querySelector('.shot-frame') as HTMLElement | null;
+      expect(frame?.style.width).toBe('1440px');
+      expect(frame?.style.height).toBe('900px');
+      const select = host.querySelector('select[data-hotspot="region"]') as HTMLSelectElement | null;
+      expect(select?.querySelector('option[value="spb"]')?.textContent).toBe('Санкт-Петербург');
+      await act(async () => {
+        if (!select) return;
+        select.value = 'spb';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      expect(attempts[0] && judge(step, attempts[0])).toBe('correct');
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('в режиме dom без html показывает скриншотную ветку', async () => {
+    const step = selectStep({ screenId: 's-shot', hotspotId: 'region' });
+    const view = await mountOnScreen(screenshotScreen, step, 'dom');
+    try {
+      expect(view.host.querySelector('.shot-frame')).toBeTruthy();
+      expect(view.host.querySelector('iframe')).toBeNull();
+    } finally {
+      await view.unmount();
+    }
+  });
+});
+
+async function mountOnScreen(
+  screenDef: LessonScreen,
+  step: LessonStep,
+  renderMode: 'dom' | 'screenshot',
+) {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root: Root = createRoot(host);
+  const attempts: Attempt[] = [];
+  await act(async () => {
+    root.render(createElement(Stage, {
+      lessonId: 'demo',
+      screen: screenDef,
+      documentHtml: null,
+      screenshotSrc: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
+      step,
+      renderMode,
+      interactive: true,
+      demoValue: null,
+      onAttempt: (attempt: Attempt) => attempts.push(attempt),
       onReady: () => undefined,
     }));
   });

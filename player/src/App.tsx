@@ -12,6 +12,7 @@ import {
 } from '../../shared/lesson.ts';
 import { embeddedPack } from '@embedded';
 import { Stage } from './Stage.tsx';
+import { isScreenshotOnlyLesson } from './screenshotLesson.ts';
 
 type CatalogItem = {
   id: string;
@@ -67,7 +68,9 @@ export default function App() {
 
   const screen = lesson ? currentScreen(lesson, runtime) : undefined;
   const step = lesson && runtime.status === 'play' ? lesson.steps[runtime.stepIndex] ?? null : null;
-  const ready = readyToken === `${renderMode}:${screen?.id ?? ''}`;
+  const screenshotOnly = lesson ? isScreenshotOnlyLesson(lesson) : false;
+  const effectiveRenderMode: RenderMode = screenshotOnly ? 'screenshot' : renderMode;
+  const ready = readyToken === `${effectiveRenderMode}:${screen?.id ?? ''}`;
 
   useEffect(() => {
     if (!lesson || mode !== 'show' || runtime.status !== 'play' || !step?.audio) return;
@@ -104,7 +107,7 @@ export default function App() {
     if (packed) {
       const parsed = migrateLesson(packed.lesson);
       setLesson(parsed);
-      setRenderMode(parsed.meta.defaultRenderMode);
+      setRenderMode(isScreenshotOnlyLesson(parsed) ? 'screenshot' : parsed.meta.defaultRenderMode);
       setMedia({ documents: packed.documents, screenshots: packed.screenshots });
       setRuntime(createState(mode));
       setPaused(false);
@@ -119,7 +122,7 @@ export default function App() {
       .then((data) => {
         const parsed = migrateLesson(data);
         setLesson(parsed);
-        setRenderMode(parsed.meta.defaultRenderMode);
+        setRenderMode(isScreenshotOnlyLesson(parsed) ? 'screenshot' : parsed.meta.defaultRenderMode);
         setRuntime(createState(mode));
         setPaused(false);
       })
@@ -150,7 +153,9 @@ export default function App() {
           step={step}
           runtime={runtime}
           mode={mode}
-          renderMode={renderMode}
+          renderMode={effectiveRenderMode}
+          screenshotOnly={screenshotOnly}
+          viewport={screen.viewport}
           paused={paused}
           onMode={switchMode}
           onRender={setRenderMode}
@@ -168,7 +173,7 @@ export default function App() {
             documentHtml={media?.documents[screen.id] ?? null}
             screenshotSrc={media?.screenshots[screen.id] ?? `/lessons/${lesson.id}/${screen.screenshot}`}
             step={step}
-            renderMode={renderMode}
+            renderMode={effectiveRenderMode}
             interactive={mode !== 'show' && runtime.status === 'play'}
             demoValue={mode === 'show' && step?.action === 'input' ? step.expectedValue : null}
             onAttempt={onAttempt}
@@ -226,6 +231,8 @@ function Player({
   runtime,
   mode,
   renderMode,
+  screenshotOnly,
+  viewport,
   paused,
   onMode,
   onRender,
@@ -241,6 +248,8 @@ function Player({
   runtime: RuntimeState;
   mode: Mode;
   renderMode: RenderMode;
+  screenshotOnly: boolean;
+  viewport: { width: number; height: number };
   paused: boolean;
   onMode: (mode: Mode) => void;
   onRender: (mode: RenderMode) => void;
@@ -254,7 +263,7 @@ function Player({
   const doneCount = runtime.status === 'done' ? total : runtime.stepIndex;
   return (
     <div className="workspace">
-      <FitFrame>{children}</FitFrame>
+      <FitFrame viewport={viewport}>{children}</FitFrame>
       <aside className="panel">
         <p className="screen-name">Экран: {screenTitle}</p>
         <div className="switch" role="tablist" aria-label="Режим урока">
@@ -272,15 +281,21 @@ function Player({
           ))}
         </div>
         <p className="mode-note">{MODES.find((item) => item.id === mode)?.note}</p>
-        <div className="switch" role="tablist" aria-label="Способ показа">
-          <button type="button" className={renderMode === 'dom' ? 'on' : ''} onClick={() => onRender('dom')}>Разметка</button>
-          <button type="button" className={renderMode === 'screenshot' ? 'on' : ''} onClick={() => onRender('screenshot')}>Скриншот</button>
-        </div>
+        {screenshotOnly ? (
+          <p className="mode-note">Режим: скриншот</p>
+        ) : (
+          <div className="switch" role="tablist" aria-label="Способ показа">
+            <button type="button" className={renderMode === 'dom' ? 'on' : ''} onClick={() => onRender('dom')}>Разметка</button>
+            <button type="button" className={renderMode === 'screenshot' ? 'on' : ''} onClick={() => onRender('screenshot')}>Скриншот</button>
+          </div>
+        )}
         {runtime.status === 'done' ? (
           <div className="result">
             <h2>{mode === 'test' ? 'Проверка завершена' : 'Урок пройден'}</h2>
             {mode === 'test' ? (
               <p>С первой попытки: {runtime.firstTryCorrect} из {total}. Ошибок: {runtime.mistakes}.</p>
+            ) : screenshotOnly ? (
+              <p>Все шаги выполнены.</p>
             ) : (
               <p>Все шаги выполнены. Можно переключить показ на скриншот и пройти тот же урок ещё раз.</p>
             )}
@@ -320,22 +335,30 @@ function Player({
   );
 }
 
-function FitFrame({ children }: { children: ReactNode }) {
+function FitFrame({
+  viewport,
+  children,
+}: {
+  viewport: { width: number; height: number };
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
+  const width = viewport.width > 0 ? viewport.width : 1280;
+  const height = viewport.height > 0 ? viewport.height : 800;
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
-    const apply = () => setScale(Math.min(1, Math.max(0.2, (node.clientWidth - 8) / 1280)));
+    const apply = () => setScale(Math.min(1, Math.max(0.2, (node.clientWidth - 8) / width)));
     apply();
     const observer = new ResizeObserver(apply);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [width]);
   return (
     <div className="stage-wrap" ref={ref}>
-      <div className="scaler" style={{ width: 1280 * scale, height: 800 * scale }}>
-        <div className="scaled" style={{ transform: `scale(${scale})` }}>{children}</div>
+      <div className="scaler" style={{ width: width * scale, height: height * scale }}>
+        <div className="scaled" style={{ transform: `scale(${scale})`, width, height }}>{children}</div>
       </div>
     </div>
   );

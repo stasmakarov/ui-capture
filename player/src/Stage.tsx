@@ -1,14 +1,12 @@
 import { useEffect, useState, useRef, type CSSProperties } from 'react';
 import {
   screenshotControlAttempt,
-  selectOptionValues,
-  matchSelectOption,
   type Attempt,
   type LessonScreen,
   type LessonStep,
   type RenderMode,
-  type SelectOption,
 } from '../../shared/lesson.ts';
+import { optionsForSelect } from './selectOptions.ts';
 import { querySelectorDeep, restoreFrozenScroll } from '../../shared/frozenDom.ts';
 import { bindDocument } from './domAttempts.ts';
 
@@ -48,7 +46,7 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
   const fetchKey = `${lessonId}/${screen.html}`;
   const [fetchedHtml, setFetchedHtml] = useState<{ key: string; html: string } | null>(null);
   const pageHtml = documentHtml ?? (fetchedHtml?.key === fetchKey ? fetchedHtml.html : null);
-  const wantsSelectHtml = renderMode === 'screenshot' && screen.hotspots.some(
+  const wantsSelectHtml = renderMode === 'screenshot' && Boolean(screen.html) && screen.hotspots.some(
     (hotspot) => hotspot.kind === 'select' || (step?.action === 'select' && step.hotspotId === hotspot.id),
   );
 
@@ -109,12 +107,15 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
     if (renderMode === 'screenshot') onReady(token);
   }, [renderMode, token, onReady]);
 
-  if (renderMode === 'screenshot') {
+  if (renderMode === 'screenshot' || (renderMode === 'dom' && !screen.html)) {
     const field = step?.action === 'input'
       ? screen.hotspots.find((hotspot) => hotspot.id === step.hotspotId)
       : undefined;
     return (
-      <div className="frame shot-frame">
+      <div
+        className="frame shot-frame"
+        style={{ width: screen.viewport.width, height: screen.viewport.height }}
+      >
         <img
           src={screenshotSrc}
           alt={screen.title}
@@ -187,21 +188,6 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
   );
 }
 
-function optionsForSelect(
-  hotspot: LessonScreen['hotspots'][number],
-  html: string | null,
-  step: LessonStep | null,
-): SelectOption[] {
-  const parsed = html ? selectOptionValues(html, hotspot.selector) : [];
-  if (!step || step.action !== 'select' || step.hotspotId !== hotspot.id) return parsed;
-  const known = matchSelectOption(parsed, step.expectedValue)
-    ?? (step.expectedText ? matchSelectOption(parsed, step.expectedText) : undefined);
-  if (known) return parsed;
-  const text = step.expectedText || step.expectedValue;
-  if (!step.expectedValue && !text) return parsed;
-  return [...parsed, { value: step.expectedValue, text }];
-}
-
 function ScreenshotSelect({
   hotspotId,
   label,
@@ -215,7 +201,7 @@ function ScreenshotSelect({
   label: string;
   style: CSSProperties;
   active: boolean;
-  options: SelectOption[];
+  options: { value: string; text: string }[];
   interactive: boolean;
   onAttempt: (value: string, text: string) => void;
 }) {
