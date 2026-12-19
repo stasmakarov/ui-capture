@@ -450,7 +450,6 @@
           "additionalProperties": false,
           "required": [
             "kind",
-            "fileName",
             "durationMs",
             "width",
             "height",
@@ -465,7 +464,8 @@
               "const": "video"
             },
             "fileName": {
-              "type": "string"
+              "type": "string",
+              "description": "Только имя файла, без пути. В экспортированном пакете поле вырезается."
             },
             "durationMs": {
               "type": "number",
@@ -535,7 +535,7 @@
                   "y",
                   "width",
                   "height",
-                  "style"
+                  "mode"
                 ],
                 "properties": {
                   "x": {
@@ -550,13 +550,32 @@
                   "height": {
                     "type": "number"
                   },
-                  "style": {
+                  "mode": {
                     "type": "string",
                     "enum": [
-                      "fill",
-                      "blur"
+                      "blur",
+                      "fill"
                     ]
+                  },
+                  "color": {
+                    "type": "string"
+                  },
+                  "startMs": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "endMs": {
+                    "type": "number",
+                    "minimum": 0
                   }
+                },
+                "dependentRequired": {
+                  "startMs": [
+                    "endMs"
+                  ],
+                  "endMs": [
+                    "startMs"
+                  ]
                 }
               }
             },

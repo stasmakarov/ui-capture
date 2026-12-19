@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { migrateLesson, type Lesson } from '../../lesson-schema/src/lesson.ts'
+import { sanitizeLessonJsonBytes, sanitizeTrainerHtml } from '../../shared/lessonPackage.ts'
 import { unzipStore, zipStore, type ZipEntry } from './zipStore.ts'
 
 /** Идентификатор архива .lesson.zip. Строка не меняется: уже собранные пакеты остаются читаемыми. */
@@ -81,14 +82,22 @@ export async function collectLessonFiles(lessonDir: string): Promise<Map<string,
 }
 
 export function buildPackageBytes(files: Map<string, Uint8Array>, createdAt = '2026-11-04T00:00:00.000Z'): Uint8Array {
-  const lessonBytes = files.get('lesson.json')
+  const packed = new Map(files)
+  const rawLessonBytes = packed.get('lesson.json')
+  if (!rawLessonBytes) throw new Error('В пакете нет lesson.json')
+  packed.set('lesson.json', sanitizeLessonJsonBytes(rawLessonBytes))
+  const trainerBytes = packed.get('trainer.html')
+  if (trainerBytes) {
+    packed.set('trainer.html', new TextEncoder().encode(sanitizeTrainerHtml(new TextDecoder().decode(trainerBytes))))
+  }
+  const lessonBytes = packed.get('lesson.json')
   if (!lessonBytes) throw new Error('В пакете нет lesson.json')
   const lesson = migrateLesson(JSON.parse(new TextDecoder().decode(lessonBytes)))
   for (const relative of referencedPaths(lesson)) {
     assertPackagePath(relative)
-    if (!files.has(relative)) throw new Error(`В уроке указан файл, которого нет рядом с lesson.json: ${relative}`)
+    if (!packed.has(relative)) throw new Error(`В уроке указан файл, которого нет рядом с lesson.json: ${relative}`)
   }
-  const listed = [...files.keys()].filter((name) => name !== 'manifest.json').sort()
+  const listed = [...packed.keys()].filter((name) => name !== 'manifest.json').sort()
   const manifest: LessonManifest = {
     format: PACKAGE_FORMAT,
     formatVersion: PACKAGE_FORMAT_VERSION,
@@ -97,13 +106,13 @@ export function buildPackageBytes(files: Map<string, Uint8Array>, createdAt = '2
     title: lesson.title,
     createdAt,
     files: listed.map((name) => {
-      const bytes = files.get(name)!
+      const bytes = packed.get(name)!
       return { path: name, sha256: sha256(bytes), bytes: bytes.length }
     }),
   }
   const entries: ZipEntry[] = [
     { path: 'manifest.json', bytes: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`) },
-    ...listed.map((name) => ({ path: name, bytes: files.get(name)! })),
+    ...listed.map((name) => ({ path: name, bytes: packed.get(name)! })),
   ]
   return zipStore(entries)
 }

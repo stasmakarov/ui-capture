@@ -172,10 +172,10 @@ export const lessonJsonSchema = {
         importSource: {
           type: 'object',
           additionalProperties: false,
-          required: ['kind', 'fileName', 'durationMs', 'width', 'height', 'fps', 'range', 'hasAudio', 'frameTimestampsMs'],
+          required: ['kind', 'durationMs', 'width', 'height', 'fps', 'range', 'hasAudio', 'frameTimestampsMs'],
           properties: {
             kind: { type: 'string', const: 'video' },
-            fileName: { type: 'string' },
+            fileName: { type: 'string', description: 'Только имя файла, без пути. В экспортированном пакете поле вырезается.' },
             durationMs: { type: 'number', minimum: 0 },
             width: { type: 'number', minimum: 0 },
             height: { type: 'number', minimum: 0 },
@@ -205,13 +205,20 @@ export const lessonJsonSchema = {
               items: {
                 type: 'object',
                 additionalProperties: false,
-                required: ['x', 'y', 'width', 'height', 'style'],
+                required: ['x', 'y', 'width', 'height', 'mode'],
                 properties: {
                   x: { type: 'number' },
                   y: { type: 'number' },
                   width: { type: 'number' },
                   height: { type: 'number' },
-                  style: { type: 'string', enum: ['fill', 'blur'] },
+                  mode: { type: 'string', enum: ['blur', 'fill'] },
+                  color: { type: 'string' },
+                  startMs: { type: 'number', minimum: 0 },
+                  endMs: { type: 'number', minimum: 0 },
+                },
+                dependentRequired: {
+                  startMs: ['endMs'],
+                  endMs: ['startMs'],
                 },
               },
             },

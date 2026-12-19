@@ -124,4 +124,87 @@ describe('JSON Schema урока', () => {
     ;(badDerived.meta as Record<string, unknown>).derivedFrom = { op: 'join', lessonIds: ['a'] }
     expect(validateLesson(badDerived)).toBe(false)
   })
+
+  it('валидирует importSource с масками и интервалами', () => {
+    const withVideo = screenshotLessonFixture()
+    ;(withVideo.meta as Record<string, unknown>).containsSensitiveData = false
+    ;(withVideo.meta as Record<string, unknown>).importSource = {
+      kind: 'video',
+      fileName: 'clip.mp4',
+      durationMs: 9000,
+      width: 1280,
+      height: 720,
+      fps: 10,
+      range: { startMs: 0, endMs: 9000 },
+      masks: [
+        { x: 8, y: 8, width: 100, height: 20, mode: 'fill', color: '#111111' },
+        { x: 12, y: 40, width: 80, height: 16, mode: 'blur', startMs: 500, endMs: 2500 },
+      ],
+      hasAudio: false,
+      frameTimestampsMs: [1000],
+    }
+    expect(validateLesson(withVideo)).toBe(true)
+    expect(migrateLesson(withVideo).meta.importSource?.masks?.[1]).toMatchObject({
+      mode: 'blur',
+      startMs: 500,
+      endMs: 2500,
+    })
+
+    const packed = screenshotLessonFixture()
+    ;(packed.meta as Record<string, unknown>).importSource = {
+      kind: 'video',
+      durationMs: 9000,
+      width: 1280,
+      height: 720,
+      fps: 10,
+      range: { startMs: 0, endMs: 9000 },
+      hasAudio: false,
+      frameTimestampsMs: [1000],
+    }
+    expect(validateLesson(packed)).toBe(true)
+    expect(migrateLesson(packed).meta.importSource?.fileName).toBeUndefined()
+
+    const badInterval = screenshotLessonFixture()
+    ;(badInterval.meta as Record<string, unknown>).importSource = {
+      kind: 'video',
+      durationMs: 9000,
+      width: 1280,
+      height: 720,
+      fps: 10,
+      range: { startMs: 0, endMs: 9000 },
+      masks: [{ x: 1, y: 1, width: 10, height: 10, mode: 'fill', startMs: 4000, endMs: 1000 }],
+      hasAudio: false,
+      frameTimestampsMs: [1000],
+    }
+    expect(validateLesson(badInterval)).toBe(true)
+    expect(() => migrateLesson(badInterval)).toThrow(/startMs < endMs/)
+
+    const halfInterval = screenshotLessonFixture()
+    ;(halfInterval.meta as Record<string, unknown>).importSource = {
+      kind: 'video',
+      durationMs: 9000,
+      width: 1280,
+      height: 720,
+      fps: 10,
+      range: { startMs: 0, endMs: 9000 },
+      masks: [{ x: 1, y: 1, width: 10, height: 10, mode: 'blur', startMs: 100 }],
+      hasAudio: false,
+      frameTimestampsMs: [1000],
+    }
+    expect(validateLesson(halfInterval)).toBe(false)
+
+    const badMode = screenshotLessonFixture()
+    ;(badMode.meta as Record<string, unknown>).importSource = {
+      kind: 'video',
+      durationMs: 9000,
+      width: 1280,
+      height: 720,
+      fps: 10,
+      range: { startMs: 0, endMs: 9000 },
+      masks: [{ x: 1, y: 1, width: 10, height: 10, mode: 'pixelate' }],
+      hasAudio: false,
+      frameTimestampsMs: [1000],
+    }
+    expect(validateLesson(badMode)).toBe(false)
+  })
 })
