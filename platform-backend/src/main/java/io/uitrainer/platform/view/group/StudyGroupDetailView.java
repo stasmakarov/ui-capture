@@ -2,12 +2,14 @@ package io.uitrainer.platform.view.group;
 
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.notification.NotificationVariant;
+import com.vaadin.flow.router.QueryParameters;
 import com.vaadin.flow.router.Route;
 import io.jmix.core.DataManager;
 import io.jmix.core.EntityStates;
 import io.jmix.flowui.component.combobox.EntityComboBox;
 import io.jmix.flowui.component.grid.DataGrid;
 import io.jmix.flowui.kit.action.Action;
+import io.jmix.flowui.ViewNavigators;
 import io.jmix.flowui.kit.component.button.JmixButton;
 import io.jmix.flowui.model.CollectionChangeType;
 import io.jmix.flowui.model.CollectionContainer;
@@ -31,6 +33,7 @@ import io.uitrainer.platform.service.CurrentUserAccess;
 import io.uitrainer.platform.service.GroupLifecycleService;
 import io.uitrainer.platform.service.SortOrders;
 import io.uitrainer.platform.view.main.MainView;
+import io.uitrainer.platform.view.report.TrainerReportView;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.ArrayList;
@@ -50,11 +53,15 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
     private CurrentUserAccess access;
     @Autowired
     private GroupLifecycleService lifecycle;
+    @Autowired
+    private ViewNavigators viewNavigators;
 
     @ViewComponent
     private JmixButton activateButton;
     @ViewComponent
     private JmixButton closeGroupButton;
+    @ViewComponent
+    private JmixButton reportButton;
     @ViewComponent
     private JmixButton saveAndCloseButton;
     @ViewComponent
@@ -80,6 +87,7 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
     public void onInit(InitEvent event) {
         activateButton.addClickListener(e -> changeStatus(true));
         closeGroupButton.addClickListener(e -> changeStatus(false));
+        reportButton.addClickListener(e -> openReport());
         moveUpButton.addClickListener(e -> moveCourse(-1));
         moveDownButton.addClickListener(e -> moveCourse(1));
         coursesDataGrid.addSelectionListener(e -> refreshMoveButtons());
@@ -114,6 +122,7 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
         }
         refreshLifecycleButtons();
         refreshMoveButtons();
+        reportButton.setVisible((editor || access.isDirector()) && !entityStates.isNew(getEditedEntity()));
     }
 
     @Subscribe
@@ -155,6 +164,17 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
             Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE)
                     .addThemeVariants(NotificationVariant.LUMO_ERROR);
         }
+    }
+
+    private void openReport() {
+        StudyGroup group = getEditedEntity();
+        if (entityStates.isNew(group) || group.getId() == null) {
+            Notification.show("Сначала сохраните группу", 4000, Notification.Position.MIDDLE);
+            return;
+        }
+        viewNavigators.view(this, TrainerReportView.class)
+                .withQueryParameters(QueryParameters.of("groupId", group.getId().toString()))
+                .navigate();
     }
 
     private void refreshLifecycleButtons() {

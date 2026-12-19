@@ -1,8 +1,11 @@
 package io.uitrainer.platform.view.group;
 
+import com.vaadin.flow.router.QueryParameters;
 import com.vaadin.flow.router.Route;
 import io.jmix.core.EntityStates;
+import io.jmix.flowui.ViewNavigators;
 import io.jmix.flowui.component.combobox.EntityComboBox;
+import io.jmix.flowui.kit.component.button.JmixButton;
 import io.jmix.flowui.view.DialogMode;
 import io.jmix.flowui.view.EditedEntityContainer;
 import io.jmix.flowui.view.StandardDetailView;
@@ -16,7 +19,10 @@ import io.uitrainer.platform.entity.StudyGroup;
 import io.uitrainer.platform.security.PlatformViews;
 import io.uitrainer.platform.service.SortOrders;
 import io.uitrainer.platform.view.main.MainView;
+import io.uitrainer.platform.view.report.TrainerReportView;
 import org.springframework.beans.factory.annotation.Autowired;
+
+import java.util.Map;
 
 @Route(value = "group-courses/:id", layout = MainView.class)
 @ViewController(id = PlatformViews.GROUP_COURSE_DETAIL)
@@ -27,9 +33,13 @@ public class GroupCourseDetailView extends StandardDetailView<GroupCourse> {
 
     @Autowired
     private EntityStates entityStates;
+    @Autowired
+    private ViewNavigators viewNavigators;
 
     @ViewComponent
     private EntityComboBox<Course> courseField;
+    @ViewComponent
+    private JmixButton reportButton;
 
     @Subscribe
     public void onInitEntity(InitEntityEvent<GroupCourse> event) {
@@ -46,9 +56,30 @@ public class GroupCourseDetailView extends StandardDetailView<GroupCourse> {
     }
 
     @Subscribe
+    public void onInit(InitEvent event) {
+        reportButton.addClickListener(e -> openReport());
+    }
+
+    @Subscribe
     public void onBeforeShow(BeforeShowEvent event) {
         if (!entityStates.isNew(getEditedEntity())) {
             courseField.setReadOnly(true);
         }
+        GroupCourse line = getEditedEntity();
+        reportButton.setVisible(!entityStates.isNew(line)
+                && line.getGroup() != null && line.getGroup().getId() != null
+                && line.getCourse() != null && line.getCourse().getId() != null);
+    }
+
+    private void openReport() {
+        GroupCourse line = getEditedEntity();
+        if (line.getGroup() == null || line.getCourse() == null) {
+            return;
+        }
+        viewNavigators.view(this, TrainerReportView.class)
+                .withQueryParameters(new QueryParameters(Map.of(
+                        "groupId", java.util.List.of(line.getGroup().getId().toString()),
+                        "courseId", java.util.List.of(line.getCourse().getId().toString()))))
+                .navigate();
     }
 }

@@ -57,6 +57,7 @@
         <hbox id="lifecycleButtons" classNames="buttons-panel">
             <button id="activateButton" text="msg://activate" themeNames="primary"/>
             <button id="closeGroupButton" text="msg://closeGroup"/>
+            <button id="reportButton" text="msg://openReport"/>
         </hbox>
         <h4 text="msg://io.uitrainer.platform.entity/StudyGroup.members"/>
         <hbox id="membersButtonsPanel" classNames="buttons-panel">

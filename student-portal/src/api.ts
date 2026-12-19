@@ -27,7 +27,7 @@ export class PortalApi {
   constructor(options: PortalApiOptions = {}) {
     this.apiBaseUrl = options.apiBaseUrl ?? resolveApiBaseUrl()
     this.auth = options.auth ?? getAuth()
-    this.fetchImpl = options.fetchImpl ?? fetch
+    this.fetchImpl = options.fetchImpl ?? fetch.bind(globalThis)
   }
 
   me(): Promise<Me> {

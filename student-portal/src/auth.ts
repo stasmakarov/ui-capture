@@ -95,7 +95,7 @@ export class AuthClient {
     this.scope = options.scope ?? SCOPE
     this.storage = options.storage ?? defaultSessionStorage()
     this.pkceStorage = options.pkceStorage ?? this.storage
-    this.fetchImpl = options.fetchImpl ?? fetch
+    this.fetchImpl = options.fetchImpl ?? fetch.bind(globalThis)
     this.now = options.now ?? (() => Date.now())
     this.cryptoImpl = options.cryptoImpl ?? globalThis.crypto
     this.navigate = options.navigate ?? ((url) => {
