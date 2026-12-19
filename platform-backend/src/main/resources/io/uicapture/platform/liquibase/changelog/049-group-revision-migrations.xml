@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.0.xsd">
+  <changeSet id="1" author="ui-capture">
+    <comment>Зачёт урока: откуда взялось прохождение и с какой версии перенесён кредит при миграции ревизии.</comment>
+    <addColumn tableName="UIC_LESSON_COMPLETION">
+      <column name="CREDITED_FROM_VERSION_ID" type="UUID"/>
+    </addColumn>
+  </changeSet>
+  <changeSet id="2" author="ui-capture">
+    <addForeignKeyConstraint baseTableName="UIC_LESSON_COMPLETION" baseColumnNames="CREDITED_FROM_VERSION_ID" constraintName="FK_UIC_LESSON_COMPLETION_CREDITED_FROM" referencedTableName="UIC_LESSON_VERSION" referencedColumnNames="ID"/>
+    <createIndex tableName="UIC_LESSON_COMPLETION" indexName="IDX_UIC_LESSON_COMPLETION_CREDITED_FROM">
+      <column name="CREDITED_FROM_VERSION_ID"/>
+    </createIndex>
+  </changeSet>
+  <changeSet id="3" author="ui-capture">
+    <comment>Журнал перевода группы на другую опубликованную ревизию курса.</comment>
+    <createTable tableName="UIC_GROUP_REVISION_MIGRATION">
+      <column name="ID" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="VERSION" type="INT"><constraints nullable="false"/></column>
+      <column name="GROUP_COURSE_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="FROM_REVISION_ID" type="UUID"/>
+      <column name="TO_REVISION_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="MIGRATED_BY" type="VARCHAR(255)"><constraints nullable="false"/></column>
+      <column name="MIGRATED_AT" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+      <column name="SUMMARY_JSON" type="CLOB"/>
+    </createTable>
+  </changeSet>
+  <changeSet id="4" author="ui-capture">
+    <addForeignKeyConstraint baseTableName="UIC_GROUP_REVISION_MIGRATION" baseColumnNames="GROUP_COURSE_ID" constraintName="FK_UIC_GRM_GROUP_COURSE" referencedTableName="UIC_GROUP_COURSE" referencedColumnNames="ID" deleteCascade="true"/>
+    <addForeignKeyConstraint baseTableName="UIC_GROUP_REVISION_MIGRATION" baseColumnNames="FROM_REVISION_ID" constraintName="FK_UIC_GRM_FROM_REVISION" referencedTableName="UIC_COURSE_REVISION" referencedColumnNames="ID"/>
+    <addForeignKeyConstraint baseTableName="UIC_GROUP_REVISION_MIGRATION" baseColumnNames="TO_REVISION_ID" constraintName="FK_UIC_GRM_TO_REVISION" referencedTableName="UIC_COURSE_REVISION" referencedColumnNames="ID"/>
+    <createIndex tableName="UIC_GROUP_REVISION_MIGRATION" indexName="IDX_UIC_GRM_GROUP_COURSE">
+      <column name="GROUP_COURSE_ID"/>
+    </createIndex>
+    <createIndex tableName="UIC_GROUP_REVISION_MIGRATION" indexName="IDX_UIC_GRM_TO_REVISION">
+      <column name="TO_REVISION_ID"/>
+    </createIndex>
+  </changeSet>
+</databaseChangeLog>

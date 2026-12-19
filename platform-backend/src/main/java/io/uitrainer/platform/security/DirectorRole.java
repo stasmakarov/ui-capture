@@ -17,6 +17,7 @@ import io.uitrainer.platform.entity.CourseSharedWith;
 import io.uitrainer.platform.entity.GroupCourse;
 import io.uitrainer.platform.entity.GroupCourseProgress;
 import io.uitrainer.platform.entity.GroupMember;
+import io.uitrainer.platform.entity.GroupRevisionMigration;
 import io.uitrainer.platform.entity.Lesson;
 import io.uitrainer.platform.entity.LessonAttempt;
 import io.uitrainer.platform.entity.LessonCompletion;
@@ -98,7 +99,11 @@ public interface DirectorRole {
     @EntityAttributePolicy(entityClass = LessonCompletion.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void lessonCompletion();
 
-    @ViewPolicy(viewIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.TEACHER_COURSES, PlatformViews.COURSE_DETAIL, PlatformViews.COURSE_COAUTHOR_DETAIL, PlatformViews.COURSE_SHARED_WITH_DETAIL, PlatformViews.GROUP_LIST, PlatformViews.GROUP_DETAIL, PlatformViews.GROUP_COURSE_DETAIL, PlatformViews.GROUP_MEMBER_DETAIL, PlatformViews.TRAINER_REPORT})
+    @EntityPolicy(entityClass = GroupRevisionMigration.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = GroupRevisionMigration.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void groupRevisionMigration();
+
+    @ViewPolicy(viewIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.TEACHER_COURSES, PlatformViews.COURSE_DETAIL, PlatformViews.COURSE_COAUTHOR_DETAIL, PlatformViews.COURSE_SHARED_WITH_DETAIL, PlatformViews.GROUP_LIST, PlatformViews.GROUP_DETAIL, PlatformViews.GROUP_COURSE_DETAIL, PlatformViews.GROUP_MEMBER_DETAIL, PlatformViews.TRAINER_REPORT, PlatformViews.GROUP_REVISION_MIGRATION})
     @MenuPolicy(menuIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.GROUP_LIST, PlatformViews.TRAINER_REPORT})
     void views();
 }

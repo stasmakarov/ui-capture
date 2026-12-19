@@ -39,11 +39,12 @@ public class StudentPortalService {
     private final FileStorageLocator fileStorageLocator;
     private final AssetSignatureService signatures;
     private final CourseRevisionService courseRevisions;
+    private final LessonCompletionLookup completions;
 
     public StudentPortalService(DataManager dataManager, CurrentUserAccess access,
                                 GroupProgressService groupProgress, LessonProgressService lessonProgress,
                                 FileStorageLocator fileStorageLocator, AssetSignatureService signatures,
-                                CourseRevisionService courseRevisions) {
+                                CourseRevisionService courseRevisions, LessonCompletionLookup completions) {
         this.dataManager = dataManager;
         this.access = access;
         this.groupProgress = groupProgress;
@@ -51,6 +52,7 @@ public class StudentPortalService {
         this.fileStorageLocator = fileStorageLocator;
         this.signatures = signatures;
         this.courseRevisions = courseRevisions;
+        this.completions = completions;
     }
 
     public User currentUser() {
@@ -293,19 +295,15 @@ public class StudentPortalService {
                 && published != null && legacy.getLessonVersion().getId().equals(published.getId())) {
             versionId = legacy.getLessonVersion().getId();
         }
-        LessonCompletion completion = dataManager.unconstrained().load(LessonCompletion.class)
-                .query("select c from uic_LessonCompletion c where c.student.id = :s and c.lesson.id = :l")
-                .parameter("s", student.getId())
-                .parameter("l", lesson.getId())
-                .optional()
-                .orElse(null);
+        LessonCompletion completion = completions.findCompletion(student.getId(), lesson.getId());
         List<Attempt> attempts = dataManager.unconstrained().load(Attempt.class)
                 .query("select a from uic_Attempt a where a.student.id = :s and a.lesson.id = :l order by a.startedAt desc")
                 .parameter("s", student.getId())
                 .parameter("l", lesson.getId())
                 .fetchPlan(FetchPlan.BASE)
                 .list();
-        Integer bestScore = completion == null ? null : completion.getScore();
+        boolean completed = completions.completed(completion, legacy, versionId);
+        Integer bestScore = completed && completion != null ? completion.getScore() : null;
         OffsetDateTime lastAttemptAt = null;
         for (Attempt attempt : attempts) {
             if (attempt.getScore() != null && (bestScore == null || attempt.getScore() > bestScore)) {
@@ -316,7 +314,6 @@ public class StudentPortalService {
                 lastAttemptAt = at;
             }
         }
-        boolean completed = completion != null || (legacy != null && legacy.getCompletedAt() != null);
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("lessonId", lesson.getId());
         row.put("title", lesson.getTitle());
@@ -328,6 +325,9 @@ public class StudentPortalService {
         row.put("bestScore", bestScore);
         row.put("attemptCount", attempts.size());
         row.put("lastAttemptAt", stringify(lastAttemptAt));
+        if (completed && completion != null && completion.getSource() != null) {
+            row.put("completionSource", completion.getSource().getId());
+        }
         return row;
     }
 
@@ -420,20 +420,23 @@ public class StudentPortalService {
     }
 
     private long completedLessons(UUID studentId, GroupCourse line) {
-        List<UUID> lessonIds = courseRevisions.resolveEffectiveLessons(line).stream()
-                .map(item -> item.lesson().getId())
-                .toList();
-        if (lessonIds.isEmpty()) {
+        List<CourseRevisionService.EffectiveLesson> lessons = courseRevisions.resolveEffectiveLessons(line);
+        if (lessons.isEmpty()) {
             return 0;
         }
-        Long count = dataManager.unconstrained().loadValue(
-                        "select count(a) from uic_LessonAttempt a where a.student.id = :s "
-                                + "and a.completedAt is not null and a.lesson.id in :ids",
-                        Long.class)
-                .parameter("s", studentId)
-                .parameter("ids", lessonIds)
-                .one();
-        return count == null ? 0 : count;
+        List<UUID> lessonIds = lessons.stream().map(item -> item.lesson().getId()).toList();
+        Map<String, LessonCompletion> completionRows = completions.completions(List.of(studentId), lessonIds);
+        Map<String, io.uitrainer.platform.entity.LessonAttempt> legacyRows =
+                completions.legacyAttempts(List.of(studentId), lessonIds);
+        long completed = 0;
+        for (CourseRevisionService.EffectiveLesson lesson : lessons) {
+            UUID versionId = lesson.lessonVersion() == null ? null : lesson.lessonVersion().getId();
+            String key = LessonCompletionLookup.key(studentId, lesson.lesson().getId());
+            if (completions.completed(completionRows.get(key), legacyRows.get(key), versionId)) {
+                completed++;
+            }
+        }
+        return completed;
     }
 
     private List<String> roles() {

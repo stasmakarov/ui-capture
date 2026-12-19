@@ -36,6 +36,11 @@ public class LessonCompletion {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     private LessonVersion lessonVersion;
 
+    /** Версия, с которой зачёт перенесён при миграции ревизии. */
+    @JoinColumn(name = "CREDITED_FROM_VERSION_ID")
+    @ManyToOne(fetch = FetchType.LAZY)
+    private LessonVersion creditedFromVersion;
+
     @JoinColumn(name = "ATTEMPT_ID")
     @ManyToOne(fetch = FetchType.LAZY)
     private Attempt attempt;
@@ -59,6 +64,8 @@ public class LessonCompletion {
     public void setLesson(Lesson lesson) { this.lesson = lesson; }
     public LessonVersion getLessonVersion() { return lessonVersion; }
     public void setLessonVersion(LessonVersion lessonVersion) { this.lessonVersion = lessonVersion; }
+    public LessonVersion getCreditedFromVersion() { return creditedFromVersion; }
+    public void setCreditedFromVersion(LessonVersion creditedFromVersion) { this.creditedFromVersion = creditedFromVersion; }
     public Attempt getAttempt() { return attempt; }
     public void setAttempt(Attempt attempt) { this.attempt = attempt; }
     public CompletionSource getSource() { return source == null ? null : CompletionSource.fromId(source); }

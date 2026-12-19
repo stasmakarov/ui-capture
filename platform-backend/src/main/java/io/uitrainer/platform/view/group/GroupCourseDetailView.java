@@ -5,7 +5,9 @@ import com.vaadin.flow.router.Route;
 import io.jmix.core.EntityStates;
 import io.jmix.flowui.ViewNavigators;
 import io.jmix.flowui.component.combobox.EntityComboBox;
+import io.jmix.flowui.component.grid.DataGrid;
 import io.jmix.flowui.kit.component.button.JmixButton;
+import io.jmix.flowui.model.CollectionContainer;
 import io.jmix.flowui.view.DialogMode;
 import io.jmix.flowui.view.EditedEntityContainer;
 import io.jmix.flowui.view.StandardDetailView;
@@ -17,21 +19,25 @@ import io.jmix.flowui.model.CollectionLoader;
 import io.uitrainer.platform.entity.Course;
 import io.uitrainer.platform.entity.CourseRevision;
 import io.uitrainer.platform.entity.GroupCourse;
+import io.uitrainer.platform.entity.GroupRevisionMigration;
 import io.uitrainer.platform.entity.StudyGroup;
 import io.uitrainer.platform.security.PlatformViews;
 import io.uitrainer.platform.service.CourseRevisionService;
+import io.uitrainer.platform.service.GroupRevisionMigrationService;
 import io.uitrainer.platform.service.SortOrders;
+import io.uitrainer.platform.view.lesson.StatusBadges;
 import io.uitrainer.platform.view.main.MainView;
 import io.uitrainer.platform.view.report.TrainerReportView;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.util.List;
 import java.util.Map;
 
 @Route(value = "group-courses/:id", layout = MainView.class)
 @ViewController(id = PlatformViews.GROUP_COURSE_DETAIL)
 @ViewDescriptor(path = "group-course-detail-view.xml")
 @EditedEntityContainer("groupCourseDc")
-@DialogMode(width = "36em")
+@DialogMode(width = "48em")
 public class GroupCourseDetailView extends StandardDetailView<GroupCourse> {
 
     @Autowired
@@ -40,6 +46,8 @@ public class GroupCourseDetailView extends StandardDetailView<GroupCourse> {
     private ViewNavigators viewNavigators;
     @Autowired
     private CourseRevisionService courseRevisions;
+    @Autowired
+    private GroupRevisionMigrationService migrations;
 
     @ViewComponent
     private EntityComboBox<Course> courseField;
@@ -49,6 +57,12 @@ public class GroupCourseDetailView extends StandardDetailView<GroupCourse> {
     private CollectionLoader<CourseRevision> publishedRevisionsDl;
     @ViewComponent
     private JmixButton reportButton;
+    @ViewComponent
+    private JmixButton migrateRevisionButton;
+    @ViewComponent
+    private CollectionContainer<GroupRevisionMigration> migrationsDc;
+    @ViewComponent
+    private DataGrid<GroupRevisionMigration> migrationsDataGrid;
 
     @Subscribe
     public void onInitEntity(InitEntityEvent<GroupCourse> event) {
@@ -67,7 +81,24 @@ public class GroupCourseDetailView extends StandardDetailView<GroupCourse> {
     @Subscribe
     public void onInit(InitEvent event) {
         reportButton.addClickListener(e -> openReport());
+        migrateRevisionButton.addClickListener(e -> openMigration());
         courseField.addValueChangeListener(e -> refreshRevisionChoices(true));
+        migrationsDataGrid.addColumn(row -> StatusBadges.date(row.getMigratedAt()))
+                .setHeader("Когда")
+                .setKey("migratedAtLabel")
+                .setAutoWidth(true);
+        migrationsDataGrid.addColumn(row -> row.getFromRevision() == null
+                        ? "без закрепления"
+                        : row.getFromRevision().getInstanceName())
+                .setHeader("С ревизии")
+                .setKey("fromRevisionLabel")
+                .setAutoWidth(true);
+        migrationsDataGrid.addColumn(row -> row.getToRevision() == null
+                        ? ""
+                        : row.getToRevision().getInstanceName())
+                .setHeader("На ревизию")
+                .setKey("toRevisionLabel")
+                .setAutoWidth(true);
     }
 
     @Subscribe
@@ -76,10 +107,13 @@ public class GroupCourseDetailView extends StandardDetailView<GroupCourse> {
             courseField.setReadOnly(true);
         }
         GroupCourse line = getEditedEntity();
-        reportButton.setVisible(!entityStates.isNew(line)
+        boolean persisted = !entityStates.isNew(line)
                 && line.getGroup() != null && line.getGroup().getId() != null
-                && line.getCourse() != null && line.getCourse().getId() != null);
+                && line.getCourse() != null && line.getCourse().getId() != null;
+        reportButton.setVisible(persisted);
+        migrateRevisionButton.setVisible(persisted);
         refreshRevisionChoices(entityStates.isNew(line) && line.getCourseRevision() == null);
+        reloadMigrations();
     }
 
     private void refreshRevisionChoices(boolean applyDefault) {
@@ -105,5 +139,31 @@ public class GroupCourseDetailView extends StandardDetailView<GroupCourse> {
                         "groupId", java.util.List.of(line.getGroup().getId().toString()),
                         "courseId", java.util.List.of(line.getCourse().getId().toString()))))
                 .navigate();
+    }
+
+    private void openMigration() {
+        GroupCourse line = getEditedEntity();
+        if (entityStates.isNew(line) || line.getId() == null) {
+            return;
+        }
+        viewNavigators.view(this, GroupRevisionMigrationView.class)
+                .withQueryParameters(QueryParameters.of("groupCourseId", line.getId().toString()))
+                .navigate();
+    }
+
+    private void reloadMigrations() {
+        GroupCourse line = getEditedEntity();
+        if (entityStates.isNew(line) || line.getId() == null) {
+            migrationsDc.setItems(List.of());
+            migrationsDataGrid.setVisible(false);
+            return;
+        }
+        try {
+            migrationsDc.setItems(migrations.historyOf(line.getId()));
+            migrationsDataGrid.setVisible(true);
+        } catch (RuntimeException ex) {
+            migrationsDc.setItems(List.of());
+            migrationsDataGrid.setVisible(false);
+        }
     }
 }

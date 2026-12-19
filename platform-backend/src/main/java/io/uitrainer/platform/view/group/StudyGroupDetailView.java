@@ -31,6 +31,7 @@ import io.uitrainer.platform.security.TrainerRole;
 import io.uitrainer.platform.service.ConflictException;
 import io.uitrainer.platform.service.CurrentUserAccess;
 import io.uitrainer.platform.service.GroupLifecycleService;
+import io.uitrainer.platform.service.GroupRevisionMigrationService;
 import io.uitrainer.platform.service.SortOrders;
 import io.uitrainer.platform.view.main.MainView;
 import io.uitrainer.platform.view.report.TrainerReportView;
@@ -55,6 +56,8 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
     private GroupLifecycleService lifecycle;
     @Autowired
     private ViewNavigators viewNavigators;
+    @Autowired
+    private GroupRevisionMigrationService migrations;
 
     @ViewComponent
     private JmixButton activateButton;
@@ -62,6 +65,8 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
     private JmixButton closeGroupButton;
     @ViewComponent
     private JmixButton reportButton;
+    @ViewComponent
+    private JmixButton migrateRevisionButton;
     @ViewComponent
     private JmixButton saveAndCloseButton;
     @ViewComponent
@@ -88,9 +93,13 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
         activateButton.addClickListener(e -> changeStatus(true));
         closeGroupButton.addClickListener(e -> changeStatus(false));
         reportButton.addClickListener(e -> openReport());
+        migrateRevisionButton.addClickListener(e -> openMigration());
         moveUpButton.addClickListener(e -> moveCourse(-1));
         moveDownButton.addClickListener(e -> moveCourse(1));
-        coursesDataGrid.addSelectionListener(e -> refreshMoveButtons());
+        coursesDataGrid.addSelectionListener(e -> {
+            refreshMoveButtons();
+            refreshMigrationButton();
+        });
     }
 
     @Subscribe
@@ -122,7 +131,9 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
         }
         refreshLifecycleButtons();
         refreshMoveButtons();
+        refreshMigrationButton();
         reportButton.setVisible((editor || access.isDirector()) && !entityStates.isNew(getEditedEntity()));
+        migrateRevisionButton.setVisible((editor || access.isDirector()) && !entityStates.isNew(getEditedEntity()));
     }
 
     @Subscribe
@@ -146,6 +157,7 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
             replaceCourses(ordered);
         }
         refreshMoveButtons();
+        refreshMigrationButton();
     }
 
     private void changeStatus(boolean activate) {
@@ -164,6 +176,29 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
             Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE)
                     .addThemeVariants(NotificationVariant.LUMO_ERROR);
         }
+    }
+
+    private void openMigration() {
+        GroupCourse selected = coursesDataGrid.getSingleSelectedItem();
+        if (selected == null || selected.getId() == null) {
+            Notification.show("Выберите курс группы", 4000, Notification.Position.MIDDLE);
+            return;
+        }
+        viewNavigators.view(this, GroupRevisionMigrationView.class)
+                .withQueryParameters(QueryParameters.of("groupCourseId", selected.getId().toString()))
+                .navigate();
+    }
+
+    private void refreshMigrationButton() {
+        GroupCourse selected = coursesDataGrid.getSingleSelectedItem();
+        boolean visible = (access.isAdmin() || access.isTrainer() || access.isDirector())
+                && !entityStates.isNew(getEditedEntity());
+        migrateRevisionButton.setVisible(visible);
+        boolean enabled = visible && selected != null && selected.getId() != null && selected.getCourse() != null
+                && (migrations.hasNewerPublishedRevision(selected)
+                || selected.getCourseRevision() != null
+                || selected.getCourse() != null);
+        migrateRevisionButton.setEnabled(enabled);
     }
 
     private void openReport() {

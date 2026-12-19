@@ -6,7 +6,8 @@ import org.springframework.lang.Nullable;
 public enum CompletionSource implements EnumClass<String> {
     ATTEMPT("ATTEMPT"),
     MANUAL("MANUAL"),
-    MIGRATED("MIGRATED");
+    MIGRATED("MIGRATED"),
+    MIGRATION_CREDIT("MIGRATION_CREDIT");
 
     private final String id;
 
