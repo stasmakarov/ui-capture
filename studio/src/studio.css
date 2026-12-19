@@ -614,8 +614,104 @@
 
 .dialog.form label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
 
+.dialog.dialog-wide { width: min(560px, 100%); }
+
+.dialog .whisper, .dialog .hint { margin: 0 0 12px; }
+
+.anon-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.anon-badge.pending {
+  background: var(--lumo-warning-color-10pct);
+  color: #6d5310;
+}
+
+.anon-badge.done {
+  background: var(--lumo-success-color-10pct);
+  color: #146c12;
+}
+
+.anon-badge.not_needed {
+  background: var(--lumo-contrast-5pct);
+  color: var(--lumo-secondary-text-color);
+}
+
+.anonymizer { display: flex; flex-direction: column; gap: var(--lumo-space-m); }
+
+.anon-header { gap: var(--lumo-space-s); }
+
+.anon-manual { display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
+
+.anon-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.anon-table-wrap { display: flex; flex-direction: column; gap: var(--lumo-space-m); }
+
+.anon-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  border: 1px solid var(--lumo-contrast-10pct);
+  border-radius: var(--lumo-border-radius-m);
+  overflow: hidden;
+}
+
+.anon-table th, .anon-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--lumo-contrast-10pct);
+  font-size: 14px;
+}
+
+.anon-table th { color: var(--lumo-secondary-text-color); font-weight: 600; }
+
+.anon-table td .check, .anon-group .check, .anonymizer .check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-weight: 400;
+  color: var(--lumo-body-text-color);
+}
+
+.anon-real { font-weight: 600; word-break: break-word; }
+
+.anon-group { gap: 12px; }
+
+.anon-rejected { opacity: 0.55; }
+
+.anon-screens, .anon-preview { display: flex; flex-direction: column; gap: 12px; }
+
+.anon-frame {
+  width: 100%;
+  height: 560px;
+  border: 1px solid var(--lumo-contrast-10pct);
+  border-radius: var(--lumo-border-radius-m);
+  background: #fff;
+}
+
+.anon-shot { display: block; width: 100%; height: auto; border: 1px solid var(--lumo-contrast-10pct); border-radius: var(--lumo-border-radius-m); }
+
+.anon-preview-strip { display: flex; flex-direction: column; gap: 16px; }
+
+.anon-float {
+  position: fixed;
+  z-index: 20;
+}
+
+.anon-audio { margin: 0; }
+
 @media (max-width: 800px) {
   .editor { grid-template-columns: 1fr; }
   .step-list { max-height: 320px; }
   .toolbar h1 { width: 100%; }
+  .anon-frame { height: 360px; }
 }

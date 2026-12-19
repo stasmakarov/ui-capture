@@ -45,6 +45,8 @@ export function StepEditor({
   onBack,
   onTranscribe,
   onReplaceLesson,
+  anonymizationStatus,
+  onAnonymize,
 }: {
   lesson: Lesson
   dirty: boolean
@@ -57,6 +59,8 @@ export function StepEditor({
   onBack: () => void
   onTranscribe: (stepId: string) => void
   onReplaceLesson?: (lesson: Lesson) => void
+  anonymizationStatus?: 'pending' | 'done' | 'not_needed'
+  onAnonymize?: () => void
 }) {
   const screenshotLesson = isScreenshotLesson(lesson)
   const [selected, setSelected] = useState(0)
@@ -273,6 +277,11 @@ export function StepEditor({
         {dirty && <p className="dirty">Есть несохранённые изменения</p>}
         <button type="button" className="primary" onClick={() => void onSave()}>Сохранить</button>
         <button type="button" className="tertiary" onClick={onBack}>К просмотру</button>
+        {onAnonymize && (
+          <button type="button" className="tertiary" data-testid="editor-anonymize" onClick={() => onAnonymize()}>
+            {anonymizationStatus === 'done' || anonymizationStatus === 'not_needed' ? 'Обезличивание' : 'Обезличить'}
+          </button>
+        )}
         {onTranscribeMissing && <button type="button" className="tertiary" onClick={onTranscribeMissing}>Распознать шаги без текста</button>}
       </div>
       {screenshotLesson && (
