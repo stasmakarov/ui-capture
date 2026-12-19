@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.0.xsd">
+  <changeSet id="1" author="ui-capture">
+    <comment>Ревизии курса: дата публикации. Колонки REVISION_NO, STATUS и CHANGE_NOTE уже есть с M2.</comment>
+    <addColumn tableName="UIC_COURSE_REVISION">
+      <column name="PUBLISHED_AT" type="TIMESTAMP WITH TIME ZONE"/>
+    </addColumn>
+  </changeSet>
+  <changeSet id="2" author="ui-capture">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <indexExists indexName="UQ_UIC_COURSE_REVISION_NO"/>
+      </not>
+    </preConditions>
+    <addUniqueConstraint tableName="UIC_COURSE_REVISION" columnNames="COURSE_ID, REVISION_NO" constraintName="UQ_UIC_COURSE_REVISION_NO"/>
+  </changeSet>
+  <changeSet id="3" author="ui-capture">
+    <comment>Состав опубликованной или черновой ревизии: зафиксированная версия урока.</comment>
+    <createTable tableName="UIC_COURSE_REVISION_LESSON">
+      <column name="ID" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="VERSION" type="INT"><constraints nullable="false"/></column>
+      <column name="COURSE_REVISION_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="LESSON_VERSION_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="SORT_ORDER" type="INT"><constraints nullable="false"/></column>
+      <column name="REQUIRED" type="BOOLEAN" defaultValueBoolean="true"><constraints nullable="false"/></column>
+      <column name="PASS_SCORE_OVERRIDE" type="INT"/>
+    </createTable>
+  </changeSet>
+  <changeSet id="4" author="ui-capture">
+    <addForeignKeyConstraint baseTableName="UIC_COURSE_REVISION_LESSON" baseColumnNames="COURSE_REVISION_ID" constraintName="FK_UIC_CRL_REVISION" referencedTableName="UIC_COURSE_REVISION" referencedColumnNames="ID"/>
+    <addForeignKeyConstraint baseTableName="UIC_COURSE_REVISION_LESSON" baseColumnNames="LESSON_VERSION_ID" constraintName="FK_UIC_CRL_VERSION" referencedTableName="UIC_LESSON_VERSION" referencedColumnNames="ID"/>
+    <createIndex tableName="UIC_COURSE_REVISION_LESSON" indexName="IDX_UIC_CRL_REVISION"><column name="COURSE_REVISION_ID"/></createIndex>
+    <createIndex tableName="UIC_COURSE_REVISION_LESSON" indexName="IDX_UIC_CRL_VERSION"><column name="LESSON_VERSION_ID"/></createIndex>
+    <addUniqueConstraint tableName="UIC_COURSE_REVISION_LESSON" columnNames="COURSE_REVISION_ID, LESSON_VERSION_ID" constraintName="UQ_UIC_CRL_REVISION_VERSION"/>
+  </changeSet>
+  <changeSet id="5" author="ui-capture">
+    <comment>Группа может закрепить опубликованную ревизию. NULL — прежнее поведение: живой состав курса, пока нет опубликованной ревизии.</comment>
+    <addColumn tableName="UIC_GROUP_COURSE">
+      <column name="COURSE_REVISION_ID" type="UUID"/>
+    </addColumn>
+  </changeSet>
+  <changeSet id="6" author="ui-capture">
+    <addForeignKeyConstraint baseTableName="UIC_GROUP_COURSE" baseColumnNames="COURSE_REVISION_ID" constraintName="FK_UIC_GROUP_COURSE_REVISION" referencedTableName="UIC_COURSE_REVISION" referencedColumnNames="ID"/>
+    <createIndex tableName="UIC_GROUP_COURSE" indexName="IDX_UIC_GROUP_COURSE_REVISION"><column name="COURSE_REVISION_ID"/></createIndex>
+  </changeSet>
+</databaseChangeLog>

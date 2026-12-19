@@ -4,6 +4,8 @@ import io.jmix.security.role.annotation.JpqlRowLevelPolicy;
 import io.jmix.security.role.annotation.RowLevelRole;
 import io.uitrainer.platform.entity.Attempt;
 import io.uitrainer.platform.entity.Course;
+import io.uitrainer.platform.entity.CourseRevision;
+import io.uitrainer.platform.entity.CourseRevisionLesson;
 import io.uitrainer.platform.entity.GroupCourse;
 import io.uitrainer.platform.entity.GroupCourseProgress;
 import io.uitrainer.platform.entity.GroupMember;
@@ -58,4 +60,15 @@ public interface StudentPublishedRole {
             where = "{E}.id in (select gc.course.id from uic_GroupCourse gc, uic_GroupMember m "
                     + "where gc.group = m.group and m.student.username = :current_user_username and gc.group.status = 'ACTIVE')")
     void course();
+
+    @JpqlRowLevelPolicy(entityClass = CourseRevision.class,
+            where = "{E}.status = 'PUBLISHED' and {E}.course.id in (select gc.course.id from uic_GroupCourse gc, uic_GroupMember m "
+                    + "where gc.group = m.group and m.student.username = :current_user_username and gc.group.status = 'ACTIVE')")
+    void courseRevision();
+
+    @JpqlRowLevelPolicy(entityClass = CourseRevisionLesson.class,
+            where = "{E}.courseRevision.status = 'PUBLISHED' and {E}.courseRevision.course.id in "
+                    + "(select gc.course.id from uic_GroupCourse gc, uic_GroupMember m "
+                    + "where gc.group = m.group and m.student.username = :current_user_username and gc.group.status = 'ACTIVE')")
+    void courseRevisionLesson();
 }

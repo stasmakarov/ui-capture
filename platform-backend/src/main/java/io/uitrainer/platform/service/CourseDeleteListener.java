@@ -49,6 +49,9 @@ public class CourseDeleteListener implements BeforeDeleteEntityListener<Course> 
         }
         jdbc.update("delete from UIC_COURSE_COAUTHOR where COURSE_ID = ?", course.getId());
         jdbc.update("delete from UIC_COURSE_SHARED_WITH where COURSE_ID = ?", course.getId());
+        jdbc.update("delete from UIC_COURSE_REVISION_LESSON where COURSE_REVISION_ID in "
+                + "(select ID from UIC_COURSE_REVISION where COURSE_ID = ?)", course.getId());
+        jdbc.update("delete from UIC_COURSE_REVISION where COURSE_ID = ?", course.getId());
     }
 
     private boolean mayDelete(Course course) {

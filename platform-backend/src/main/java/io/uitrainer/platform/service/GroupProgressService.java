@@ -12,9 +12,9 @@ import io.uitrainer.platform.entity.GroupCourse;
 import io.uitrainer.platform.entity.GroupCourseProgress;
 import io.uitrainer.platform.entity.GroupStatus;
 import io.uitrainer.platform.entity.Lesson;
-import io.uitrainer.platform.entity.LessonStatus;
 import io.uitrainer.platform.entity.StudyGroup;
 import io.uitrainer.platform.entity.User;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,7 +25,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -37,10 +36,13 @@ public class GroupProgressService {
 
     private final DataManager dataManager;
     private final TimeSource timeSource;
+    private final CourseRevisionService courseRevisions;
 
-    public GroupProgressService(DataManager dataManager, TimeSource timeSource) {
+    public GroupProgressService(DataManager dataManager, TimeSource timeSource,
+                                CourseRevisionService courseRevisions) {
         this.dataManager = dataManager;
         this.timeSource = timeSource;
+        this.courseRevisions = courseRevisions;
     }
 
     @Transactional
@@ -60,10 +62,6 @@ public class GroupProgressService {
     @Transactional
     public void recalculateStudentInGroup(StudyGroup group, User student) {
         List<GroupCourse> ordered = orderedCourses(group);
-        List<UUID> courseIds = ordered.stream().map(gc -> gc.getCourse().getId()).toList();
-        Map<UUID, Long> published = publishedCounts(courseIds);
-        Map<UUID, Long> completed = completedCounts(student.getId(), courseIds);
-        Set<UUID> started = startedCourses(student.getId(), courseIds);
         Map<UUID, GroupCourseProgress> stored = progressByCourse(group.getId(), student.getId());
         SaveContext save = new SaveContext();
         boolean dirty = false;
@@ -80,10 +78,13 @@ public class GroupProgressService {
             CourseProgressStatus oldStatus = progress.getStatus();
             OffsetDateTime oldCompletedAt = progress.getCompletedAt();
             Integer oldCount = progress.getPublishedLessonCountAtCompletion();
+            List<UUID> lessonIds = effectiveLessonIds(gc);
+            long published = lessonIds.size();
+            long completed = completedLessonCount(student.getId(), lessonIds);
             applyStatus(progress,
-                    published.getOrDefault(course.getId(), 0L),
-                    completed.getOrDefault(course.getId(), 0L),
-                    started.contains(course.getId()) || completed.getOrDefault(course.getId(), 0L) > 0,
+                    published,
+                    completed,
+                    startedLesson(student.getId(), lessonIds) || completed > 0,
                     gc.getDueDate());
             if (created
                     || oldStatus != progress.getStatus()
@@ -104,9 +105,11 @@ public class GroupProgressService {
         if (progress.getStatus() == CourseProgressStatus.COMPLETED) {
             return progress;
         }
-        long published = publishedLessonCount(course.getId());
-        long completed = completedPublishedLessonCount(student.getId(), course.getId());
-        boolean started = completed > 0 || hasStartedLesson(student.getId(), course.getId());
+        GroupCourse line = groupCourse(group, course);
+        List<UUID> lessonIds = line == null ? List.of() : effectiveLessonIds(line);
+        long published = lessonIds.size();
+        long completed = completedLessonCount(student.getId(), lessonIds);
+        boolean started = completed > 0 || startedLesson(student.getId(), lessonIds);
         applyStatus(progress, published, completed, started, dueDate(group, course));
         return dataManager.unconstrained().save(progress);
     }
@@ -138,7 +141,11 @@ public class GroupProgressService {
                 .fetchPlan(FetchPlan.BASE)
                 .list();
         for (StudyGroup group : groups) {
-            if (isCourseAccessible(group, student, course)) {
+            if (!isCourseAccessible(group, student, course)) {
+                continue;
+            }
+            GroupCourse line = groupCourse(group, course);
+            if (line != null && courseRevisions.findEffectiveLesson(line, lesson.getId()) != null) {
                 return true;
             }
         }
@@ -152,18 +159,19 @@ public class GroupProgressService {
                 .one();
         boolean member = isMember(loaded, student);
         List<GroupCourse> ordered = orderedCourses(loaded);
-        List<UUID> courseIds = ordered.stream().map(gc -> gc.getCourse().getId()).toList();
-        Map<UUID, Long> published = publishedCounts(courseIds);
-        Map<UUID, Long> completedAttempts = completedCounts(student.getId(), courseIds);
-        Set<UUID> started = startedCourses(student.getId(), courseIds);
+        Map<UUID, Long> published = new HashMap<>();
         Map<UUID, CourseProgressStatus> stored = storedStatuses(loaded.getId(), student.getId());
         Map<UUID, CourseProgressStatus> statuses = new HashMap<>();
         for (GroupCourse gc : ordered) {
             UUID courseId = gc.getCourse().getId();
+            List<UUID> lessonIds = effectiveLessonIds(gc);
+            long publishedCount = lessonIds.size();
+            long completedCount = completedLessonCount(student.getId(), lessonIds);
+            published.put(courseId, publishedCount);
             statuses.put(courseId, resolveStatus(stored.get(courseId),
-                    published.getOrDefault(courseId, 0L),
-                    completedAttempts.getOrDefault(courseId, 0L),
-                    started.contains(courseId),
+                    publishedCount,
+                    completedCount,
+                    startedLesson(student.getId(), lessonIds),
                     gc.getDueDate()));
         }
         return new GroupSnapshot(loaded, member, ordered, published, statuses);
@@ -207,22 +215,20 @@ public class GroupProgressService {
                 .list()) {
             memberCounts.put(row.getValue("groupId"), ((Number) row.getValue("cnt")).longValue());
         }
-        Map<UUID, List<UUID>> coursesByGroup = new HashMap<>();
-        Set<UUID> allCourseIds = new HashSet<>();
+        Map<UUID, List<GroupCourse>> coursesByGroup = new HashMap<>();
         List<GroupCourse> lines = dataManager.unconstrained().load(GroupCourse.class)
                 .query("select gc from uic_GroupCourse gc where gc.group.id in :ids")
                 .parameter("ids", gids)
-                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE).add("course", FetchPlan.BASE).add("group", FetchPlan.BASE))
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE)
+                        .add("course", FetchPlan.BASE)
+                        .add("group", FetchPlan.BASE)
+                        .add("courseRevision", FetchPlan.BASE))
                 .list();
         for (GroupCourse line : lines) {
-            UUID gid = line.getGroup().getId();
-            UUID cid = line.getCourse().getId();
-            coursesByGroup.computeIfAbsent(gid, k -> new ArrayList<>()).add(cid);
-            allCourseIds.add(cid);
+            coursesByGroup.computeIfAbsent(line.getGroup().getId(), k -> new ArrayList<>()).add(line);
         }
-        Map<UUID, Long> published = publishedCounts(List.copyOf(allCourseIds));
         Map<String, Long> completedByGroupCourse = new HashMap<>();
-        if (!gids.isEmpty() && !allCourseIds.isEmpty()) {
+        if (!gids.isEmpty()) {
             for (KeyValueEntity row : dataManager.unconstrained().loadValues(
                             "select p.group.id, p.course.id, count(p) from uic_GroupCourseProgress p "
                                     + "where p.group.id in :gids and p.status = :st "
@@ -237,13 +243,16 @@ public class GroupProgressService {
             }
         }
         for (StudyGroup group : list) {
-            List<UUID> courseIds = coursesByGroup.getOrDefault(group.getId(), List.of());
-            List<UUID> contentIds = courseIds.stream().filter(id -> published.getOrDefault(id, 0L) > 0).toList();
+            List<GroupCourse> groupLines = coursesByGroup.getOrDefault(group.getId(), List.of());
+            List<GroupCourse> contentLines = groupLines.stream()
+                    .filter(line -> !effectiveLessonIds(line).isEmpty())
+                    .toList();
             long members = memberCounts.getOrDefault(group.getId(), 0L);
-            long totalPairs = members * contentIds.size();
+            long totalPairs = members * contentLines.size();
             long completedPairs = 0;
-            for (UUID courseId : contentIds) {
-                completedPairs += completedByGroupCourse.getOrDefault(group.getId() + ":" + courseId, 0L);
+            for (GroupCourse line : contentLines) {
+                completedPairs += completedByGroupCourse.getOrDefault(
+                        group.getId() + ":" + line.getCourse().getId(), 0L);
             }
             completedPairs = Math.min(completedPairs, totalPairs);
             result.put(group.getId(), new GroupSummary(group, members, completedPairs, totalPairs));
@@ -257,7 +266,8 @@ public class GroupProgressService {
                 .parameter("g", group.getId())
                 .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE)
                         .add("course", FetchPlan.BASE)
-                        .add("group", FetchPlan.BASE))
+                        .add("group", FetchPlan.BASE)
+                        .add("courseRevision", FetchPlan.BASE))
                 .list();
         courses.sort(Comparator.comparing(GroupCourse::getSortOrder, Comparator.nullsLast(Integer::compareTo)));
         return courses;
@@ -433,70 +443,51 @@ public class GroupProgressService {
         return count != null && count > 0;
     }
 
-    private long publishedLessonCount(UUID courseId) {
-        return publishedCounts(List.of(courseId)).getOrDefault(courseId, 0L);
+    private List<UUID> effectiveLessonIds(GroupCourse line) {
+        return courseRevisions.resolveEffectiveLessons(line).stream()
+                .map(item -> item.lesson().getId())
+                .toList();
     }
 
-    private Map<UUID, Long> publishedCounts(List<UUID> courseIds) {
-        Map<UUID, Long> result = new HashMap<>();
-        if (courseIds.isEmpty()) {
-            return result;
+    private long completedLessonCount(UUID studentId, List<UUID> lessonIds) {
+        if (lessonIds.isEmpty()) {
+            return 0L;
         }
-        List<KeyValueEntity> rows = dataManager.unconstrained().loadValues(
-                        "select l.course.id, count(l) from uic_Lesson l where l.course.id in :ids and l.status = :st group by l.course.id")
-                .properties("courseId", "cnt")
-                .parameter("ids", courseIds)
-                .parameter("st", LessonStatus.PUBLISHED.getId())
-                .list();
-        for (KeyValueEntity row : rows) {
-            result.put(row.getValue("courseId"), ((Number) row.getValue("cnt")).longValue());
-        }
-        return result;
-    }
-
-    private long completedPublishedLessonCount(UUID studentId, UUID courseId) {
-        return completedCounts(studentId, List.of(courseId)).getOrDefault(courseId, 0L);
-    }
-
-    private Map<UUID, Long> completedCounts(UUID studentId, List<UUID> courseIds) {
-        Map<UUID, Long> result = new HashMap<>();
-        if (courseIds.isEmpty()) {
-            return result;
-        }
-        List<KeyValueEntity> rows = dataManager.unconstrained().loadValues(
-                        "select a.lesson.course.id, count(a) from uic_LessonAttempt a where a.student.id = :s "
-                                + "and a.completedAt is not null and a.lesson.course.id in :ids and a.lesson.status = :st "
-                                + "group by a.lesson.course.id")
-                .properties("courseId", "cnt")
+        Long count = dataManager.unconstrained().loadValue(
+                        "select count(a) from uic_LessonAttempt a where a.student.id = :s "
+                                + "and a.completedAt is not null and a.lesson.id in :ids",
+                        Long.class)
                 .parameter("s", studentId)
-                .parameter("ids", courseIds)
-                .parameter("st", LessonStatus.PUBLISHED.getId())
-                .list();
-        for (KeyValueEntity row : rows) {
-            result.put(row.getValue("courseId"), ((Number) row.getValue("cnt")).longValue());
-        }
-        return result;
+                .parameter("ids", lessonIds)
+                .one();
+        return count == null ? 0L : count;
     }
 
-    private boolean hasStartedLesson(UUID studentId, UUID courseId) {
-        return startedCourses(studentId, List.of(courseId)).contains(courseId);
-    }
-
-    private Set<UUID> startedCourses(UUID studentId, List<UUID> courseIds) {
-        Set<UUID> result = new HashSet<>();
-        if (courseIds.isEmpty()) {
-            return result;
+    private boolean startedLesson(UUID studentId, List<UUID> lessonIds) {
+        if (lessonIds.isEmpty()) {
+            return false;
         }
-        List<KeyValueEntity> rows = dataManager.unconstrained().loadValues(
-                        "select distinct a.lesson.course.id from uic_LessonAttempt a where a.student.id = :s and a.lesson.course.id in :ids")
-                .properties("courseId")
+        Long count = dataManager.unconstrained().loadValue(
+                        "select count(a) from uic_LessonAttempt a where a.student.id = :s and a.lesson.id in :ids",
+                        Long.class)
                 .parameter("s", studentId)
-                .parameter("ids", courseIds)
-                .list();
-        for (KeyValueEntity row : rows) {
-            result.add(row.getValue("courseId"));
-        }
-        return result;
+                .parameter("ids", lessonIds)
+                .one();
+        return count != null && count > 0;
+    }
+
+    @Nullable
+    private GroupCourse groupCourse(StudyGroup group, Course course) {
+        return dataManager.unconstrained().load(GroupCourse.class)
+                .query("select gc from uic_GroupCourse gc where gc.group.id = :g and gc.course.id = :c")
+                .parameter("g", group.getId())
+                .parameter("c", course.getId())
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE)
+                        .add("course", FetchPlan.BASE)
+                        .add("group", FetchPlan.BASE)
+                        .add("courseRevision", FetchPlan.BASE))
+                .optional()
+                .orElse(null);
     }
 
     private Map<UUID, CourseProgressStatus> storedStatuses(UUID groupId, UUID studentId) {

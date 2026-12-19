@@ -9,9 +9,18 @@
                     <property name="owner" fetchPlan="_instance_name"/>
                 </property>
                 <property name="course" fetchPlan="_base"/>
+                <property name="courseRevision" fetchPlan="_base"/>
             </fetchPlan>
             <loader id="groupCourseDl"/>
         </instance>
+        <collection id="publishedRevisionsDc" class="io.uitrainer.platform.entity.CourseRevision">
+            <fetchPlan extends="_base"/>
+            <loader id="publishedRevisionsDl">
+                <query>
+                    <![CDATA[select r from uic_CourseRevision r where r.course = :container_groupCourseDc.course and r.status = 'PUBLISHED' order by r.revisionNumber desc]]>
+                </query>
+            </loader>
+        </collection>
         <collection id="ownerCoursesDc" class="io.uitrainer.platform.entity.Course">
             <fetchPlan extends="_base"/>
             <loader id="ownerCoursesDl">
@@ -31,6 +40,7 @@
     <layout>
         <formLayout id="form" dataContainer="groupCourseDc">
             <entityComboBox id="courseField" property="course" itemsContainer="ownerCoursesDc"/>
+            <entityComboBox id="courseRevisionField" property="courseRevision" itemsContainer="publishedRevisionsDc"/>
             <datePicker id="dueDateField" property="dueDate"/>
             <textField id="passScoreOverrideField" property="passScoreOverride"/>
         </formLayout>

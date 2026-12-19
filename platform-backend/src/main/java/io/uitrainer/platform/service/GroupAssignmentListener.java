@@ -24,15 +24,17 @@ public class GroupAssignmentListener {
     private final CurrentUserAccess access;
     private final GroupProgressService groupProgress;
     private final CourseAccessService courseAccess;
+    private final CourseRevisionService courseRevisions;
 
     public GroupAssignmentListener(DataManager dataManager, EntityStates entityStates,
                                    CurrentUserAccess access, GroupProgressService groupProgress,
-                                   CourseAccessService courseAccess) {
+                                   CourseAccessService courseAccess, CourseRevisionService courseRevisions) {
         this.dataManager = dataManager;
         this.entityStates = entityStates;
         this.access = access;
         this.groupProgress = groupProgress;
         this.courseAccess = courseAccess;
+        this.courseRevisions = courseRevisions;
     }
 
     @EventListener
@@ -52,6 +54,23 @@ public class GroupAssignmentListener {
         }
         if (entityStates.isNew(line) && (line.getSortOrder() == null || line.getSortOrder() == 0)) {
             line.setSortOrder(nextSortOrder(group, line));
+        }
+        if (entityStates.isNew(line) && line.getCourseRevision() == null && line.getCourse().getId() != null) {
+            line.setCourseRevision(courseRevisions.latestPublished(line.getCourse().getId()));
+        } else if (line.getCourseRevision() != null && line.getCourseRevision().getId() != null) {
+            var revision = dataManager.unconstrained().load(io.uitrainer.platform.entity.CourseRevision.class)
+                    .id(line.getCourseRevision().getId())
+                    .fetchPlan(fp -> fp.addFetchPlan(io.jmix.core.FetchPlan.BASE).add("course", io.jmix.core.FetchPlan.BASE))
+                    .optional()
+                    .orElse(line.getCourseRevision());
+            if (revision.getCourse() != null && revision.getCourse().getId() != null
+                    && !revision.getCourse().getId().equals(line.getCourse().getId())) {
+                throw new ValidationException("Ревизия принадлежит другому курсу");
+            }
+            if (revision.getStatus() != io.uitrainer.platform.entity.CourseRevisionStatus.PUBLISHED
+                    && revision.getStatus() != io.uitrainer.platform.entity.CourseRevisionStatus.ARCHIVED) {
+                throw new ValidationException("Группе можно назначить только опубликованную ревизию");
+            }
         }
     }
 

@@ -40,6 +40,12 @@ public interface TrainerOwnDataRole {
             + "or ({E}.course.sharing = 'SELECTED' and exists (select s from uic_CourseSharedWith s where s.course = {E}.course "
             + "and s.trainer.username = :current_user_username))";
 
+    String REVISION_LESSON_VISIBLE = "{E}.courseRevision.course.owner.username = :current_user_username "
+            + "or exists (select a from uic_CourseCoauthor a where a.course = {E}.courseRevision.course and a.trainer.username = :current_user_username) "
+            + "or {E}.courseRevision.course.sharing = 'ALL_TEACHERS' "
+            + "or ({E}.courseRevision.course.sharing = 'SELECTED' and exists (select s from uic_CourseSharedWith s where s.course = {E}.courseRevision.course "
+            + "and s.trainer.username = :current_user_username))";
+
     @JpqlRowLevelPolicy(entityClass = Lesson.class, where = LESSON_VISIBLE)
     void lesson();
 
@@ -63,6 +69,12 @@ public interface TrainerOwnDataRole {
 
     @JpqlRowLevelPolicy(entityClass = CourseSharedWith.class, where = CHILD_COURSE_VISIBLE)
     void courseSharedWith();
+
+    @JpqlRowLevelPolicy(entityClass = CourseRevision.class, where = CHILD_COURSE_VISIBLE)
+    void courseRevision();
+
+    @JpqlRowLevelPolicy(entityClass = CourseRevisionLesson.class, where = REVISION_LESSON_VISIBLE)
+    void courseRevisionLesson();
 
     @JpqlRowLevelPolicy(entityClass = StudyGroup.class, where = "{E}.owner.username = :current_user_username")
     void studyGroup();

@@ -49,13 +49,16 @@ public class TrainerReportService {
     private final TimeSource timeSource;
     private final CurrentUserAccess access;
     private final GroupProgressService groupProgress;
+    private final CourseRevisionService courseRevisions;
 
     public TrainerReportService(DataManager dataManager, TimeSource timeSource,
-                                CurrentUserAccess access, GroupProgressService groupProgress) {
+                                CurrentUserAccess access, GroupProgressService groupProgress,
+                                CourseRevisionService courseRevisions) {
         this.dataManager = dataManager;
         this.timeSource = timeSource;
         this.access = access;
         this.groupProgress = groupProgress;
+        this.courseRevisions = courseRevisions;
     }
 
     public List<StudyGroup> visibleGroups() {
@@ -81,7 +84,8 @@ public class TrainerReportService {
         StudyGroup group = requireGroup(groupId);
         GroupCourse line = requireAssignedCourse(group, courseId);
         Course course = line.getCourse();
-        List<Lesson> lessons = publishedLessons(course.getId());
+        List<CourseRevisionService.EffectiveLesson> effective = courseRevisions.resolveEffectiveLessons(line);
+        List<Lesson> lessons = effective.stream().map(CourseRevisionService.EffectiveLesson::lesson).toList();
         if (lessonId != null && lessons.stream().noneMatch(lesson -> lesson.getId().equals(lessonId))) {
             throw new ValidationException("Урок не входит в курс");
         }
@@ -149,10 +153,10 @@ public class TrainerReportService {
         double average = rows.isEmpty() ? 0.0 : (double) percentSum / rows.size();
         ReportKpis kpis = new ReportKpis(rows.size(), completedCount, overdueCount, average);
         List<HardestStep> hardest = hardestSteps(group.getId(), course.getId(), studentIds, lessonId);
-        List<LessonColumn> columns = lessons.stream()
-                .map(lesson -> new LessonColumn(lesson.getId(), lesson.getTitle(),
-                        lesson.getSortOrder() == null ? 0 : lesson.getSortOrder(),
-                        lesson.getPublishedVersion() == null ? null : lesson.getPublishedVersion().getId()))
+        List<LessonColumn> columns = effective.stream()
+                .map(item -> new LessonColumn(item.lesson().getId(), item.lesson().getTitle(),
+                        item.sortOrder(),
+                        item.lessonVersion() == null ? null : item.lessonVersion().getId()))
                 .toList();
         return new CourseReport(group, course, line, columns, rows, kpis, hardest);
     }
@@ -456,7 +460,8 @@ public class TrainerReportService {
                 .parameter("c", courseId)
                 .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE)
                         .add("course", FetchPlan.BASE)
-                        .add("group", FetchPlan.BASE))
+                        .add("group", FetchPlan.BASE)
+                        .add("courseRevision", FetchPlan.BASE))
                 .optional()
                 .orElseThrow(() -> new ValidationException("Курс не назначен группе"));
     }

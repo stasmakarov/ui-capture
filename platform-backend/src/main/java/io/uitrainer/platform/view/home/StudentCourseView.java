@@ -46,6 +46,8 @@ public class StudentCourseView extends StandardView {
     private GroupProgressService groupProgress;
     @Autowired
     private LessonProgressService lessonProgress;
+    @Autowired
+    private io.uitrainer.platform.service.CourseRevisionService courseRevisions;
 
     private final H2 title = new H2();
     private final Span empty = new Span();
@@ -54,6 +56,8 @@ public class StudentCourseView extends StandardView {
     private UUID courseId;
     private User student;
     private Map<UUID, LessonAttempt> attempts = Map.of();
+    private Map<UUID, UUID> pinnedVersions = Map.of();
+    private Map<UUID, Integer> pinnedOrder = Map.of();
 
     public StudentCourseView() {
         getContent().setSizeFull();
@@ -114,7 +118,32 @@ public class StudentCourseView extends StandardView {
             return;
         }
         title.setText(course.getTitle());
-        List<Lesson> lessons = lessonProgress.publishedLessons(course);
+        io.uitrainer.platform.entity.GroupCourse line = dataManager.load(io.uitrainer.platform.entity.GroupCourse.class)
+                .query("select gc from uic_GroupCourse gc where gc.group.id = :g and gc.course.id = :c")
+                .parameter("g", group.getId())
+                .parameter("c", course.getId())
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE)
+                        .add("course", FetchPlan.BASE)
+                        .add("courseRevision", FetchPlan.BASE))
+                .optional()
+                .orElse(null);
+        List<Lesson> lessons;
+        pinnedVersions = new HashMap<>();
+        pinnedOrder = new HashMap<>();
+        if (line == null) {
+            lessons = lessonProgress.publishedLessons(course);
+        } else {
+            List<io.uitrainer.platform.service.CourseRevisionService.EffectiveLesson> effective =
+                    courseRevisions.resolveEffectiveLessons(line);
+            lessons = new java.util.ArrayList<>();
+            for (var item : effective) {
+                lessons.add(item.lesson());
+                pinnedOrder.put(item.lesson().getId(), item.sortOrder());
+                if (item.lessonVersion() != null) {
+                    pinnedVersions.put(item.lesson().getId(), item.lessonVersion().getId());
+                }
+            }
+        }
         attempts = new HashMap<>();
         for (LessonAttempt attempt : lessonProgress.attemptsFor(student, lessons)) {
             attempts.put(attempt.getLesson().getId(), attempt);
@@ -153,7 +182,7 @@ public class StudentCourseView extends StandardView {
     }
 
     private String lessonLabel(Lesson lesson) {
-        Integer order = lesson.getSortOrder();
+        Integer order = pinnedOrder.getOrDefault(lesson.getId(), lesson.getSortOrder());
         String prefix = order == null ? "Урок" : "Урок " + order + ".";
         return prefix + " " + lesson.getTitle();
     }
@@ -168,12 +197,14 @@ public class StudentCourseView extends StandardView {
 
     private void openPreview(Lesson lesson) {
         LessonAttempt attempt = attempts.get(lesson.getId());
-        UUID versionId = LessonProgressService.previewVersionId(lesson, attempt);
+        UUID pinned = pinnedVersions.get(lesson.getId());
+        UUID versionId = pinned != null ? pinned : LessonProgressService.previewVersionId(lesson, attempt);
         if (versionId == null) {
             Notification.show("У этого урока ещё нет файла для просмотра", 4000, Notification.Position.MIDDLE);
             return;
         }
-        getUI().ifPresent(ui -> ui.navigate("lessons/preview/" + versionId));
+        UUID previewId = versionId;
+        getUI().ifPresent(ui -> ui.navigate("lessons/preview/" + previewId));
     }
 
     private void run(Runnable action) {

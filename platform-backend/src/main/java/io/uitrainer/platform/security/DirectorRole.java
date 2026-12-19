@@ -11,6 +11,8 @@ import io.jmix.securityflowui.role.annotation.ViewPolicy;
 import io.uitrainer.platform.entity.Attempt;
 import io.uitrainer.platform.entity.Course;
 import io.uitrainer.platform.entity.CourseCoauthor;
+import io.uitrainer.platform.entity.CourseRevision;
+import io.uitrainer.platform.entity.CourseRevisionLesson;
 import io.uitrainer.platform.entity.CourseSharedWith;
 import io.uitrainer.platform.entity.GroupCourse;
 import io.uitrainer.platform.entity.GroupCourseProgress;
@@ -47,6 +49,14 @@ public interface DirectorRole {
     @EntityPolicy(entityClass = CourseSharedWith.class, actions = EntityPolicyAction.READ)
     @EntityAttributePolicy(entityClass = CourseSharedWith.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void courseSharedWith();
+
+    @EntityPolicy(entityClass = CourseRevision.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = CourseRevision.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void courseRevision();
+
+    @EntityPolicy(entityClass = CourseRevisionLesson.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = CourseRevisionLesson.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void courseRevisionLesson();
 
     @EntityPolicy(entityClass = Lesson.class, actions = EntityPolicyAction.READ)
     @EntityAttributePolicy(entityClass = Lesson.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)

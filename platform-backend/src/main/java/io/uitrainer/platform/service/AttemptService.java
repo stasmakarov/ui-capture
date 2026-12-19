@@ -49,14 +49,17 @@ public class AttemptService {
     private final CurrentUserAccess access;
     private final GroupProgressService groupProgress;
     private final LessonProgressService lessonProgress;
+    private final CourseRevisionService courseRevisions;
 
     public AttemptService(DataManager dataManager, TimeSource timeSource, CurrentUserAccess access,
-                          GroupProgressService groupProgress, LessonProgressService lessonProgress) {
+                          GroupProgressService groupProgress, LessonProgressService lessonProgress,
+                          CourseRevisionService courseRevisions) {
         this.dataManager = dataManager;
         this.timeSource = timeSource;
         this.access = access;
         this.groupProgress = groupProgress;
         this.lessonProgress = lessonProgress;
+        this.courseRevisions = courseRevisions;
     }
 
     @Transactional
@@ -336,6 +339,13 @@ public class AttemptService {
             if (line != null && line.getPassScoreOverride() != null) {
                 return line.getPassScoreOverride();
             }
+            if (line != null) {
+                CourseRevisionService.EffectiveLesson effective =
+                        courseRevisions.findEffectiveLesson(line, attempt.getLesson().getId());
+                if (effective != null) {
+                    return courseRevisions.effectivePassScore(line, effective);
+                }
+            }
         }
         Integer lessonDefault = attempt.getLessonVersion().getDefaultPassScore();
         if (lessonDefault != null) {
@@ -345,11 +355,11 @@ public class AttemptService {
     }
 
     private void assertCanStart(User student, Lesson lesson, LessonVersion version, @Nullable UUID groupId) {
-        if (lesson.getStatus() != LessonStatus.PUBLISHED) {
-            throw new ConflictException("Урок недоступен");
+        boolean pinned = courseRevisions.isVersionReadableForStudent(student.getId(), version);
+        if (!pinned && lesson.getStatus() == LessonStatus.PUBLISHED) {
+            LessonVersion published = lesson.getPublishedVersion();
+            pinned = published != null && published.getId().equals(version.getId());
         }
-        LessonVersion published = lesson.getPublishedVersion();
-        boolean pinned = published != null && published.getId().equals(version.getId());
         if (!pinned) {
             LessonAttempt legacy = lessonProgress.findAttempt(student, lesson);
             pinned = legacy != null && legacy.getLessonVersion() != null

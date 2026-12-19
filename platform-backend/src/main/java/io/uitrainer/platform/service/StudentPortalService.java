@@ -38,16 +38,19 @@ public class StudentPortalService {
     private final LessonProgressService lessonProgress;
     private final FileStorageLocator fileStorageLocator;
     private final AssetSignatureService signatures;
+    private final CourseRevisionService courseRevisions;
 
     public StudentPortalService(DataManager dataManager, CurrentUserAccess access,
                                 GroupProgressService groupProgress, LessonProgressService lessonProgress,
-                                FileStorageLocator fileStorageLocator, AssetSignatureService signatures) {
+                                FileStorageLocator fileStorageLocator, AssetSignatureService signatures,
+                                CourseRevisionService courseRevisions) {
         this.dataManager = dataManager;
         this.access = access;
         this.groupProgress = groupProgress;
         this.lessonProgress = lessonProgress;
         this.fileStorageLocator = fileStorageLocator;
         this.signatures = signatures;
+        this.courseRevisions = courseRevisions;
     }
 
     public User currentUser() {
@@ -81,7 +84,7 @@ public class StudentPortalService {
                     continue;
                 }
                 boolean open = accessible.stream().anyMatch(gc -> gc.getCourse().getId().equals(course.getId()));
-                long completed = completedLessons(student.getId(), course.getId());
+                long completed = completedLessons(student.getId(), line);
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("groupId", group.getId());
                 row.put("groupName", group.getName());
@@ -112,15 +115,18 @@ public class StudentPortalService {
                 .query("select gc from uic_GroupCourse gc where gc.group.id = :g and gc.course.id = :c")
                 .parameter("g", groupId)
                 .parameter("c", courseId)
-                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE).add("course", FetchPlan.BASE).add("group", FetchPlan.BASE))
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE)
+                        .add("course", FetchPlan.BASE)
+                        .add("group", FetchPlan.BASE)
+                        .add("courseRevision", FetchPlan.BASE))
                 .optional()
                 .orElseThrow(() -> new AccessException("Курс не назначен"));
         if (!groupProgress.isCourseAccessible(group, student, course)) {
             throw new AccessException("Курс пока закрыт");
         }
-        List<Lesson> lessons = lessonProgress.publishedLessons(course);
+        List<CourseRevisionService.EffectiveLesson> lessons = courseRevisions.resolveEffectiveLessons(line);
         List<Map<String, Object>> lessonRows = new ArrayList<>();
-        for (Lesson lesson : lessons) {
+        for (CourseRevisionService.EffectiveLesson lesson : lessons) {
             lessonRows.add(lessonRow(student, lesson, line));
         }
         Map<String, Object> out = new LinkedHashMap<>();
@@ -133,8 +139,12 @@ public class StudentPortalService {
         out.put("accessible", true);
         out.put("status", apiStatus(groupProgress.status(group, student, course)));
         out.put("dueDate", line.getDueDate() == null ? null : line.getDueDate().toString());
-        out.put("completedLessons", completedLessons(student.getId(), course.getId()));
+        out.put("completedLessons", completedLessons(student.getId(), line));
         out.put("totalLessons", lessons.size());
+        if (line.getCourseRevision() != null) {
+            out.put("courseRevisionId", line.getCourseRevision().getId());
+            out.put("courseRevisionNumber", line.getCourseRevision().getRevisionNumber());
+        }
         out.put("lessons", lessonRows);
         return out;
     }
@@ -274,10 +284,15 @@ public class StudentPortalService {
         }
     }
 
-    private Map<String, Object> lessonRow(User student, Lesson lesson, GroupCourse line) {
-        LessonVersion published = lesson.getPublishedVersion();
+    private Map<String, Object> lessonRow(User student, CourseRevisionService.EffectiveLesson effective, GroupCourse line) {
+        Lesson lesson = effective.lesson();
+        LessonVersion published = effective.lessonVersion() != null ? effective.lessonVersion() : lesson.getPublishedVersion();
         LessonAttempt legacy = lessonProgress.findAttempt(student, lesson);
-        UUID versionId = LessonProgressService.previewVersionId(lesson, legacy);
+        UUID versionId = published == null ? LessonProgressService.previewVersionId(lesson, legacy) : published.getId();
+        if (legacy != null && legacy.getCompletedAt() == null && legacy.getLessonVersion() != null
+                && published != null && legacy.getLessonVersion().getId().equals(published.getId())) {
+            versionId = legacy.getLessonVersion().getId();
+        }
         LessonCompletion completion = dataManager.unconstrained().load(LessonCompletion.class)
                 .query("select c from uic_LessonCompletion c where c.student.id = :s and c.lesson.id = :l")
                 .parameter("s", student.getId())
@@ -305,25 +320,15 @@ public class StudentPortalService {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("lessonId", lesson.getId());
         row.put("title", lesson.getTitle());
-        row.put("sortOrder", lesson.getSortOrder());
+        row.put("sortOrder", effective.sortOrder());
         row.put("publishedVersionId", versionId != null ? versionId : (published == null ? null : published.getId()));
         row.put("stepCount", published == null ? null : published.getStepCount());
-        row.put("effectivePassScore", effectivePassScore(line, published));
+        row.put("effectivePassScore", courseRevisions.effectivePassScore(line, effective));
         row.put("completed", completed);
         row.put("bestScore", bestScore);
         row.put("attemptCount", attempts.size());
         row.put("lastAttemptAt", stringify(lastAttemptAt));
         return row;
-    }
-
-    private int effectivePassScore(GroupCourse line, @Nullable LessonVersion version) {
-        if (line.getPassScoreOverride() != null) {
-            return line.getPassScoreOverride();
-        }
-        if (version != null && version.getDefaultPassScore() != null) {
-            return version.getDefaultPassScore();
-        }
-        return AttemptService.SYSTEM_DEFAULT_PASS_SCORE;
     }
 
     private void assertCanReadVersion(User user, LessonVersion version) {
@@ -334,11 +339,12 @@ public class StudentPortalService {
         if (isStaff()) {
             return;
         }
-        if (lesson.getStatus() != LessonStatus.PUBLISHED) {
-            throw new AccessException("Урок недоступен");
+        boolean pinned = courseRevisions.isVersionReadableForStudent(user.getId(), version);
+        if (!pinned) {
+            LessonVersion published = lesson.getPublishedVersion();
+            pinned = lesson.getStatus() == LessonStatus.PUBLISHED
+                    && published != null && published.getId().equals(version.getId());
         }
-        LessonVersion published = lesson.getPublishedVersion();
-        boolean pinned = published != null && published.getId().equals(version.getId());
         if (!pinned) {
             LessonAttempt legacy = lessonProgress.findAttempt(user, lesson);
             pinned = legacy != null && legacy.getLessonVersion() != null
@@ -413,14 +419,19 @@ public class StudentPortalService {
         return group;
     }
 
-    private long completedLessons(UUID studentId, UUID courseId) {
+    private long completedLessons(UUID studentId, GroupCourse line) {
+        List<UUID> lessonIds = courseRevisions.resolveEffectiveLessons(line).stream()
+                .map(item -> item.lesson().getId())
+                .toList();
+        if (lessonIds.isEmpty()) {
+            return 0;
+        }
         Long count = dataManager.unconstrained().loadValue(
                         "select count(a) from uic_LessonAttempt a where a.student.id = :s "
-                                + "and a.completedAt is not null and a.lesson.course.id = :c and a.lesson.status = :st",
+                                + "and a.completedAt is not null and a.lesson.id in :ids",
                         Long.class)
                 .parameter("s", studentId)
-                .parameter("c", courseId)
-                .parameter("st", LessonStatus.PUBLISHED.getId())
+                .parameter("ids", lessonIds)
                 .one();
         return count == null ? 0 : count;
     }

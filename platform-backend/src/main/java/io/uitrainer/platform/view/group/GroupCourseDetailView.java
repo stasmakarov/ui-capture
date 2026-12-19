@@ -13,10 +13,13 @@ import io.jmix.flowui.view.Subscribe;
 import io.jmix.flowui.view.ViewComponent;
 import io.jmix.flowui.view.ViewController;
 import io.jmix.flowui.view.ViewDescriptor;
+import io.jmix.flowui.model.CollectionLoader;
 import io.uitrainer.platform.entity.Course;
+import io.uitrainer.platform.entity.CourseRevision;
 import io.uitrainer.platform.entity.GroupCourse;
 import io.uitrainer.platform.entity.StudyGroup;
 import io.uitrainer.platform.security.PlatformViews;
+import io.uitrainer.platform.service.CourseRevisionService;
 import io.uitrainer.platform.service.SortOrders;
 import io.uitrainer.platform.view.main.MainView;
 import io.uitrainer.platform.view.report.TrainerReportView;
@@ -35,9 +38,15 @@ public class GroupCourseDetailView extends StandardDetailView<GroupCourse> {
     private EntityStates entityStates;
     @Autowired
     private ViewNavigators viewNavigators;
+    @Autowired
+    private CourseRevisionService courseRevisions;
 
     @ViewComponent
     private EntityComboBox<Course> courseField;
+    @ViewComponent
+    private EntityComboBox<CourseRevision> courseRevisionField;
+    @ViewComponent
+    private CollectionLoader<CourseRevision> publishedRevisionsDl;
     @ViewComponent
     private JmixButton reportButton;
 
@@ -58,6 +67,7 @@ public class GroupCourseDetailView extends StandardDetailView<GroupCourse> {
     @Subscribe
     public void onInit(InitEvent event) {
         reportButton.addClickListener(e -> openReport());
+        courseField.addValueChangeListener(e -> refreshRevisionChoices(true));
     }
 
     @Subscribe
@@ -69,6 +79,20 @@ public class GroupCourseDetailView extends StandardDetailView<GroupCourse> {
         reportButton.setVisible(!entityStates.isNew(line)
                 && line.getGroup() != null && line.getGroup().getId() != null
                 && line.getCourse() != null && line.getCourse().getId() != null);
+        refreshRevisionChoices(entityStates.isNew(line) && line.getCourseRevision() == null);
+    }
+
+    private void refreshRevisionChoices(boolean applyDefault) {
+        Course course = getEditedEntity().getCourse();
+        if (course == null || course.getId() == null) {
+            courseRevisionField.setEnabled(false);
+            return;
+        }
+        courseRevisionField.setEnabled(true);
+        publishedRevisionsDl.load();
+        if (applyDefault && getEditedEntity().getCourseRevision() == null) {
+            getEditedEntity().setCourseRevision(courseRevisions.latestPublished(course.getId()));
+        }
     }
 
     private void openReport() {
