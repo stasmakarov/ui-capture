@@ -5,7 +5,14 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { STUDIO_API_VERSION, fetchPlatformVersion, isApiCompatible } from './apiVersion.ts'
-import { parseAutoRenderMatchThreshold, parseLesson, type Lesson, type LessonStep } from '../../shared/lesson.ts'
+import {
+  anonymizationStatusOf,
+  lessonHasAudio,
+  parseAutoRenderMatchThreshold,
+  parseLesson,
+  type Lesson,
+  type LessonStep,
+} from '../../shared/lesson.ts'
 import { normalizeStartUrl } from '../../shared/startUrl.ts'
 import { lessonIdFromName, recordInteractive, type RecordingControls } from '../capture/interactive.ts'
 import { discardInterruptedCapture, listInterruptedCaptures, RecoveryHttpError, restoreInterruptedCapture } from './recovery.ts'
@@ -229,6 +236,8 @@ async function lessonList(lessonsDir: string) {
       autoStepRatio: lesson.meta.autoStepRatio,
       sourceKind: lesson.meta.sourceKind ?? 'recording',
       transcribing: pending,
+      anonymizationStatus: anonymizationStatusOf(lesson),
+      hasAudio: lessonHasAudio(lesson),
     })
   }
   items.sort((a, b) => a.title.localeCompare(b.title, 'ru'))

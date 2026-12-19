@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  anonymizationStatusOf,
   buildInstruction,
   chooseRenderMode,
+  lessonHasAudio,
   parseAutoRenderMatchThreshold,
   DEFAULT_AUTO_RENDER_MATCH_THRESHOLD,
   createState,
@@ -506,5 +508,91 @@ describe('parseLesson', () => {
         }],
       }],
     })).toThrow();
+  });
+});
+
+describe('anonymization', () => {
+  const screen = {
+    id: 's1',
+    title: 'Главная',
+    url: 'https://example.test',
+    html: 'screens/s1.html',
+    screenshot: 'original/s1.png',
+    viewport: { width: 1280, height: 800 },
+    hotspots: [{
+      id: 'go',
+      kind: 'button' as const,
+      label: 'Найти',
+      selector: '#go',
+      box: { x: 10, y: 10, width: 80, height: 32 },
+    }],
+  };
+
+  function minimalLesson(extra: Record<string, unknown> = {}) {
+    return {
+      schemaVersion: 1,
+      id: 'demo',
+      title: 'Демо',
+      description: '',
+      sourceSite: 'https://example.test',
+      viewport: { width: 1280, height: 800 },
+      screens: [screen],
+      steps: [{
+        id: 'step-1',
+        index: 0,
+        screenId: 's1',
+        action: 'click',
+        hotspotId: 'go',
+        expectedValue: '',
+        confirm: null,
+        nextScreenId: null,
+        instruction: 'Нажмите.',
+        hint: '',
+        errorText: '',
+      }],
+      meta: {
+        generatedAt: '2026-12-19T00:00:00.000Z',
+        generator: 'test',
+        stepCount: 1,
+        manuallyEditedSteps: 0,
+        autoStepRatio: 1,
+        fidelity: [],
+        warnings: [],
+        defaultRenderMode: 'dom',
+      },
+      ...extra,
+    };
+  }
+
+  it('принимает урок без anonymization и статус по умолчанию pending', () => {
+    const parsed = migrateLesson(minimalLesson());
+    expect(parsed.anonymization).toBeUndefined();
+    expect(anonymizationStatusOf(parsed)).toBe('pending');
+  });
+
+  it('разбирает anonymization и отклоняет неверный status', () => {
+    const parsed = parseLesson(minimalLesson({
+      anonymization: {
+        status: 'done',
+        dictionaryKey: 'course-1',
+        replacementsCount: 5,
+        screenshotsRerendered: true,
+      },
+    }));
+    expect(parsed.anonymization).toMatchObject({ status: 'done', replacementsCount: 5 });
+    expect(anonymizationStatusOf(parsed)).toBe('done');
+    expect(() => parseLesson(minimalLesson({ anonymization: { status: 'draft' } }))).toThrow(/anonymization\.status/);
+  });
+
+  it('определяет hasAudio по шагам с audio', () => {
+    const quiet = parseLesson(minimalLesson());
+    expect(lessonHasAudio(quiet)).toBe(false);
+    const voiced = parseLesson(minimalLesson({
+      steps: [{
+        ...minimalLesson().steps[0]!,
+        audio: 'audio/step-1.wav',
+      }],
+    }));
+    expect(lessonHasAudio(voiced)).toBe(true);
   });
 });

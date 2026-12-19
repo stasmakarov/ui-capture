@@ -87,6 +87,20 @@ export type ScreenFidelity = {
 
 export type LessonSourceKind = 'recording' | 'screenshots';
 
+export type AnonymizationStatus = 'pending' | 'done' | 'not_needed';
+
+export type LessonAnonymization = {
+  status: AnonymizationStatus;
+  /** ISO-8601 дата последнего применения обезличивания или подтверждения отсутствия данных. */
+  updatedAt?: string;
+  /** Идентификатор словаря курса (courseId или '_uncategorized'), использованного при обезличивании. */
+  dictionaryKey?: string;
+  /** Количество применённых правил замены (информативно, без самих значений). */
+  replacementsCount?: number;
+  /** Были ли перерисованы original/sN.png из обезличенного HTML. */
+  screenshotsRerendered?: boolean;
+};
+
 export type LessonMeta = {
   generatedAt: string;
   generator: string;
@@ -112,6 +126,7 @@ export type Lesson = {
   screens: LessonScreen[];
   steps: LessonStep[];
   meta: LessonMeta;
+  anonymization?: LessonAnonymization;
 };
 
 export type Attempt =
@@ -147,6 +162,16 @@ const HOTSPOT_KINDS = new Set<HotspotKind>([
 ]);
 const STEP_ACTIONS = new Set<StepAction>(['input', 'click', 'select', 'key']);
 const LESSON_SOURCE_KINDS = new Set<LessonSourceKind>(['recording', 'screenshots']);
+const ANONYMIZATION_STATUSES = new Set<AnonymizationStatus>(['pending', 'done', 'not_needed']);
+
+/** Статус обезличивания для каталога: отсутствие поля в lesson.json — «Не обезличен». */
+export function anonymizationStatusOf(lesson: Pick<Lesson, 'anonymization'>): AnonymizationStatus {
+  return lesson.anonymization?.status ?? 'pending';
+}
+
+export function lessonHasAudio(lesson: Pick<Lesson, 'steps'>): boolean {
+  return lesson.steps.some((step) => typeof step.audio === 'string' && step.audio.length > 0);
+}
 
 export function normalizeText(value: string): string {
   return value.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
@@ -508,6 +533,20 @@ function readHotspot(value: unknown): Hotspot {
   return hotspot;
 }
 
+function readLessonAnonymization(value: unknown): LessonAnonymization {
+  if (!isRecord(value)) throw new Error('Поле anonymization задано неверно');
+  const status = value.status;
+  if (typeof status !== 'string' || !ANONYMIZATION_STATUSES.has(status as AnonymizationStatus)) {
+    throw new Error('anonymization.status должен быть pending, done или not_needed');
+  }
+  const anonymization: LessonAnonymization = { status: status as AnonymizationStatus };
+  if (typeof value.updatedAt === 'string') anonymization.updatedAt = value.updatedAt;
+  if (typeof value.dictionaryKey === 'string') anonymization.dictionaryKey = value.dictionaryKey;
+  if (typeof value.replacementsCount === 'number') anonymization.replacementsCount = value.replacementsCount;
+  if (typeof value.screenshotsRerendered === 'boolean') anonymization.screenshotsRerendered = value.screenshotsRerendered;
+  return anonymization;
+}
+
 function readStep(value: unknown, index: number): LessonStep {
   if (!isRecord(value)) throw new Error(`Шаг ${index + 1} задан неверно`);
   const action = value.action;
@@ -602,6 +641,7 @@ export function parseLesson(data: unknown): Lesson {
         : {}),
       ...(typeof meta.sourceKind === 'string' ? { sourceKind: meta.sourceKind as LessonSourceKind } : {}),
     },
+    ...(data.anonymization !== undefined ? { anonymization: readLessonAnonymization(data.anonymization) } : {}),
   };
 }
 

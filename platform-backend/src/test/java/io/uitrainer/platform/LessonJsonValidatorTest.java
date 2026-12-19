@@ -38,4 +38,22 @@ class LessonJsonValidatorTest {
                 .isInstanceOf(PackageException.class)
                 .hasMessageContaining("text");
     }
+
+    @Test
+    void acceptsLessonWithAnonymizationDone() throws Exception {
+        ObjectNode lesson = (ObjectNode) mapper.readTree(TestPackages.screenshotLessonFiles("shot-anon", "Скриншоты").get("lesson.json"));
+        ObjectNode anonymization = lesson.putObject("anonymization");
+        anonymization.put("status", "done");
+        anonymization.put("updatedAt", "2026-12-19T12:00:00.000Z");
+        assertThatCode(() -> validator.validate(lesson)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void rejectsInvalidAnonymizationStatus() throws Exception {
+        ObjectNode lesson = (ObjectNode) mapper.readTree(TestPackages.screenshotLessonFiles("shot-anon-bad", "Скриншоты").get("lesson.json"));
+        lesson.putObject("anonymization").put("status", "wip");
+        assertThatThrownBy(() -> validator.validate(lesson))
+                .isInstanceOf(PackageException.class)
+                .hasMessageContaining("anonymization.status");
+    }
 }
