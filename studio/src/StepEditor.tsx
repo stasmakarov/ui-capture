@@ -303,6 +303,19 @@ export function StepEditor({
           Картинки не обезличиваются автоматически: студия не распознаёт и не скрывает текст на скриншотах.
         </p>
       )}
+      <label className="check shot-sensitive">
+        <input
+          type="checkbox"
+          checked={lesson.meta.containsSensitiveData !== false}
+          onChange={(event) => {
+            commitLesson({
+              ...lesson,
+              meta: { ...lesson.meta, containsSensitiveData: event.target.checked },
+            })
+          }}
+        />
+        Содержатся конфиденциальные данные
+      </label>
       {screenshotLesson && (
         <label className="field shot-threshold">
           <span>Порог прохождения, %</span>

@@ -979,6 +979,12 @@ export function getVideoSliceState(sessionId: string): VideoSliceEvent {
   return sliceEvent(session.slice)
 }
 
+export function cancelVideoSlice(sessionId: string): VideoSliceEvent {
+  const session = requireReadySession(sessionId)
+  abortSliceJob(session, 'cancelled')
+  return sliceEvent(session.slice)
+}
+
 export function subscribeVideoSessionEvents(
   sessionId: string,
   listener: (event: VideoSliceEvent) => void,

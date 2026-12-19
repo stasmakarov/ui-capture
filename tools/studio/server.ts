@@ -78,6 +78,7 @@ import {
   startVideoSessionRuntime,
   startVideoSlice,
   subscribeVideoSessionEvents,
+  cancelVideoSlice,
 } from './videoLesson.ts'
 
 export { loadInpageScript }
@@ -280,6 +281,8 @@ async function lessonList(lessonsDir: string) {
       autoStepRatio: lesson.meta.autoStepRatio,
       sourceKind: lesson.meta.sourceKind ?? 'recording',
       courseId: lesson.meta.courseId,
+      containsSensitiveData: lesson.meta.containsSensitiveData,
+      importSourceKind: lesson.meta.importSource?.kind,
       published: await isLessonPublished(lessonsDir, lesson.id),
       transcribing: pending,
       anonymizationStatus: anonymizationStatusOf(lesson),
@@ -747,6 +750,10 @@ async function handleApi(
     if (request.method === 'POST' && rest === 'slice') {
       const started = startVideoSlice(sessionId, JSON.parse(await readBody(request, 1_000_000)))
       sendJson(response, 202, started)
+      return
+    }
+    if (request.method === 'POST' && rest === 'cancel') {
+      sendJson(response, 200, cancelVideoSlice(sessionId))
       return
     }
     if (request.method === 'GET' && rest === 'events') {

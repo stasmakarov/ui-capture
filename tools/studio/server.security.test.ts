@@ -95,6 +95,7 @@ describe('локальный сервер студии', () => {
       ['POST', 'api/lessons/from-screenshots'],
       ['POST', 'api/video-sessions'],
       ['POST', 'api/video-sessions/123e4567-e89b-42d3-a456-426614174000/slice'],
+      ['POST', 'api/video-sessions/123e4567-e89b-42d3-a456-426614174000/cancel'],
       ['POST', 'api/video-sessions/123e4567-e89b-42d3-a456-426614174000/lesson'],
       ['POST', 'api/video-sessions/123e4567-e89b-42d3-a456-426614174000/frame'],
       ['DELETE', 'api/video-sessions/123e4567-e89b-42d3-a456-426614174000'],

@@ -3,7 +3,7 @@ const SECRET_HEADER = 'X-Studio-Secret'
 let pending: Promise<string> | null = null
 
 /** Секрет этого запуска студии. Его отдаёт только локальная страница студии. */
-function studioSecret(): Promise<string> {
+export function studioSecret(): Promise<string> {
   if (!pending) {
     pending = fetch('/api/session')
       .then(async (response) => {
