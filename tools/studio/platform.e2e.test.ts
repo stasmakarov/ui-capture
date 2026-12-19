@@ -82,6 +82,8 @@ describe.skipIf(!platformUrl)('платформа: студия публикуе
     await tab.setViewportSize({ width: 1280, height: 860 })
     await shot(tab, '04-studio-linked')
     await publish.click()
+    await tab.getByTestId('anonymize-guard').waitFor()
+    await tab.getByRole('button', { name: 'Отправить как есть' }).click()
     await tab.getByTestId('platform-notice').waitFor({ timeout: 120000 })
     expect(await tab.getByTestId('platform-notice').innerText()).toContain('черновиком')
     await shot(tab, '05-studio-published')

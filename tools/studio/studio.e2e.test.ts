@@ -152,9 +152,12 @@ describe('студия', () => {
       await page.getByRole('button', { name: 'К каталогу' }).click()
       await page.getByRole('heading', { name: 'Уроки' }).waitFor()
       await page.screenshot({ path: path.join(shots, '08-catalog.png') })
+      await page.getByRole('button', { name: 'Скачать trainer.html' }).click()
+      await page.getByTestId('anonymize-guard').waitFor()
+      await page.getByRole('heading', { name: 'Урок ещё не обезличен' }).waitFor()
       const [exported] = await Promise.all([
         page.waitForResponse((response) => response.url().includes('/api/export')),
-        page.getByRole('button', { name: 'Скачать trainer.html' }).click(),
+        page.getByTestId('anonymize-guard-as-is').click(),
       ])
       expect(exported.ok()).toBe(true)
       const trainer = await readFile(path.join(lessons, 'trainer.html'), 'utf8')

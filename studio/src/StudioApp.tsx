@@ -6,13 +6,22 @@ import { normalizeStartUrl } from '../../shared/startUrl.ts'
 import { mergeAutoNarrationBaseline, pendingForLesson } from '../../shared/transcribeUi.ts'
 import { sliceRecording, type StepMark } from './sliceAudio.ts'
 import { downloadLabel } from '../../tools/studio/downloadProgress.ts'
+import { AnonymizeGuardDialog } from './AnonymizeGuardDialog.tsx'
+import { AnonymizerView } from './AnonymizerView.tsx'
+import {
+  anonymizationBadgeLabel,
+  anonymizationBadgeTone,
+  anonymizeActionLabel,
+  pendingAnonymizeIds,
+  shouldGuardAnonymize,
+} from './anonymizerUi.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { NewScreenshotLesson } from './NewScreenshotLesson.tsx'
 import { StepEditor } from './StepEditor.tsx'
 import { studioFetch } from './studioApi.ts'
 import './studio.css'
 
-type View = 'catalog' | 'new' | 'recording' | 'preview' | 'editor'
+type View = 'catalog' | 'new' | 'recording' | 'preview' | 'editor' | 'anonymize'
 type CaptureMode = 'auto' | 'dom' | 'screenshot'
 type CatalogItem = {
   id: string
@@ -29,6 +38,7 @@ type PrivacyAction =
   | { kind: 'publish'; id: string }
   | { kind: 'package'; id: string }
   | { kind: 'trainer'; ids: string[] }
+type AnonymizeGuard = PrivacyAction
 type InterruptedCapture = { id: string; title: string; screens: number; steps: number; capturedAt: string; url: string }
 type TranscribeStatus = 'queued' | 'running' | 'done' | 'skipped' | 'error'
 type StepTranscribeState = { status: TranscribeStatus; error?: string; updatedAt?: number }
@@ -92,6 +102,9 @@ export function StudioApp() {
   const [transcribe, setTranscribe] = useState<Record<string, Record<string, StepTranscribeState>>>({})
   const [publishConfirm, setPublishConfirm] = useState<string | null>(null)
   const [privacyConfirm, setPrivacyConfirm] = useState<PrivacyAction | null>(null)
+  const [anonymizeGuard, setAnonymizeGuard] = useState<AnonymizeGuard | null>(null)
+  const [anonymizeId, setAnonymizeId] = useState<string | null>(null)
+  const [anonymizeReturn, setAnonymizeReturn] = useState<'catalog' | 'editor'>('catalog')
   const [createKind, setCreateKind] = useState<'record' | 'screenshots'>('record')
   const [oneDriveOpen, setOneDriveOpen] = useState(false)
   const [pendingNarration, setPendingNarration] = useState<Record<string, string>>({})
@@ -190,12 +203,23 @@ export function StudioApp() {
     void loadTranscription(id)
   }
 
+  function lessonAnonymizationStatus(id: string) {
+    return catalogItem(id)?.anonymizationStatus
+  }
+
+  function openAnonymizer(id: string, from: 'catalog' | 'editor') {
+    setError(null)
+    setAnonymizeId(id)
+    setAnonymizeReturn(from)
+    setView('anonymize')
+  }
+
   function requestPublish(id: string) {
-    if (isScreenshotCatalogItem(id)) {
-      setPrivacyConfirm({ kind: 'publish', id })
+    if (shouldGuardAnonymize(lessonAnonymizationStatus(id))) {
+      setAnonymizeGuard({ kind: 'publish', id })
       return
     }
-    continuePublish(id)
+    continueAfterAnonymizeGuard({ kind: 'publish', id })
   }
 
   function continuePublish(id: string) {
@@ -204,20 +228,57 @@ export function StudioApp() {
   }
 
   function requestPackage(id: string) {
-    if (isScreenshotCatalogItem(id)) {
-      setPrivacyConfirm({ kind: 'package', id })
+    if (shouldGuardAnonymize(lessonAnonymizationStatus(id))) {
+      setAnonymizeGuard({ kind: 'package', id })
       return
     }
-    window.location.href = `/api/lessons/${id}/package`
+    continueAfterAnonymizeGuard({ kind: 'package', id })
   }
 
   function requestTrainerExport() {
     const ids = selected.length ? selected : catalog.map((item) => item.id)
-    if (ids.some((id) => isScreenshotCatalogItem(id))) {
-      setPrivacyConfirm({ kind: 'trainer', ids })
+    if (pendingAnonymizeIds(ids, lessonAnonymizationStatus).length > 0) {
+      setAnonymizeGuard({ kind: 'trainer', ids })
       return
     }
-    void downloadTrainer(ids)
+    continueAfterAnonymizeGuard({ kind: 'trainer', ids })
+  }
+
+  function continueAfterAnonymizeGuard(action: PrivacyAction, skipScreenshotPrivacy = false) {
+    if (action.kind === 'publish') {
+      if (!skipScreenshotPrivacy && isScreenshotCatalogItem(action.id)) {
+        setPrivacyConfirm(action)
+        return
+      }
+      continuePublish(action.id)
+      return
+    }
+    if (action.kind === 'package') {
+      if (!skipScreenshotPrivacy && isScreenshotCatalogItem(action.id)) {
+        setPrivacyConfirm(action)
+        return
+      }
+      window.location.href = `/api/lessons/${action.id}/package`
+      return
+    }
+    if (!skipScreenshotPrivacy && action.ids.some((id) => isScreenshotCatalogItem(id))) {
+      setPrivacyConfirm(action)
+      return
+    }
+    void downloadTrainer(action.ids)
+  }
+
+  function proceedAnonymizeGuard(action: AnonymizeGuard) {
+    setAnonymizeGuard(null)
+    const ids = action.kind === 'trainer' ? action.ids : [action.id]
+    continueAfterAnonymizeGuard(action, ids.some((id) => isScreenshotCatalogItem(id)))
+  }
+
+  function startAnonymizeFromGuard(action: AnonymizeGuard) {
+    const ids = action.kind === 'trainer' ? action.ids : [action.id]
+    const pending = pendingAnonymizeIds(ids, lessonAnonymizationStatus)
+    setAnonymizeGuard(null)
+    if (pending[0]) openAnonymizer(pending[0], 'catalog')
   }
 
   async function downloadTrainer(ids: string[]) {
@@ -401,6 +462,7 @@ export function StudioApp() {
             onNew={() => { setError(null); setCreateKind('record'); setView('new') }}
             onOpen={(id) => { setPreviewId(id); setView('preview'); void loadTranscription(id) }}
             onEdit={async (id) => { await openEditor(id) }}
+            onAnonymize={(id) => openAnonymizer(id, 'catalog')}
             onDelete={(item) => setPendingDelete(item)}
             onPackage={(id) => { requestPackage(id) }}
             platformConnected={platform.connected}
@@ -603,6 +665,62 @@ export function StudioApp() {
                 setError(payload.error ?? 'Не удалось распознать')
               }
             }}
+            anonymizationStatus={catalogItem(editor.id)?.anonymizationStatus ?? editor.anonymization?.status}
+            onAnonymize={async () => {
+              if (dirty) {
+                const response = await studioFetch(`/api/lessons/${editor.id}`, {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(editor),
+                })
+                if (!response.ok) {
+                  const payload = await response.json() as { error?: string }
+                  setError(payload.error ?? 'Не удалось сохранить')
+                  return
+                }
+                const saved = await response.json() as Lesson
+                clearLocalEdits()
+                setEditor(saved)
+                setBaseline(JSON.stringify(saved))
+                await reload()
+              }
+              openAnonymizer(editor.id, 'editor')
+            }}
+          />
+        )}
+        {view === 'anonymize' && anonymizeId && (
+          <AnonymizerView
+            lessonId={anonymizeId}
+            onBack={() => {
+              if (anonymizeReturn === 'editor') void openEditor(anonymizeId)
+              else setView('catalog')
+            }}
+            onApplied={async (lesson) => {
+              await reload()
+              setNotice(`Урок «${lesson.title}» обезличен`)
+              if (anonymizeReturn === 'editor') {
+                clearLocalEdits()
+                setPendingNarration({})
+                setEditor(lesson)
+                setBaseline(JSON.stringify(lesson))
+                setView('editor')
+                return
+              }
+              setView('catalog')
+            }}
+            onMarkedClean={async (lesson) => {
+              await reload()
+              setNotice(`Урок «${lesson.title}»: реальных данных нет`)
+              if (anonymizeReturn === 'editor') {
+                clearLocalEdits()
+                setPendingNarration({})
+                setEditor(lesson)
+                setBaseline(JSON.stringify(lesson))
+                setView('editor')
+                return
+              }
+              setView('catalog')
+            }}
           />
         )}
         {pendingDelete && (
@@ -617,6 +735,22 @@ export function StudioApp() {
               setPendingDelete(null)
               await reload()
             }}
+          />
+        )}
+        {anonymizeGuard && (
+          <AnonymizeGuardDialog
+            kind={anonymizeGuard.kind}
+            pendingTitles={pendingAnonymizeIds(
+              anonymizeGuard.kind === 'trainer' ? anonymizeGuard.ids : [anonymizeGuard.id],
+              lessonAnonymizationStatus,
+            ).map((id) => catalogItem(id)?.title ?? id)}
+            hasAudio={(anonymizeGuard.kind === 'trainer' ? anonymizeGuard.ids : [anonymizeGuard.id])
+              .some((id) => catalogItem(id)?.hasAudio)}
+            screenshotLessons={(anonymizeGuard.kind === 'trainer' ? anonymizeGuard.ids : [anonymizeGuard.id])
+              .some((id) => isScreenshotCatalogItem(id))}
+            onCancel={() => setAnonymizeGuard(null)}
+            onProceed={() => proceedAnonymizeGuard(anonymizeGuard)}
+            onAnonymize={() => startAnonymizeFromGuard(anonymizeGuard)}
           />
         )}
         {privacyConfirm && (
@@ -725,7 +859,7 @@ function TranscribeSummary({ lessonId, states }: { lessonId: string; states: Rec
   )
 }
 
-function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, selected, whisper, browsers, onWhisper, onError, onBrowsers, onSelect, onNew, onOpen, onEdit, onDelete, onDownload, onPackage, onImport, platformConnected, publishing, onPublish, transcribe }: {
+function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, selected, whisper, browsers, onWhisper, onError, onBrowsers, onSelect, onNew, onOpen, onEdit, onAnonymize, onDelete, onDownload, onPackage, onImport, platformConnected, publishing, onPublish, transcribe }: {
   items: CatalogItem[]
   recoveries: InterruptedCapture[]
   recoveryBusy: string | null
@@ -741,6 +875,7 @@ function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, select
   onNew: () => void
   onOpen: (id: string) => void
   onEdit: (id: string) => void
+  onAnonymize: (id: string) => void
   onDelete: (item: CatalogItem) => void
   onDownload: () => void
   onPackage: (id: string) => void
@@ -813,8 +948,19 @@ function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, select
             <h2>{item.title}</h2>
             <p>{item.description}</p>
             <p className="meta">{item.screens} экр. · {item.steps} шаг.{item.sourceKind === 'screenshots' ? ' · скриншоты' : ''}{transcribeBadge(item, transcribe)}</p>
+            <p>
+              <span
+                className={`anon-badge ${anonymizationBadgeTone(item.anonymizationStatus)}`}
+                data-testid={`anonymize-status-${item.id}`}
+              >
+                {anonymizationBadgeLabel(item.anonymizationStatus)}
+              </span>
+            </p>
             <div className="row">
               <button type="button" className="tertiary" onClick={() => onOpen(item.id)}>Открыть</button>
+              <button type="button" className="tertiary" data-testid={`anonymize-${item.id}`} onClick={() => onAnonymize(item.id)}>
+                {anonymizeActionLabel(item.anonymizationStatus)}
+              </button>
               <button type="button" className="tertiary" onClick={() => onPackage(item.id)}>Пакет</button>
               {platformConnected && (
                 <button type="button" className="primary" data-testid={`publish-${item.id}`} disabled={publishing !== null} onClick={() => onPublish(item.id)}>
