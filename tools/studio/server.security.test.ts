@@ -92,6 +92,10 @@ describe('локальный сервер студии', () => {
 
     const mutating = [
       ['POST', 'api/import'],
+      ['POST', 'api/lessons/from-screenshots'],
+      ['POST', 'api/lessons/demo/screens'],
+      ['PUT', 'api/lessons/demo/screens/s1/image'],
+      ['DELETE', 'api/lessons/demo/screens/s1'],
       ['DELETE', 'api/lessons/demo'],
       ['POST', 'api/lessons/demo/publish'],
       ['POST', 'api/platform/link'],

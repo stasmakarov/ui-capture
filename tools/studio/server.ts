@@ -25,6 +25,14 @@ import { configureTranscribeQueue, transcribeQueue } from './transcribeQueue.ts'
 import { downloadWhisper, onWhisperStatus, refreshWhisperModelBytes, whisperModelDir, whisperStatus } from './transcribe.ts'
 import { loadInpageScript } from '../capture/inpageBundle.ts'
 import { handlePresence, sendJson, studioVersionOf } from './presence.ts'
+import {
+  ScreenshotLessonError,
+  deleteScreenshotScreen,
+  handleAddScreensMultipart,
+  handleCreateFromScreenshotsMultipart,
+  handleReplaceScreenMultipart,
+  readMultipart,
+} from './screenshotLesson.ts'
 
 export { loadInpageScript }
 
@@ -218,6 +226,7 @@ async function lessonList(lessonsDir: string) {
       screens: lesson.screens.length,
       steps: lesson.steps.length,
       autoStepRatio: lesson.meta.autoStepRatio,
+      sourceKind: lesson.meta.sourceKind ?? 'recording',
       transcribing: pending,
     })
   }
@@ -321,6 +330,10 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
       response.writeHead(404)
       response.end('not found')
     } catch (error) {
+      if (error instanceof ScreenshotLessonError) {
+        sendJson(response, error.status, { error: error.message })
+        return
+      }
       log.error('Ошибка запроса', { method: request.method, path: request.url, error })
       sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
     }
@@ -531,6 +544,12 @@ async function handleApi(
     sendJson(response, 200, await lessonList(lessonsDir))
     return
   }
+  if (request.method === 'POST' && url.pathname === '/api/lessons/from-screenshots') {
+    const form = await readMultipart(request)
+    const lesson = await handleCreateFromScreenshotsMultipart(lessonsDir, form)
+    sendJson(response, 201, lesson)
+    return
+  }
   if (request.method === 'POST' && url.pathname === '/api/import') {
     const lesson = await importLessonPackage(new Uint8Array(await readRaw(request)), lessonsDir)
     await writeCatalog(lessonsDir)
@@ -600,6 +619,39 @@ async function handleApi(
     }
     if (request.method === 'GET' && rest === '/transcription') {
       sendJson(response, 200, transcribeQueue().snapshot(id))
+      return
+    }
+    if (request.method === 'POST' && rest === '/screens') {
+      const form = await readMultipart(request)
+      const lesson = await handleAddScreensMultipart(lessonsDir, id, form)
+      sendJson(response, 200, lesson)
+      return
+    }
+    const screenImageMatch = rest.match(/^\/screens\/([^/]+)\/image$/)
+    if (request.method === 'PUT' && screenImageMatch) {
+      let screenId = ''
+      try {
+        screenId = decodeURIComponent(screenImageMatch[1] ?? '')
+      } catch {
+        sendJson(response, 400, { error: 'Некорректный идентификатор экрана' })
+        return
+      }
+      const form = await readMultipart(request)
+      const lesson = await handleReplaceScreenMultipart(lessonsDir, id, screenId, form)
+      sendJson(response, 200, lesson)
+      return
+    }
+    const screenDeleteMatch = rest.match(/^\/screens\/([^/]+)$/)
+    if (request.method === 'DELETE' && screenDeleteMatch) {
+      let screenId = ''
+      try {
+        screenId = decodeURIComponent(screenDeleteMatch[1] ?? '')
+      } catch {
+        sendJson(response, 400, { error: 'Некорректный идентификатор экрана' })
+        return
+      }
+      const lesson = await deleteScreenshotScreen(lessonsDir, id, screenId)
+      sendJson(response, 200, lesson)
       return
     }
   }
