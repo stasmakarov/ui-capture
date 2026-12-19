@@ -62,8 +62,10 @@ import {
   splitLessonOnDisk,
 } from './lessonSplitMerge.ts'
 import { FfmpegError } from './ffmpeg.ts'
+import { VideoFramesError } from './videoFrames.ts'
 import {
   VideoLessonError,
+  createLessonFromVideoSession,
   createVideoSessionFromRequest,
   deleteVideoSession,
   extractPreviewFrame,
@@ -71,8 +73,11 @@ import {
   getVideoSession,
   isVideoSessionId,
   readConfiguredFfmpegPath,
+  readExtractedFrame,
   shutdownVideoSessions,
   startVideoSessionRuntime,
+  startVideoSlice,
+  subscribeVideoSessionEvents,
 } from './videoLesson.ts'
 
 export { loadInpageScript }
@@ -389,6 +394,7 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
         || error instanceof AnonymizerHttpError
         || error instanceof LessonSplitMergeError
         || error instanceof VideoLessonError
+        || error instanceof VideoFramesError
         || error instanceof FfmpegError
       ) {
         sendJson(response, error.status, { error: error.message, ...(error instanceof LessonSplitMergeError && error.details ? error.details : {}) })
@@ -666,7 +672,7 @@ async function handleApi(
     sendJson(response, 201, created)
     return
   }
-  const videoSessionMatch = url.pathname.match(/^\/api\/video-sessions\/([^/]+)(?:\/(frame))?$/)
+  const videoSessionMatch = url.pathname.match(/^\/api\/video-sessions\/([^/]+)(?:\/(.*))?$/)
   if (videoSessionMatch) {
     let sessionId = ''
     try {
@@ -683,19 +689,88 @@ async function handleApi(
       sendJson(response, 400, { error: 'Некорректный идентификатор сессии' })
       return
     }
-    const frame = videoSessionMatch[2] === 'frame'
-    if (request.method === 'GET' && !frame) {
+    const rest = videoSessionMatch[2] ?? ''
+    if (request.method === 'GET' && rest === '') {
       sendJson(response, 200, getVideoSession(sessionId))
       return
     }
-    if (request.method === 'GET' && frame) {
+    if (request.method === 'GET' && rest === 'frame') {
       const rawT = url.searchParams.get('t')
       const tMs = rawT === null || rawT === '' ? 0 : Number(rawT)
-      const preview = await extractPreviewFrame(sessionId, tMs)
+      const processed = url.searchParams.get('processed') === '1' || url.searchParams.get('processed') === 'true'
+      const cropRaw = url.searchParams.get('crop')
+      const masksRaw = url.searchParams.get('masks')
+      let crop: unknown
+      let masks: unknown
+      try {
+        crop = cropRaw ? JSON.parse(cropRaw) as unknown : undefined
+        masks = masksRaw ? JSON.parse(masksRaw) as unknown : undefined
+      } catch {
+        sendJson(response, 400, { error: 'Некорректные параметры crop/masks' })
+        return
+      }
+      const preview = await extractPreviewFrame(sessionId, tMs, {
+        processed,
+        crop,
+        masks,
+        format: processed ? 'png' : 'jpeg',
+      })
       sendBytes(response, 200, preview.bytes, preview.contentType)
       return
     }
-    if (request.method === 'DELETE' && !frame) {
+    if (request.method === 'POST' && rest === 'frame') {
+      const body = JSON.parse(await readBody(request, 1_000_000)) as {
+        tMs?: unknown
+        t?: unknown
+        crop?: unknown
+        masks?: unknown
+        format?: unknown
+      }
+      const tMs = Number(body.tMs ?? body.t ?? 0)
+      const format = body.format === 'jpeg' ? 'jpeg' : 'png'
+      const preview = await extractPreviewFrame(sessionId, tMs, {
+        processed: true,
+        crop: body.crop,
+        masks: body.masks,
+        format,
+      })
+      sendBytes(response, 200, preview.bytes, preview.contentType)
+      return
+    }
+    const extractedFrameMatch = rest.match(/^frames\/([0-9]+)$/)
+    if (request.method === 'GET' && extractedFrameMatch) {
+      const index = Number.parseInt(extractedFrameMatch[1] ?? '', 10)
+      const png = await readExtractedFrame(sessionId, index)
+      sendBytes(response, 200, png, 'image/png')
+      return
+    }
+    if (request.method === 'POST' && rest === 'slice') {
+      const started = startVideoSlice(sessionId, JSON.parse(await readBody(request, 1_000_000)))
+      sendJson(response, 202, started)
+      return
+    }
+    if (request.method === 'GET' && rest === 'events') {
+      response.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+      })
+      const stop = subscribeVideoSessionEvents(sessionId, (event) => {
+        if (!response.writableEnded) response.write(`data: ${JSON.stringify(event)}\n\n`)
+      })
+      request.on('close', stop)
+      return
+    }
+    if (request.method === 'POST' && rest === 'lesson') {
+      const lesson = await createLessonFromVideoSession(
+        sessionId,
+        lessonsDir,
+        JSON.parse(await readBody(request, 1_000_000)),
+      )
+      sendJson(response, 201, lesson)
+      return
+    }
+    if (request.method === 'DELETE' && rest === '') {
       await deleteVideoSession(sessionId)
       sendJson(response, 200, { ok: true })
       return
