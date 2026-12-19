@@ -9,6 +9,7 @@ lerna-debug.log*
 
 node_modules
 dist
+student-portal/dist
 dist-single
 dist-template
 dist-inpage

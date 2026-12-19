@@ -1,0 +1,77 @@
+import { dueTone, formatDueDate, plural, progressPercent, statusBadge } from './format.ts'
+import type { CourseDetail, CourseLesson, LessonMode } from './types.ts'
+
+type CourseViewProps = {
+  course: CourseDetail
+  onBack: () => void
+  onPlay: (lesson: CourseLesson, mode: LessonMode) => void
+}
+
+const MODES: { id: LessonMode; label: string }[] = [
+  { id: 'show', label: 'Покажи' },
+  { id: 'try', label: 'Попробуй' },
+  { id: 'test', label: 'Проверь' },
+]
+
+export function CourseView({ course, onBack, onPlay }: CourseViewProps) {
+  const badge = statusBadge(course.status)
+  const percent = progressPercent(course.completedLessons, course.totalLessons)
+  const due = formatDueDate(course.dueDate)
+  const tone = dueTone(course.dueDate, course.status)
+  const lessons = [...course.lessons].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+
+  return (
+    <main className="page">
+      <button type="button" className="ghost crumb" onClick={onBack}>← Мои курсы</button>
+      <section className="course-hero">
+        <div className="card-top">
+          <div>
+            <p className="lead" style={{ marginBottom: 6 }}>{course.groupName}</p>
+            <h1>Уроки курса</h1>
+            <p className="lead">{course.title}</p>
+          </div>
+          <span className={`badge ${badge.tone}`}>{badge.label}</span>
+        </div>
+        {course.description && <p>{course.description}</p>}
+        <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+          <span style={{ width: `${percent}%` }} />
+        </div>
+        <div className="progress-meta">
+          <span>{course.completedLessons} из {plural(course.totalLessons, 'урока', 'уроков', 'уроков')}</span>
+          {due && <span className={`due ${tone ?? 'normal'}`}>Срок: {due}</span>}
+        </div>
+      </section>
+      <div className="lesson-list">
+        {lessons.map((lesson, index) => (
+          <article key={lesson.lessonId} className="lesson-row">
+            <div className="lesson-index">{index + 1}</div>
+            <div>
+              <h3>{lesson.title}</h3>
+              <p className="lesson-meta">
+                {`${plural(lesson.stepCount ?? 0, 'шаг', 'шага', 'шагов')} · Порог: ${lesson.effectivePassScore}% · ${plural(lesson.attemptCount, 'попытка', 'попытки', 'попыток')}`}
+              </p>
+              <span className={`badge ${lesson.completed ? 'done' : 'idle'}`}>
+                {lesson.completed
+                  ? `Пройден${lesson.bestScore != null ? ` · ${lesson.bestScore}%` : ''}`
+                  : 'Не пройден'}
+              </span>
+            </div>
+            <div className="mode-picker">
+              {MODES.map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  className={mode.id === 'test' ? 'primary' : 'secondary'}
+                  disabled={!lesson.publishedVersionId}
+                  onClick={() => onPlay(lesson, mode.id)}
+                >
+                  {lesson.completed && mode.id === 'test' ? 'Повторить' : mode.label}
+                </button>
+              ))}
+            </div>
+          </article>
+        ))}
+      </div>
+    </main>
+  )
+}

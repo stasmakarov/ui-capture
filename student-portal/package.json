@@ -2,5 +2,16 @@
   "name": "@uitrainer/student-portal",
   "private": true,
   "version": "0.7.0",
-  "description": "Заготовка портала ученика. Экраны и вход — этап M3."
+  "type": "module",
+  "description": "Портал ученика: вход PKCE, курсы, прохождение уроков.",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5174 --strictPort",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 5174 --strictPort"
+  },
+  "dependencies": {
+    "@uitrainer/player": "*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
 }
