@@ -22,8 +22,12 @@ public interface StudentRole {
     @EntityAttributePolicy(entityClass = LessonVersion.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void lessonVersion();
 
+    @EntityPolicy(entityClass = LessonAsset.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = LessonAsset.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void lessonAsset();
+
     @EntityPolicy(entityClass = User.class, actions = EntityPolicyAction.READ)
-    @EntityAttributePolicy(entityClass = User.class, attributes = {"id", "username", "firstName", "lastName"}, action = EntityAttributePolicyAction.VIEW)
+    @EntityAttributePolicy(entityClass = User.class, attributes = {"id", "username", "firstName", "lastName", "email"}, action = EntityAttributePolicyAction.VIEW)
     void user();
 
     @EntityPolicy(entityClass = Course.class, actions = EntityPolicyAction.READ)

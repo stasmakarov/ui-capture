@@ -46,6 +46,9 @@ public class LessonAsset {
     @Column(name = "BYTES", nullable = false)
     private Long bytes;
 
+    @Column(name = "MIME", length = 255)
+    private String mime;
+
     @Column(name = "FILE_", nullable = false, length = 1024)
     private FileRef file;
 
@@ -57,6 +60,8 @@ public class LessonAsset {
     public void setSha256(String sha256) { this.sha256 = sha256; }
     public Long getBytes() { return bytes; }
     public void setBytes(Long bytes) { this.bytes = bytes; }
+    public String getMime() { return mime; }
+    public void setMime(String mime) { this.mime = mime; }
     public FileRef getFile() { return file; }
     public void setFile(FileRef file) { this.file = file; }
 
