@@ -128,6 +128,7 @@ public class LessonImportService {
             asset.setPath(file.getKey());
             asset.setSha256(LessonPackageReader.sha256(file.getValue()));
             asset.setBytes((long) file.getValue().length);
+            asset.setMime(LessonAssetMime.of(file.getKey()));
             asset.setFile(ref);
             children.add(asset);
         }
