@@ -39,6 +39,8 @@ export type CourseLesson = {
 
 export type CourseDetail = CourseSummary & {
   lessons: CourseLesson[]
+  courseRevisionId?: string | null
+  courseRevisionNumber?: number | null
 }
 
 export type RecentAttempt = {
