@@ -52,6 +52,8 @@
             <textField id="codeField" property="code"/>
             <textArea id="descriptionField" height="9.5em" property="description"/>
             <entityComboBox id="ownerField" property="owner" itemsContainer="usersDc"/>
+            <radioButtonGroup id="containsSensitiveDataField" property="containsSensitiveData" dataContainer="courseDc"
+                              required="true" colspan="2"/>
             <radioButtonGroup id="sharingField" property="sharing" dataContainer="courseDc" colspan="2"/>
         </formLayout>
         <h4 id="authorsTitle" text="msg://authors"/>

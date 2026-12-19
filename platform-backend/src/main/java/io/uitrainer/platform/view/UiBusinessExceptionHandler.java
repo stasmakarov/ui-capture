@@ -5,6 +5,7 @@ import io.jmix.flowui.Notifications;
 import io.jmix.flowui.exception.AbstractUiExceptionHandler;
 import io.uitrainer.platform.service.AccessException;
 import io.uitrainer.platform.service.ConflictException;
+import io.uitrainer.platform.service.ValidationException;
 import jakarta.persistence.PersistenceException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
@@ -18,6 +19,7 @@ public class UiBusinessExceptionHandler extends AbstractUiExceptionHandler {
 
     public UiBusinessExceptionHandler(Notifications notifications) {
         super(ConflictException.class.getName(), AccessDeniedException.class.getName(), AccessException.class.getName(),
+                ValidationException.class.getName(),
                 DataIntegrityViolationException.class.getName(), PersistenceException.class.getName());
         this.notifications = notifications;
     }

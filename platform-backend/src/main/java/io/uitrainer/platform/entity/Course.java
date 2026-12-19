@@ -56,6 +56,13 @@ public class Course {
     @Column(name = "SHARING", nullable = false, length = 20)
     private String sharing = CourseSharing.NONE.getId();
 
+    /**
+     * {@code null} — «не задано» (курсы, созданные до появления признака).
+     * При создании и сохранении через форму или API значение обязательно: {@code true} или {@code false}.
+     */
+    @Column(name = "CONTAINS_SENSITIVE_DATA")
+    private Boolean containsSensitiveData;
+
     @Composition
     @OnDelete(DeletePolicy.CASCADE)
     @OneToMany(mappedBy = "course")
@@ -85,6 +92,8 @@ public class Course {
     public void setOwner(User owner) { this.owner = owner; }
     public CourseSharing getSharing() { return sharing == null ? null : CourseSharing.fromId(sharing); }
     public void setSharing(CourseSharing sharing) { this.sharing = sharing == null ? null : sharing.getId(); }
+    public Boolean getContainsSensitiveData() { return containsSensitiveData; }
+    public void setContainsSensitiveData(Boolean containsSensitiveData) { this.containsSensitiveData = containsSensitiveData; }
     public List<CourseCoauthor> getCoauthors() { return coauthors; }
     public void setCoauthors(List<CourseCoauthor> coauthors) { this.coauthors = coauthors; }
     public List<CourseSharedWith> getSharedWith() { return sharedWith; }

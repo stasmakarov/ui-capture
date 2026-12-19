@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { openPackage } from '../package/lessonPackage.ts'
-import { exchangeTicket, publicLink, publishLesson, readPlatformLink } from './platform.ts'
+import { exchangeTicket, listPlatformCourses, parseContainsSensitiveData, parsePlatformCourse, parsePlatformCourses, publicLink, publishLesson, readPlatformLink } from './platform.ts'
 import { platformFile } from './platformFile.ts'
 
 type Seen = { url: string; headers: IncomingMessage['headers']; body: Buffer }
@@ -31,7 +31,20 @@ describe('студия ↔ платформа', () => {
         if (request.url === '/api/studio/exchange') {
           const ticket = (JSON.parse(body.toString()) as { ticket: string }).ticket
           if (ticket !== 'uictk_good') { response.statusCode = 403; response.end(JSON.stringify({ error: 'Тикет уже использован' })); return }
-          response.end(JSON.stringify({ token: 'uicst_secret-token', username: 'trainer', displayName: 'Тренер Иванова', courseId: 'c-1', courseTitle: 'Демо', expiresAt: null }))
+          response.end(JSON.stringify({ token: 'uicst_secret-token', username: 'trainer', displayName: 'Тренер Иванова', courseId: 'c-1', courseTitle: 'Демо', containsSensitiveData: true, expiresAt: null }))
+          return
+        }
+        if (request.url === '/api/studio/courses') {
+          if (request.headers.authorization !== 'Bearer uicst_secret-token') { response.statusCode = 401; response.end(JSON.stringify({ error: 'Нужен токен' })); return }
+          response.end(JSON.stringify([
+            { id: 'c-1', title: 'Демо', code: 'demo', description: null, containsSensitiveData: true },
+            { id: 'c-legacy', title: 'Старый', code: 'old', containsSensitiveData: null },
+            { id: 'c-open', title: 'Открытый', code: 'open', containsSensitiveData: false },
+          ]))
+          return
+        }
+        if (request.url === '/api/studio/courses/c-1') {
+          response.end(JSON.stringify({ id: 'c-1', title: 'Демо', code: 'demo', containsSensitiveData: true }))
           return
         }
         if (request.url === '/api/lessons/import') {
@@ -59,6 +72,7 @@ describe('студия ↔ платформа', () => {
     const link = await exchangeTicket(lessonsDir, `${server}/`, 'uictk_good', 'c-1')
     expect(link.server).toBe(server)
     expect(link.courseId).toBe('c-1')
+    expect(link.containsSensitiveData).toBe(true)
     const stored = await readPlatformLink(lessonsDir)
     expect(stored?.token).toBe('uicst_secret-token')
     expect(stored?.displayName).toBe('Тренер Иванова')
@@ -70,7 +84,26 @@ describe('студия ↔ платформа', () => {
     const published = publicLink(stored)
     expect(JSON.stringify(published)).not.toContain('secret-token')
     expect(JSON.stringify(published)).not.toContain('tokenPrefix')
-    expect(published).toMatchObject({ connected: true, displayName: 'Тренер Иванова', username: 'trainer' })
+    expect(published).toMatchObject({ connected: true, displayName: 'Тренер Иванова', username: 'trainer', containsSensitiveData: true })
+  })
+
+  it('читает containsSensitiveData курса и отдаёт список курсов платформы', async () => {
+    expect(parseContainsSensitiveData(true)).toBe(true)
+    expect(parseContainsSensitiveData(false)).toBe(false)
+    expect(parseContainsSensitiveData(null)).toBeNull()
+    expect(parseContainsSensitiveData(undefined)).toBeNull()
+    expect(parsePlatformCourse({ id: 'c-legacy', title: 'Старый', containsSensitiveData: null }).containsSensitiveData).toBeNull()
+    expect(parsePlatformCourses({ courses: [{ id: 'c-open', title: 'Открытый', containsSensitiveData: false }] })[0]?.containsSensitiveData).toBe(false)
+    const stored = await readPlatformLink(lessonsDir)
+    expect(stored?.containsSensitiveData).toBe(true)
+    const courses = await listPlatformCourses(lessonsDir)
+    expect(courses).toEqual([
+      { id: 'c-1', title: 'Демо', code: 'demo', description: null, containsSensitiveData: true },
+      { id: 'c-legacy', title: 'Старый', code: 'old', description: null, containsSensitiveData: null },
+      { id: 'c-open', title: 'Открытый', code: 'open', description: null, containsSensitiveData: false },
+    ])
+    const request = seen.find((item) => item.url === '/api/studio/courses')
+    expect(request?.headers.authorization).toBe('Bearer uicst_secret-token')
   })
 
   it('«Опубликовать на сервер» отправляет проверяемый .lesson.zip с Bearer-токеном и курсом', async () => {

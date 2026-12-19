@@ -34,7 +34,7 @@ import { packHtml } from '../pack/packHtml.ts'
 import { exportLessonPackage, importLessonPackage } from '../package/lessonPackage.ts'
 import { assertRecordingBrowser, chromiumInstalled, detectBrowsers, gostBrowserHint, launchHeadless, rejectClientProfilePath, resolveRecordingRequest, settingsFromSaved, type BrowserId, type BrowserLaunch, type StudioSettings } from './browsers.ts'
 import { createStudioSecret, isLoopbackHost, isMutatingMethod, isStudioLoopbackOrigin, rejectUnauthenticatedMutation } from './localAuth.ts'
-import { exchangeTicket, forgetPlatformLink, migratePlatformFile, normalizeServer, publicLink, publishLesson, readPlatformLink } from './platform.ts'
+import { exchangeTicket, forgetPlatformLink, listPlatformCourses, migratePlatformFile, normalizeServer, publicLink, publishLesson, readPlatformLink } from './platform.ts'
 import { hasDotSegment, isInsideRoot } from './safePath.ts'
 import { attachStepAudio, lessonFile } from './attachAudio.ts'
 import { withLessonLock, writeLessonAtomic } from './lessonLock.ts'
@@ -550,6 +550,10 @@ async function handleApi(
   }
   if (request.method === 'GET' && url.pathname === '/api/platform') {
     sendJson(response, 200, publicLink(await readPlatformLink(lessonsDir)))
+    return
+  }
+  if (request.method === 'GET' && url.pathname === '/api/platform/courses') {
+    sendJson(response, 200, { courses: await listPlatformCourses(lessonsDir) })
     return
   }
   if (request.method === 'DELETE' && url.pathname === '/api/platform') {
