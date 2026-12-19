@@ -51,6 +51,13 @@ function staticDir(): string | undefined {
   return undefined
 }
 
+function bundledFfmpegDir(): string | undefined {
+  const candidates = app.isPackaged
+    ? [path.join(process.resourcesPath, 'ffmpeg')]
+    : [path.join(__dirname, '..', 'ffmpeg')]
+  return candidates.find((dir) => existsSync(dir))
+}
+
 function isPortFree(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const server = net.createServer()
@@ -120,6 +127,8 @@ async function startHttp(current: StudioConfig): Promise<StudioServer> {
     process.on('unhandledRejection', (reason) => log.error('unhandledRejection', reason))
   }
   const dirs = applyDataEnv(current)
+  const ffmpegDir = bundledFfmpegDir()
+  if (ffmpegDir) process.env.UITRAINER_FFMPEG_DIR = ffmpegDir
   lessonsDir = dirs.lessonsDir
   await mkdir(dirs.lessonsDir, { recursive: true })
   await mkdir(dirs.capturesDir, { recursive: true })

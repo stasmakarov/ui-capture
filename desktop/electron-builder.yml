@@ -21,6 +21,16 @@ extraResources:
     to: trainer-template.html
   - from: ../dist-inpage/inpage.js
     to: inpage.js
+  - from: ffmpeg
+    to: ffmpeg
+    filter:
+      - "ffmpeg"
+      - "ffmpeg.exe"
+      - "ffprobe"
+      - "ffprobe.exe"
+      - "LICENSE*"
+      - "NOTICE*"
+      - "README*"
 asarUnpack:
   - "**/node_modules/onnxruntime-node/**"
   - "**/node_modules/sharp/**"

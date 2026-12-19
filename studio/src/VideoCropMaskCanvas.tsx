@@ -70,12 +70,13 @@ export function VideoCropMaskCanvas({
     event.currentTarget.setPointerCapture(event.pointerId)
     const handle = (event.target as HTMLElement).dataset.handle as ResizeHandle | undefined
     const boxId = (event.target as HTMLElement).dataset.box as string | undefined
-    if (handle && boxId) {
+    const hitMatchesTool = Boolean(boxId) && (tool === 'crop' ? boxId === 'crop' : boxId !== 'crop')
+    if (handle && boxId && hitMatchesTool) {
       setDrag({ kind: 'resize', handle, target: boxId })
       if (boxId !== 'crop') onSelectMask(boxId)
       return
     }
-    if (boxId) {
+    if (boxId && hitMatchesTool) {
       const origin = targetRect(boxId)
       if (!origin) return
       setDrag({ kind: 'move', start: point, origin, target: boxId })

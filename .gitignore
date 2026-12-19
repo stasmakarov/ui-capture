@@ -13,6 +13,7 @@ dist-single
 dist-template
 dist-inpage
 desktop/release
+desktop/ffmpeg
 dist-ssr
 src/generated
 .uitrainer
