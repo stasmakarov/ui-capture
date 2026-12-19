@@ -259,9 +259,9 @@ Row-level: `trainer` — `{E}.owner = :current_user` для `Group`, `Course`, `
 
 ## 6. REST API
 
-> **Обновлено по факту реализации (0.6.0):** фактические пути — `/api/lessons/import`, `/api/studio/exchange`, `/api/studio/whoami` (и `/api/studio/releases/win`, `/api/version`), без префикса `/api/v1/...`. Остальные пути ниже — план из исходного дизайна, в 0.6.0 они не реализованы.
+> **Обновлено по факту реализации на `main` (волны Student Portal, PR #54–#60):** студия по-прежнему на `/api/lessons/import`, `/api/studio/exchange`, `/api/studio/whoami`, `/api/version`. Портал ученика реализован на **`/api/v1/**`** (`StudentPortalController`, OAuth2 PKCE, public client `student-portal`). REST перевода групп на новую ревизию в MVP нет — мастер Vaadin `GroupRevisionMigrationView` вызывает `GroupRevisionMigrationService` напрямую; сквозной сценарий портала + миграции покрыт `PortalRevisionMigrationApiTest`.
 
-Аутентификация — Jmix Authorization Server (Spring Authorization Server), JWT (план для портала; в 0.6.0 REST студии работает без сессии и CSRF):
+Аутентификация — Jmix Authorization Server (Spring Authorization Server), JWT:
 - **Портал**: Authorization Code + PKCE, public client `student-portal`, access 15 мин, refresh 8 ч. Учётки — локальные пользователи Jmix (AD/LDAP — позже).
 - **Студия**: персональный `StudioToken` (opaque, хэш в БД, срок, отзыв) в `Authorization: Bearer`; обмен тикета на токен — через `POST /api/studio/exchange`. **Решение:** в MVP — персональный отзываемый токен (выпуск/отзыв тренером в Vaadin, показывается один раз, срок по умолчанию 90 дней). Причины: студия — локальный CLI/страница без пользовательского входа, токен проще и не требует браузерного редиректа на `127.0.0.1`. Device Code flow — после MVP.
 
@@ -294,18 +294,18 @@ Row-level: `trainer` — `{E}.owner = :current_user` для `Group`, `Course`, `
 
 Ручная загрузка `package.zip` — в Vaadin-экране «Уроки».
 
-Портал → платформа (план, не реализовано в 0.6.0):
+Портал → платформа (**реализовано**, `StudentPortalController` + `PortalAuthAndApiTest`, `PortalRevisionMigrationApiTest`):
 | Метод | Путь | Назначение |
 |---|---|---|
 | GET | `/api/v1/me` | профиль, роли |
-| GET | `/api/v1/me/courses` | назначенные курсы (ревизия ученика, статус курса), срок, прогресс |
-| GET | `/api/v1/me/courses/{courseId}` | уроки ревизии ученика по порядку, статус и порог каждого |
-| GET | `/api/v1/lesson-versions/{id}/content` | `lesson.json` с применённым `metaOverride` (ETag = sha+override) |
-| GET | `/api/v1/lesson-versions/{id}/files/{path}` | экраны/аудио/картинки; `Cache-Control: immutable` |
-| POST | `/api/v1/attempts` | старт: `{lessonVersionId, enrollmentId, mode, renderMode, clientId}` |
-| POST | `/api/v1/attempts/{id}/step-results` | пакет `StepResult[]` (`stepId, correct, firstTry, wrongCount, wrongTargetCount, wrongValueCount, hintShown, timeMs`) — без введённых значений |
-| POST | `/api/v1/attempts/{id}/finish` | `{durationMs}`; сервер считает `score`, применяет порог |
-| GET | `/api/v1/me/progress` | сводка |
+| GET | `/api/v1/me/courses` | назначенные курсы (статус, срок `dueDate`, прогресс; просрочка → `OVERDUE`) |
+| GET | `/api/v1/me/courses/{courseId}?groupId=` | уроки **закреплённой** ревизии группы (`courseRevisionNumber`), статус и порог каждого |
+| GET | `/api/v1/lesson-versions/{id}/content` | `lesson.json` (ETag = sha; заголовки `X-Asset-Token` для файлов) |
+| GET | `/api/v1/lesson-versions/{id}/files/{path}` | экраны/аудио/картинки (Bearer или подпись `uid`/`exp`/`sig`; `AssetSignatureService`) |
+| POST | `/api/v1/attempts` | старт: `{lessonVersionId, groupId, mode, renderMode, clientId}`; идемпотентность по `clientId` (`AttemptService`) |
+| POST | `/api/v1/attempts/{id}/step-results` | пакет шагов → `StepResult` |
+| POST | `/api/v1/attempts/{id}/finish` | `{durationMs}` → `score`, `passed`, `LessonCompletion` |
+| GET | `/api/v1/me/progress` | сводка по курсам и недавним попыткам |
 
 ## 7. Портал ученика и прохождение
 
@@ -324,8 +324,8 @@ Row-level: `trainer` — `{E}.owner = :current_user` для `Group`, `Course`, `
 
 1. **M1 — монорепо и схема (≈3–4 ч агента, выполнено в 0.5.0)** Перенос в `studio/`, `player/`, `lesson-schema/` без изменения поведения; **техзадача:** сверить фактические пути экранов/аудио в `lesson.json` и наличие `tools/cli.ts`, `tools/capture/*`, `tools/pack/*` (в просмотренном дереве их нет, а `package.json` на них ссылается); JSON Schema из `lesson.ts`; команда `uitrainer package <id>` → `.lesson.zip`; Docker Compose для dev. *Демо:* старые команды и `trainer.html` работают, пакет валидируется.
 2. **M2 — бэкенд, публикация и ЖЦ урока (≈5–7 ч агента, выполнено в 0.6.0; `metaOverride` и отдельная очередь «На проверке» перенесены в M3 — пока это фильтр статуса в списке)** Jmix-проект, сущности, роли (admin/reviewer/trainer), FileStorage, `StudioToken`, загрузка из студии → черновик, `metaOverride`, очередь «На проверке», одобрение (включая самоодобрение)/отклонение с комментарием, журнал переходов, предпросмотр в Vaadin, выпуск/отзыв токена студии. Сюда же запуск с кнопки «Записать в студии»: `uitrainer://` (одноразовый ticket), запасной путь через `127.0.0.1:44731`, после «Стоп» черновик в выбранный курс (§2.1). *Демо:* записал на Mac → черновик → на проверку → возврат с комментарием → исправленная версия одобрена автором, переход виден в журнале.
-3. **M3 — курсы с ревизиями, портал и прохождение (≈10–14 ч агента)** ЖЦ курса и ревизии с проверкой, «Обновить урок в курсе», Assignment/Enrollment с закреплением ревизии, Authorization Server + PKCE, `student-portal` с `HttpSource`, Attempt/StepResult, пороги. *Демо:* тренер отправляет курс на проверку и публикует, ученик проходит «Проверь»; тренер выпускает ревизию 2 с новой версией урока — начавший ученик доигрывает ревизию 1, новый получает ревизию 2.
-4. **M4 — прогресс, перевод и отчёты (≈7–10 ч агента)** CourseProgress, LessonCompletion, просрочки, мастер перевода на новую ревизию (решения «засчитать»/«пройти заново» по уроку и по ученику), отчёты тренера (группа × уроки, трудные шаги по `wrongCount`/`hintShown`/времени), экспорт CSV, архивация. *Демо:* тренер видит, кто не уложился в срок и где ошибаются, переводит группу на ревизию 2: изменённый урок 3 «засчитать», для одного ученика — «пройти заново».
+3. **M3 — курсы с ревизиями, портал и прохождение (выполнено волной 1 Student Portal, PR #54–#58)** ЖЦ ревизий курса (`CourseRevisionService`, `CourseRevision` / `CourseRevisionLesson`), закрепление ревизии в `GroupCourse` при активации группы (`GroupAssignmentListener`), Authorization Server + PKCE для `student-portal`, REST `/api/v1/**`, попытки `Attempt` / `StepResult` / `LessonCompletion` (`AttemptService`), React-портал с `player/` (`LessonSource`, `HttpSource`, `AttemptReporter`). Тесты: `PortalAuthAndApiTest`, `npm run test:portal:e2e` (`student-portal/e2e/portal.e2e.test.ts`). *Демо закрыто:* ученик проходит «Проверь» через портал; группа остаётся на ревизии 1 после публикации ревизии 2.
+4. **M4 — прогресс, перевод и отчёты (выполнено волной 2 Student Portal, PR #59–#60 и фаза 3)** Прогресс группы с `dueDate` и `OVERDUE` (`GroupProgressService`), мастер перевода `GroupRevisionMigrationView` + `GroupRevisionMigrationService` (CREDIT/RETAKE по уроку и per-student override, аудит `GroupRevisionMigration`), отчёты `TrainerReportView` + `TrainerReportService` (матрица, трудные шаги, CSV через `CsvExport`), Playwright E2E отчётов в CI. Тесты: `CourseRevisionServiceTest`, `GroupRevisionMigrationServiceTest`, `TrainerReportServiceTest`, `PortalRevisionMigrationApiTest`. *Демо закрыто:* перевод группы на ревизию 2 с зачётом/пересдачей и отражением в CSV.
 
 Итого ≈ 25–35 ч работы агента. Плюс на каждый этап ≈1–2 ч человека на ревью и приёмку демо; инфраструктура (хостинг, AD/LDAP) — отдельно.
 
@@ -343,3 +343,29 @@ Row-level: `trainer` — `{E}.owner = :current_user` для `Group`, `Course`, `
 Решения (04.11.2026): хостинг выбирается позже (dev — Docker Compose); ЖЦ урока и курса с обязательной проверкой и самоодобрением; оценка Test = `firstTryCorrect / stepCount`, порог — настройка урока/курса; AD/LDAP — после MVP; храним только результат шага; перенос прогресса при смене версии урока — решение тренера; студия — персональный отзываемый токен; `trainer.html` в MVP собирается только студией.
 
 Открытых вопросов к Станиславу нет. Техническая сверка путей и `tools/*` выполнена в M1, см. `docs/m1-paths.md`.
+
+## 11. Волны Student Portal (статус на `main`)
+
+Краткая карта того, что уже в репозитории после волн 1–2 (см. PR #54–#60 и интеграционный тест `PortalRevisionMigrationApiTest`).
+
+### Волна 1 (PR #54–#58) — портал, попытки, отчётный фундамент
+
+| Область | Реализация | Проверка |
+|---|---|---|
+| Модель прохождения | `Attempt`, `StepResult`, `LessonCompletion`, идемпотентный `clientId` | `AttemptServiceTest`, `PortalAuthAndApiTest` |
+| Сроки и просрочка | `GroupCourse.dueDate`, статус `OVERDUE` в прогрессе группы | `GroupProgressDeadlineTest` |
+| OAuth2 + REST портала | PKCE, JWT, `StudentPortalController` `/api/v1/**`, подписанные URL ассетов | `PortalAuthAndApiTest` |
+| Плеер в портале | `player/src/lessonSource.ts` (`HttpSource`), `attemptReporter.ts` | `npm test`, E2E портала |
+| React-портал | `student-portal/` (Vite, `auth.ts`, `api.ts`, прохождение уроков) | `npm run build:portal`, `npm run test:portal:e2e` |
+| Отчёты тренера (база) | `TrainerReportView`, `TrainerReportService`, CSV, Playwright | `TrainerReportServiceTest`, CI |
+
+### Волна 2 (PR #59–#60, фаза 3) — ревизии курса и миграция группы
+
+| Область | Реализация | Проверка |
+|---|---|---|
+| Ревизии курса | `CourseRevision`, `CourseRevisionLesson`, `CourseRevisionService`, Vaadin `CourseDetailView` | `CourseRevisionServiceTest` |
+| Закрепление ревизии | `GroupCourse.courseRevision` при активации; «живой» состав при `null` | `CourseRevisionServiceTest` (`pinnedGroupKeepsRevisionOne…`) |
+| Миграция группы | `GroupRevisionMigrationService`, мастер `GroupRevisionMigrationView`, `GroupRevisionMigration` | `GroupRevisionMigrationServiceTest` |
+| Сквозной REST-сценарий | Два ученика, pinning, CREDIT/RETAKE, доработка через `/api/v1/attempts` | `PortalRevisionMigrationApiTest` |
+
+Команды верификации из корня монорепозитория: `./platform-backend/gradlew test`; `npx tsc -b`; `npm test`; `npm run build:portal`; `npm run test:portal:e2e`.

@@ -29,6 +29,9 @@ export function CourseView({ course, onBack, onPlay }: CourseViewProps) {
             <p className="lead" style={{ marginBottom: 6 }}>{course.groupName}</p>
             <h1>Уроки курса</h1>
             <p className="lead">{course.title}</p>
+            {course.courseRevisionNumber != null && (
+              <p className="lesson-meta">Ревизия курса №{course.courseRevisionNumber}</p>
+            )}
           </div>
           <span className={`badge ${badge.tone}`}>{badge.label}</span>
         </div>
