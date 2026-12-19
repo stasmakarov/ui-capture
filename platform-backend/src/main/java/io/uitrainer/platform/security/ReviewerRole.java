@@ -42,6 +42,18 @@ public interface ReviewerRole {
     @EntityAttributePolicy(entityClass = User.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void user();
 
+    @EntityPolicy(entityClass = Attempt.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = Attempt.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void attempt();
+
+    @EntityPolicy(entityClass = StepResult.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = StepResult.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void stepResult();
+
+    @EntityPolicy(entityClass = LessonCompletion.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = LessonCompletion.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void lessonCompletion();
+
     @ViewPolicy(viewIds = {PlatformViews.REVIEW_QUEUE, PlatformViews.LESSON_DETAIL, PlatformViews.LESSON_PREVIEW, PlatformViews.COURSE_LIST, PlatformViews.COURSE_DETAIL})
     @MenuPolicy(menuIds = {PlatformViews.REVIEW_QUEUE, PlatformViews.COURSE_LIST})
     void views();

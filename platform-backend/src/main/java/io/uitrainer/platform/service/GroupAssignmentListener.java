@@ -46,6 +46,10 @@ public class GroupAssignmentListener {
             throw new ConflictException(courseAccess.unavailableForGroupMessage(line.getCourse()));
         }
         assertOwner(group);
+        if (line.getPassScoreOverride() != null
+                && (line.getPassScoreOverride() < 0 || line.getPassScoreOverride() > 100)) {
+            throw new ValidationException("Порог прохождения должен быть от 0 до 100");
+        }
         if (entityStates.isNew(line) && (line.getSortOrder() == null || line.getSortOrder() == 0)) {
             line.setSortOrder(nextSortOrder(group, line));
         }
@@ -89,6 +93,16 @@ public class GroupAssignmentListener {
         if (event.getType() == EntityChangedEvent.Type.UPDATED) {
             if (event.getChanges().isChanged("course")) {
                 throw new ConflictException("Нельзя заменить ученика/курс в существующей строке — удалите и добавьте заново");
+            }
+            if (event.getChanges().isChanged("dueDate")) {
+                GroupCourse line = dataManager.unconstrained().load(event.getEntityId())
+                        .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE)
+                                .add("group", FetchPlan.BASE)
+                                .add("course", FetchPlan.BASE))
+                        .one();
+                for (GroupMember member : members(line.getGroup().getId())) {
+                    groupProgress.recalculate(line.getGroup(), member.getStudent(), line.getCourse());
+                }
             }
             return;
         }

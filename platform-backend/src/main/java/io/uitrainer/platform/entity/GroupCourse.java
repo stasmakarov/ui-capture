@@ -7,7 +7,10 @@ import io.jmix.core.metamodel.annotation.DependsOnProperties;
 import io.jmix.core.metamodel.annotation.InstanceName;
 import io.jmix.core.metamodel.annotation.JmixEntity;
 import jakarta.persistence.*;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 @JmixEntity
@@ -40,6 +43,14 @@ public class GroupCourse {
     @Column(name = "SORT_ORDER", nullable = false)
     private Integer sortOrder = 0;
 
+    @Column(name = "DUE_DATE")
+    private LocalDate dueDate;
+
+    @Min(0)
+    @Max(100)
+    @Column(name = "PASS_SCORE_OVERRIDE")
+    private Integer passScoreOverride;
+
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
     public Integer getVersion() { return version; }
@@ -50,6 +61,10 @@ public class GroupCourse {
     public void setCourse(Course course) { this.course = course; }
     public Integer getSortOrder() { return sortOrder; }
     public void setSortOrder(Integer sortOrder) { this.sortOrder = sortOrder; }
+    public LocalDate getDueDate() { return dueDate; }
+    public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+    public Integer getPassScoreOverride() { return passScoreOverride; }
+    public void setPassScoreOverride(Integer passScoreOverride) { this.passScoreOverride = passScoreOverride; }
 
     @InstanceName
     @DependsOnProperties({"course", "sortOrder"})

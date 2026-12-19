@@ -8,6 +8,7 @@ import io.jmix.security.role.annotation.ResourceRole;
 import io.jmix.securitydata.entity.RoleAssignmentEntity;
 import io.jmix.securityflowui.role.annotation.MenuPolicy;
 import io.jmix.securityflowui.role.annotation.ViewPolicy;
+import io.uitrainer.platform.entity.Attempt;
 import io.uitrainer.platform.entity.Course;
 import io.uitrainer.platform.entity.CourseCoauthor;
 import io.uitrainer.platform.entity.CourseSharedWith;
@@ -16,7 +17,9 @@ import io.uitrainer.platform.entity.GroupCourseProgress;
 import io.uitrainer.platform.entity.GroupMember;
 import io.uitrainer.platform.entity.Lesson;
 import io.uitrainer.platform.entity.LessonAttempt;
+import io.uitrainer.platform.entity.LessonCompletion;
 import io.uitrainer.platform.entity.LessonVersion;
+import io.uitrainer.platform.entity.StepResult;
 import io.uitrainer.platform.entity.StudyGroup;
 import io.uitrainer.platform.entity.User;
 
@@ -72,6 +75,18 @@ public interface DirectorRole {
     @EntityPolicy(entityClass = LessonAttempt.class, actions = EntityPolicyAction.READ)
     @EntityAttributePolicy(entityClass = LessonAttempt.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void lessonAttempt();
+
+    @EntityPolicy(entityClass = Attempt.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = Attempt.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void attempt();
+
+    @EntityPolicy(entityClass = StepResult.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = StepResult.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void stepResult();
+
+    @EntityPolicy(entityClass = LessonCompletion.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = LessonCompletion.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void lessonCompletion();
 
     @ViewPolicy(viewIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.TEACHER_COURSES, PlatformViews.COURSE_DETAIL, PlatformViews.COURSE_COAUTHOR_DETAIL, PlatformViews.COURSE_SHARED_WITH_DETAIL, PlatformViews.GROUP_LIST, PlatformViews.GROUP_DETAIL, PlatformViews.GROUP_COURSE_DETAIL, PlatformViews.GROUP_MEMBER_DETAIL})
     @MenuPolicy(menuIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.GROUP_LIST})

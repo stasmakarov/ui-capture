@@ -215,4 +215,16 @@ public final class TestPackages {
     public static byte[] validZip(String id, String title) {
         return zip(id, title, lessonFiles(id, title));
     }
+
+    public static byte[] zipWithPassThreshold(String id, String title, int passThresholdPercent) {
+        Map<String, byte[]> files = lessonFiles(id, title);
+        try {
+            ObjectNode lesson = (ObjectNode) MAPPER.readTree(files.get("lesson.json"));
+            ((ObjectNode) lesson.get("meta")).put("passThresholdPercent", passThresholdPercent);
+            files.put("lesson.json", MAPPER.writerWithDefaultPrettyPrinter().writeValueAsBytes(lesson));
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+        return zip(id, title, files);
+    }
 }

@@ -2,13 +2,16 @@ package io.uitrainer.platform.security;
 
 import io.jmix.security.role.annotation.JpqlRowLevelPolicy;
 import io.jmix.security.role.annotation.RowLevelRole;
+import io.uitrainer.platform.entity.Attempt;
 import io.uitrainer.platform.entity.Course;
 import io.uitrainer.platform.entity.GroupCourse;
 import io.uitrainer.platform.entity.GroupCourseProgress;
 import io.uitrainer.platform.entity.GroupMember;
 import io.uitrainer.platform.entity.Lesson;
 import io.uitrainer.platform.entity.LessonAttempt;
+import io.uitrainer.platform.entity.LessonCompletion;
 import io.uitrainer.platform.entity.LessonVersion;
+import io.uitrainer.platform.entity.StepResult;
 import io.uitrainer.platform.entity.StudyGroup;
 
 /** Ученик видит только опубликованные уроки и их опубликованные версии. */
@@ -21,7 +24,8 @@ public interface StudentPublishedRole {
 
     @JpqlRowLevelPolicy(entityClass = LessonVersion.class, where = "{E}.lesson.status = 'PUBLISHED' and ("
             + "{E}.lesson.publishedVersion.id = {E}.id "
-            + "or {E}.id in (select a.lessonVersion.id from uic_LessonAttempt a where a.student.username = :current_user_username))")
+            + "or {E}.id in (select a.lessonVersion.id from uic_LessonAttempt a where a.student.username = :current_user_username) "
+            + "or {E}.id in (select a.lessonVersion.id from uic_Attempt a where a.student.username = :current_user_username))")
     void lessonVersion();
 
     @JpqlRowLevelPolicy(entityClass = StudyGroup.class,
@@ -40,6 +44,15 @@ public interface StudentPublishedRole {
 
     @JpqlRowLevelPolicy(entityClass = LessonAttempt.class, where = "{E}.student.username = :current_user_username")
     void lessonAttempt();
+
+    @JpqlRowLevelPolicy(entityClass = Attempt.class, where = "{E}.student.username = :current_user_username")
+    void attempt();
+
+    @JpqlRowLevelPolicy(entityClass = StepResult.class, where = "{E}.attempt.student.username = :current_user_username")
+    void stepResult();
+
+    @JpqlRowLevelPolicy(entityClass = LessonCompletion.class, where = "{E}.student.username = :current_user_username")
+    void lessonCompletion();
 
     @JpqlRowLevelPolicy(entityClass = Course.class,
             where = "{E}.id in (select gc.course.id from uic_GroupCourse gc, uic_GroupMember m "

@@ -114,6 +114,7 @@ public class LessonImportService {
         version.setContentSha256(LessonPackageReader.sha256(pkg.files().get("lesson.json")));
         version.setPackageSha256(pkg.packageSha256());
         version.setStepCount(pkg.lesson().path("steps").size());
+        version.setDefaultPassScore(passScoreFromLesson(pkg.lesson()));
         version.setUploadedBy(access.authenticatedUsername());
         version.setStudioVersion(studioVersion);
         version.setPackageFile(storage.saveStream(prefix + "package.lesson.zip", new ByteArrayInputStream(archive)));
@@ -195,5 +196,18 @@ public class LessonImportService {
 
     private OffsetDateTime now() {
         return timeSource.now().toOffsetDateTime();
+    }
+
+    @Nullable
+    static Integer passScoreFromLesson(JsonNode lesson) {
+        JsonNode threshold = lesson.path("meta").path("passThresholdPercent");
+        if (threshold.isMissingNode() || threshold.isNull() || !threshold.isNumber()) {
+            return null;
+        }
+        int value = threshold.asInt();
+        if (value < 0 || value > 100) {
+            return null;
+        }
+        return value;
     }
 }

@@ -22,7 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 @ViewController(id = PlatformViews.GROUP_COURSE_DETAIL)
 @ViewDescriptor(path = "group-course-detail-view.xml")
 @EditedEntityContainer("groupCourseDc")
-@DialogMode(width = "32em")
+@DialogMode(width = "36em")
 public class GroupCourseDetailView extends StandardDetailView<GroupCourse> {
 
     @Autowired

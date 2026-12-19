@@ -31,6 +31,8 @@
     <layout>
         <formLayout id="form" dataContainer="groupCourseDc">
             <entityComboBox id="courseField" property="course" itemsContainer="ownerCoursesDc"/>
+            <datePicker id="dueDateField" property="dueDate"/>
+            <textField id="passScoreOverrideField" property="passScoreOverride"/>
         </formLayout>
         <hbox id="detailActions">
             <button id="saveAndCloseButton" action="saveCloseAction"/>
