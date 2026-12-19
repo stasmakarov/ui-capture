@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import Ajv2020 from 'ajv/dist/2020.js'
 import { lessonJsonSchema } from '../../lesson-schema/src/schema.ts'
 import {
   instructionIsCustom,
@@ -25,8 +24,98 @@ import { hasDotSegment, isInsideRoot } from './safePath.ts'
 export const SPLIT_MERGE_GENERATOR = 'studio-split-merge'
 const LESSON_ID = /^[a-z0-9-]{2,48}$/
 
-const ajv = new Ajv2020({ allErrors: true, strict: true })
-const validateLessonSchema = ajv.compile(lessonJsonSchema)
+type JsonSchema = {
+  type?: string | string[]
+  const?: unknown
+  enum?: unknown[]
+  required?: readonly string[]
+  properties?: Record<string, JsonSchema>
+  additionalProperties?: boolean | JsonSchema
+  items?: JsonSchema
+  anyOf?: readonly JsonSchema[]
+  minItems?: number
+  minimum?: number
+  maximum?: number
+}
+
+function schemaTypeOf(value: unknown): string {
+  if (value === null) return 'null'
+  if (Array.isArray(value)) return 'array'
+  if (typeof value === 'number') return Number.isInteger(value) ? 'integer' : 'number'
+  return typeof value
+}
+
+function matchesSchema(value: unknown, schema: JsonSchema, pathLabel: string, errors: string[]): boolean {
+  if (schema.anyOf) {
+    const nested: string[] = []
+    if (schema.anyOf.some((item) => matchesSchema(value, item, pathLabel, nested))) return true
+    errors.push(`${pathLabel}: не подходит ни один вариант`)
+    return false
+  }
+  if (schema.const !== undefined && value !== schema.const) {
+    errors.push(`${pathLabel}: ожидалось ${String(schema.const)}`)
+    return false
+  }
+  if (schema.enum && !schema.enum.includes(value)) {
+    errors.push(`${pathLabel}: недопустимое значение`)
+    return false
+  }
+  if (schema.type) {
+    const allowed = Array.isArray(schema.type) ? schema.type : [schema.type]
+    const actual = schemaTypeOf(value)
+    const ok = allowed.includes(actual) || (allowed.includes('number') && actual === 'integer')
+    if (!ok) {
+      errors.push(`${pathLabel}: ожидался тип ${allowed.join('|')}`)
+      return false
+    }
+  }
+  if (typeof value === 'number') {
+    if (schema.minimum !== undefined && value < schema.minimum) {
+      errors.push(`${pathLabel}: меньше минимума`)
+      return false
+    }
+    if (schema.maximum !== undefined && value > schema.maximum) {
+      errors.push(`${pathLabel}: больше максимума`)
+      return false
+    }
+  }
+  if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) {
+      errors.push(`${pathLabel}: слишком короткий массив`)
+      return false
+    }
+    if (schema.items) {
+      return value.every((item, index) => matchesSchema(item, schema.items!, `${pathLabel}[${index}]`, errors))
+    }
+  }
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>
+    for (const key of schema.required ?? []) {
+      if (!(key in record)) {
+        errors.push(`${pathLabel}: нет поля ${key}`)
+        return false
+      }
+    }
+    for (const [key, child] of Object.entries(record)) {
+      const property = schema.properties?.[key]
+      if (property) {
+        if (!matchesSchema(child, property, `${pathLabel}.${key}`, errors)) return false
+        continue
+      }
+      if (schema.additionalProperties === false) {
+        errors.push(`${pathLabel}: лишнее поле ${key}`)
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function validateLessonSchema(lesson: unknown): { ok: true } | { ok: false; error: string } {
+  const errors: string[] = []
+  if (matchesSchema(lesson, lessonJsonSchema as unknown as JsonSchema, 'lesson', errors)) return { ok: true }
+  return { ok: false, error: errors[0] ?? 'урок не проходит JSON Schema' }
+}
 
 export class LessonSplitMergeError extends Error {
   readonly status: number
@@ -657,8 +746,9 @@ async function copyAssets(sourceRoot: string, destRoot: string, htmlRewrites: Ht
 
 function assertValidLesson(lesson: Lesson): Lesson {
   const parsed = parseLesson(lesson)
-  if (!validateLessonSchema(parsed)) {
-    fail(400, `Урок не проходит JSON Schema: ${ajv.errorsText(validateLessonSchema.errors)}`)
+  const schema = validateLessonSchema(parsed)
+  if (!schema.ok) {
+    fail(400, `Урок не проходит JSON Schema: ${schema.error}`)
   }
   return parsed
 }
