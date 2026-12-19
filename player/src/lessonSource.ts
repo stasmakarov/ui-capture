@@ -134,7 +134,7 @@ export class HttpSource implements LessonSource {
     this.apiBaseUrl = apiOrigin(options.apiBaseUrl);
     this.lessonVersionId = options.lessonVersionId;
     this.getAccessToken = options.getAccessToken;
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.fetchImpl = options.fetchImpl ?? fetch.bind(globalThis);
     this.now = options.now ?? (() => Date.now());
     this.refreshSkewSec = options.refreshSkewSec ?? DEFAULT_REFRESH_SKEW_SEC;
   }

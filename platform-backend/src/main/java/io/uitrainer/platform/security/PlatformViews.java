@@ -26,6 +26,7 @@ public final class PlatformViews {
     public static final String STUDENT_GROUP = "uic_StudentGroup";
     public static final String STUDENT_COURSE = "uic_StudentCourse";
     public static final String ABOUT = "uic_AboutView";
+    public static final String TRAINER_REPORT = "uic_TrainerReport";
 
     private PlatformViews() {
     }

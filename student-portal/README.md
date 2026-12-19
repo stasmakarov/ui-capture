@@ -20,3 +20,9 @@ VITE_API_BASE_URL=http://127.0.0.1:8090 npm run dev:portal
 Пустое `VITE_API_BASE_URL` означает тот же origin, что и страница портала (удобно за nginx).
 
 Сборка: `npm run build:portal`.
+
+E2E без живого бэкенда (Playwright перехватывает OAuth2 и `/api/v1/**`):
+
+```bash
+npm run test:portal:e2e
+```

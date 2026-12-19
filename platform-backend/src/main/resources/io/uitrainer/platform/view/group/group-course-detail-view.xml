@@ -35,6 +35,7 @@
             <textField id="passScoreOverrideField" property="passScoreOverride"/>
         </formLayout>
         <hbox id="detailActions">
+            <button id="reportButton" text="msg://openReport"/>
             <button id="saveAndCloseButton" action="saveCloseAction"/>
             <button id="closeButton" action="closeAction"/>
         </hbox>

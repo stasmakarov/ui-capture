@@ -25,6 +25,7 @@
     "dev:portal": "npm run dev --workspace @uitrainer/student-portal",
     "build:portal": "tsc -b student-portal && npm run build --workspace @uitrainer/student-portal",
     "test": "vitest run",
+    "test:portal:e2e": "vitest run student-portal/e2e/portal.e2e.test.ts",
     "capture": "tsx tools/cli.ts",
     "capture:scenario": "tsx tools/capture/run.ts",
     "build:lessons": "tsx tools/builder/run.ts",

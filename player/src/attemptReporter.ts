@@ -82,7 +82,7 @@ export class AttemptReporter {
     this.apiBaseUrl = apiOrigin(options.apiBaseUrl);
     this.getAccessToken = options.getAccessToken;
     this.storage = options.storage ?? defaultStorage();
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.fetchImpl = options.fetchImpl ?? fetch.bind(globalThis);
     this.createId = options.createId ?? (() => crypto.randomUUID());
     this.retryCount = options.retryCount ?? 3;
     this.retryDelayMs = options.retryDelayMs ?? 250;
