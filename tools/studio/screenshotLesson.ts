@@ -12,6 +12,15 @@ import {
 } from '../../shared/lesson.ts'
 import { writeCatalog } from '../builder/build.ts'
 import { lessonIdFromName } from '../capture/interactive.ts'
+import { inflateZipEntry, readZipCatalog, type ZipCatalogEntry } from '../package/zipStore.ts'
+import {
+  commonArchiveRootPrefix,
+  decodeIndexFileBytes,
+  isRootIndexPath,
+  normalizeOrderPath,
+  orderByIndexFile,
+  type IndexOrderWarning,
+} from '../../shared/screenshotOrder.ts'
 import { hasDotSegment, isInsideRoot } from './safePath.ts'
 import { lessonFile, withLessonLock, writeLessonAtomic } from './lessonLock.ts'
 
@@ -19,6 +28,9 @@ export const MAX_SCREENSHOT_FILE_BYTES = 15 * 1024 * 1024
 export const MAX_SCREENS_PER_LESSON = 100
 export const MAX_LESSON_IMAGE_BYTES = 200 * 1024 * 1024
 export const MAX_IMAGE_DIMENSION = 16_384
+export const MAX_ARCHIVE_ENTRIES = 500
+export const MAX_COMPRESSION_RATIO = 100
+export const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04])
 /** Запас на поля multipart поверх лимита размера картинок урока. */
 export const MULTIPART_BODY_LIMIT = MAX_LESSON_IMAGE_BYTES + 8 * 1024 * 1024
 
@@ -41,6 +53,23 @@ export type InspectedImage = {
   width: number
   height: number
   bytes: number
+}
+
+export type ScreenshotSkip = { path: string; reason: string }
+
+export type ScreenshotImportReport = {
+  imported: number
+  skipped: ScreenshotSkip[]
+  warnings: IndexOrderWarning[]
+}
+
+export type ScreenshotImportResult = ScreenshotImportReport & {
+  lesson: Lesson
+}
+
+type NamedImage = {
+  path: string
+  bytes: Buffer
 }
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -369,12 +398,201 @@ function safeUploadName(name: string): string {
   return base
 }
 
+const NESTED_ARCHIVE_EXT = /\.(?:zip|7z|rar|tar|gz|tgz|bz2|xz)$/i
+const JUNK_BASENAMES = new Set(['thumbs.db', 'desktop.ini'])
+
+export function assertSafeImportPath(raw: string): string {
+  if (!raw || raw.includes('\0')) throw new ScreenshotLessonError(400, 'Некорректный путь в импорте')
+  if (raw.includes('\\')) throw new ScreenshotLessonError(400, 'Недопустимый путь в архиве')
+  if (raw.startsWith('/') || /^[a-zA-Z]:/.test(raw)) {
+    throw new ScreenshotLessonError(400, 'Абсолютный путь в архиве запрещён')
+  }
+  const parts = raw.split('/')
+  if (parts.some((part) => part === '..')) {
+    throw new ScreenshotLessonError(400, 'Путь с .. в архиве запрещён')
+  }
+  if (parts.some((part) => part === '' || part === '.')) {
+    throw new ScreenshotLessonError(400, 'Некорректный путь в импорте')
+  }
+  return raw
+}
+
+function pathSegments(relative: string): string[] {
+  return normalizeOrderPath(relative).split('/').filter(Boolean)
+}
+
+export function skipReasonForImportPath(relative: string): string | null {
+  const normalized = normalizeOrderPath(relative)
+  const segments = pathSegments(normalized)
+  if (segments.some((part) => part === '__MACOSX')) return 'служебный каталог __MACOSX'
+  if (segments.some((part) => part.startsWith('.'))) return 'скрытый файл'
+  const base = segments[segments.length - 1] ?? ''
+  if (JUNK_BASENAMES.has(base.toLowerCase())) return 'служебный файл'
+  if (NESTED_ARCHIVE_EXT.test(base)) return 'вложенный архив'
+  return null
+}
+
+function isIndexFileName(relative: string): boolean {
+  const base = pathSegments(relative).pop() ?? ''
+  return base.toLowerCase() === 'index.txt'
+}
+
+function looksLikePngOrJpeg(buffer: Buffer): boolean {
+  return isPng(buffer) || isJpeg(buffer)
+}
+
+function zipError(error: unknown): never {
+  if (error instanceof ScreenshotLessonError) throw error
+  const message = error instanceof Error ? error.message : String(error)
+  throw new ScreenshotLessonError(400, message)
+}
+
+function assertCompressionRatio(pathName: string, compressedSize: number, unpacked: number): void {
+  if (unpacked === 0) return
+  if (compressedSize <= 0 || unpacked / compressedSize > MAX_COMPRESSION_RATIO) {
+    throw new ScreenshotLessonError(400, `Слишком высокий коэффициент сжатия: ${pathName}`)
+  }
+}
+
+function unpackArchiveEntry(
+  archive: Uint8Array,
+  entry: ZipCatalogEntry,
+  unpackedTotal: number,
+): { bytes: Uint8Array; unpackedTotal: number } {
+  const remaining = MAX_LESSON_IMAGE_BYTES - unpackedTotal
+  if (remaining < 0) {
+    throw new ScreenshotLessonError(400, `Суммарный размер скриншотов урока не больше ${MAX_LESSON_IMAGE_BYTES} байт`)
+  }
+  const maxOutputLength = Math.min(MAX_SCREENSHOT_FILE_BYTES, remaining)
+  let bytes: Uint8Array
+  try {
+    bytes = inflateZipEntry(archive, entry, { maxOutputLength })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (/больше допустимого размера/i.test(message)) {
+      if (remaining < MAX_SCREENSHOT_FILE_BYTES) {
+        throw new ScreenshotLessonError(400, `Суммарный размер скриншотов урока не больше ${MAX_LESSON_IMAGE_BYTES} байт`)
+      }
+      throw new ScreenshotLessonError(400, `Файл больше ${MAX_SCREENSHOT_FILE_BYTES} байт`)
+    }
+    zipError(error)
+  }
+  if (bytes.length > MAX_SCREENSHOT_FILE_BYTES) {
+    throw new ScreenshotLessonError(400, `Файл больше ${MAX_SCREENSHOT_FILE_BYTES} байт`)
+  }
+  const nextTotal = unpackedTotal + bytes.length
+  if (nextTotal > MAX_LESSON_IMAGE_BYTES) {
+    throw new ScreenshotLessonError(400, `Суммарный размер скриншотов урока не больше ${MAX_LESSON_IMAGE_BYTES} байт`)
+  }
+  assertCompressionRatio(entry.path, entry.compressedSize, bytes.length)
+  return { bytes, unpackedTotal: nextTotal }
+}
+
+export type ArchiveReadResult = {
+  images: NamedImage[]
+  skipped: ScreenshotSkip[]
+  indexText: string | null
+  rootPrefix: string
+}
+
+export function readScreenshotArchive(archiveBytes: Buffer): ArchiveReadResult {
+  if (archiveBytes.length < 4 || !archiveBytes.subarray(0, 4).equals(ZIP_MAGIC)) {
+    if (!(archiveBytes.length >= 4 && archiveBytes[0] === 0x50 && archiveBytes[1] === 0x4b && archiveBytes[2] === 0x05 && archiveBytes[3] === 0x06)) {
+      throw new ScreenshotLessonError(400, 'Это не zip-архив')
+    }
+  }
+
+  let catalog: ZipCatalogEntry[]
+  try {
+    catalog = readZipCatalog(new Uint8Array(archiveBytes), { maxEntries: MAX_ARCHIVE_ENTRIES })
+  } catch (error) {
+    zipError(error)
+  }
+
+  const skipped: ScreenshotSkip[] = []
+  const images: NamedImage[] = []
+  const indexCandidates = new Map<string, string>()
+  let unpackedTotal = 0
+  const seenPaths: string[] = []
+
+  for (const entry of catalog) {
+    const rawPath = entry.path
+    if (entry.directory) {
+      const dirPath = rawPath.replace(/\/+$/, '')
+      if (dirPath) assertSafeImportPath(dirPath)
+      continue
+    }
+    const safePath = assertSafeImportPath(rawPath)
+    seenPaths.push(safePath)
+  }
+
+  const rootPrefix = commonArchiveRootPrefix(seenPaths)
+
+  for (const entry of catalog) {
+    if (entry.directory) continue
+    const safePath = normalizeOrderPath(entry.path)
+
+    if (entry.encrypted) {
+      skipped.push({ path: safePath, reason: 'зашифрованная запись' })
+      continue
+    }
+    if (entry.symlink) {
+      skipped.push({ path: safePath, reason: 'симлинк' })
+      continue
+    }
+
+    const junk = skipReasonForImportPath(safePath)
+    const unpacked = unpackArchiveEntry(new Uint8Array(archiveBytes), entry, unpackedTotal)
+    unpackedTotal = unpacked.unpackedTotal
+    const bytes = Buffer.from(unpacked.bytes)
+
+    if (junk) {
+      skipped.push({ path: safePath, reason: junk })
+      continue
+    }
+    if (isIndexFileName(safePath)) {
+      if (isRootIndexPath(safePath, rootPrefix)) indexCandidates.set(safePath, decodeIndexFileBytes(bytes))
+      continue
+    }
+    if (!looksLikePngOrJpeg(bytes)) {
+      skipped.push({ path: safePath, reason: 'не PNG/JPEG' })
+      continue
+    }
+    try {
+      inspectImageBytes(bytes)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'повреждённое изображение'
+      skipped.push({ path: safePath, reason })
+      continue
+    }
+    images.push({ path: safePath, bytes })
+  }
+
+  const rootIndexPath = rootPrefix ? `${rootPrefix}/index.txt` : 'index.txt'
+  const indexText = [...indexCandidates.entries()].find(([candidate]) => (
+    candidate.toLowerCase() === rootIndexPath.toLowerCase()
+  ))?.[1] ?? null
+
+  if (images.length === 0) throw new ScreenshotLessonError(400, 'В архиве нет PNG/JPG')
+  if (images.length > MAX_SCREENS_PER_LESSON) {
+    throw new ScreenshotLessonError(400, `В уроке не больше ${MAX_SCREENS_PER_LESSON} скриншотов`)
+  }
+  return { images, skipped, indexText, rootPrefix }
+}
+
 async function fileFieldToBuffer(entry: FormDataEntryValue, label: string): Promise<Buffer> {
   if (!(entry instanceof File)) throw new ScreenshotLessonError(400, `Нет поля ${label}`)
   safeUploadName(entry.name)
   const bytes = Buffer.from(await entry.arrayBuffer())
   if (bytes.length === 0) throw new ScreenshotLessonError(400, 'Пустой файл изображения')
   return bytes
+}
+
+async function namedFileFieldToBuffer(entry: FormDataEntryValue, label: string): Promise<{ name: string; bytes: Buffer }> {
+  if (!(entry instanceof File)) throw new ScreenshotLessonError(400, `Нет поля ${label}`)
+  const bytes = Buffer.from(await entry.arrayBuffer())
+  if (bytes.length === 0) throw new ScreenshotLessonError(400, 'Пустой файл изображения')
+  return { name: entry.name, bytes }
 }
 
 export async function buffersFromMultipartFiles(form: FormData): Promise<Buffer[]> {
@@ -387,6 +605,135 @@ export async function buffersFromMultipartFiles(form: FormData): Promise<Buffer[
   }
   if (buffers.length === 0) throw new ScreenshotLessonError(400, 'Добавьте хотя бы один скриншот')
   return buffers
+}
+
+function formFiles(form: FormData): FormDataEntryValue[] {
+  return [...form.getAll('files'), ...form.getAll('files[]')]
+}
+
+function formPaths(form: FormData): string[] {
+  return [...form.getAll('paths'), ...form.getAll('paths[]')].map((value) => String(value))
+}
+
+async function readIndexField(form: FormData): Promise<string | null> {
+  const entry = form.get('index')
+  if (entry === null) return null
+  if (typeof entry === 'string') return entry
+  if (entry instanceof File) return decodeIndexFileBytes(new Uint8Array(await entry.arrayBuffer()))
+  return String(entry)
+}
+
+export type FolderReadResult = {
+  images: NamedImage[]
+  skipped: ScreenshotSkip[]
+  indexText: string | null
+  rootPrefix: string
+}
+
+export async function readScreenshotFolder(
+  files: { name: string; bytes: Buffer }[],
+  paths: string[],
+  indexText: string | null,
+): Promise<FolderReadResult> {
+  if (paths.length > 0 && paths.length !== files.length) {
+    throw new ScreenshotLessonError(400, 'Число paths[] должно совпадать с числом файлов')
+  }
+  const skipped: ScreenshotSkip[] = []
+  const images: NamedImage[] = []
+  const relativePaths = files.map((file, index) => {
+    const raw = paths[index] ?? file.name
+    if (file.name.includes('\0') || file.name.replace(/\\/g, '/').split('/').includes('..')) {
+      throw new ScreenshotLessonError(400, 'Некорректное имя файла')
+    }
+    return assertSafeImportPath(raw.replace(/\\/g, '/'))
+  })
+  const rootPrefix = commonArchiveRootPrefix(relativePaths)
+  let resolvedIndex = indexText
+  if (resolvedIndex === null) {
+    for (let i = 0; i < files.length; i += 1) {
+      if (isRootIndexPath(relativePaths[i]!, rootPrefix)) {
+        resolvedIndex = decodeIndexFileBytes(files[i]!.bytes)
+        break
+      }
+    }
+  }
+
+  for (let i = 0; i < files.length; i += 1) {
+    const file = files[i]!
+    const relative = relativePaths[i]!
+    if (file.bytes.length > MAX_SCREENSHOT_FILE_BYTES) {
+      throw new ScreenshotLessonError(400, `Файл больше ${MAX_SCREENSHOT_FILE_BYTES} байт`)
+    }
+    const junk = skipReasonForImportPath(relative)
+    if (junk) {
+      skipped.push({ path: relative, reason: junk })
+      continue
+    }
+    if (isIndexFileName(relative)) continue
+    if (!looksLikePngOrJpeg(file.bytes)) {
+      skipped.push({ path: relative, reason: 'не PNG/JPEG' })
+      continue
+    }
+    try {
+      inspectImageBytes(file.bytes)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'повреждённое изображение'
+      skipped.push({ path: relative, reason })
+      continue
+    }
+    images.push({ path: relative, bytes: file.bytes })
+  }
+
+  if (images.length === 0) throw new ScreenshotLessonError(400, 'Нет PNG/JPG для импорта')
+  if (images.length > MAX_SCREENS_PER_LESSON) {
+    throw new ScreenshotLessonError(400, `В уроке не больше ${MAX_SCREENS_PER_LESSON} скриншотов`)
+  }
+  return { images, skipped, indexText: resolvedIndex, rootPrefix }
+}
+
+function orderImportedImages(
+  images: NamedImage[],
+  indexText: string | null,
+  rootPrefix: string,
+): { buffers: Buffer[]; warnings: IndexOrderWarning[] } {
+  const ordered = orderByIndexFile(images, (item) => item.path, indexText, rootPrefix)
+  return { buffers: ordered.ordered.map((item) => item.bytes), warnings: ordered.warnings }
+}
+
+async function collectImportedScreenshots(form: FormData): Promise<{
+  buffers: Buffer[]
+  skipped: ScreenshotSkip[]
+  warnings: IndexOrderWarning[]
+  report: boolean
+}> {
+  const archiveEntry = form.get('archive')
+  const files = formFiles(form)
+  const paths = formPaths(form)
+  const indexText = await readIndexField(form)
+
+  if (archiveEntry !== null && files.length > 0) {
+    throw new ScreenshotLessonError(400, 'Передайте либо файлы, либо zip-архив')
+  }
+
+  if (archiveEntry !== null) {
+    if (!(archiveEntry instanceof File)) throw new ScreenshotLessonError(400, 'Нет поля archive')
+    const archiveBytes = Buffer.from(await archiveEntry.arrayBuffer())
+    const parsed = readScreenshotArchive(archiveBytes)
+    const ordered = orderImportedImages(parsed.images, parsed.indexText, parsed.rootPrefix)
+    return { buffers: ordered.buffers, skipped: parsed.skipped, warnings: ordered.warnings, report: true }
+  }
+
+  if (paths.length > 0 || indexText !== null) {
+    const named: { name: string; bytes: Buffer }[] = []
+    for (const entry of files) named.push(await namedFileFieldToBuffer(entry, 'files'))
+    if (named.length === 0) throw new ScreenshotLessonError(400, 'Добавьте хотя бы один скриншот')
+    const parsed = await readScreenshotFolder(named, paths, indexText)
+    const ordered = orderImportedImages(parsed.images, parsed.indexText, parsed.rootPrefix)
+    return { buffers: ordered.buffers, skipped: parsed.skipped, warnings: ordered.warnings, report: true }
+  }
+
+  const buffers = await buffersFromMultipartFiles(form)
+  return { buffers, skipped: [], warnings: [], report: false }
 }
 
 function parseInsertIndex(form: FormData, lesson: Lesson): number {
@@ -606,24 +953,38 @@ export async function deleteScreenshotScreen(
 export async function handleCreateFromScreenshotsMultipart(
   lessonsDir: string,
   form: FormData,
-): Promise<Lesson> {
+): Promise<Lesson | ScreenshotImportResult> {
   const title = String(form.get('title') ?? '')
   const description = String(form.get('description') ?? '')
-  const buffers = await buffersFromMultipartFiles(form)
-  return createLessonFromScreenshots(lessonsDir, title, description, buffers)
+  const collected = await collectImportedScreenshots(form)
+  const lesson = await createLessonFromScreenshots(lessonsDir, title, description, collected.buffers)
+  if (!collected.report) return lesson
+  return {
+    lesson,
+    imported: collected.buffers.length,
+    skipped: collected.skipped,
+    warnings: collected.warnings,
+  }
 }
 
 export async function handleAddScreensMultipart(
   lessonsDir: string,
   lessonId: string,
   form: FormData,
-): Promise<Lesson> {
+): Promise<Lesson | ScreenshotImportResult> {
   const file = lessonFile(lessonsDir, lessonId)
   if (!existsSync(file)) throw new ScreenshotLessonError(404, 'Урок не найден')
   const lesson = parseLesson(JSON.parse(await readFile(file, 'utf8')))
   const insertIndex = parseInsertIndex(form, lesson)
-  const buffers = await buffersFromMultipartFiles(form)
-  return addScreensToLesson(lessonsDir, lessonId, insertIndex, buffers)
+  const collected = await collectImportedScreenshots(form)
+  const updated = await addScreensToLesson(lessonsDir, lessonId, insertIndex, collected.buffers)
+  if (!collected.report) return updated
+  return {
+    lesson: updated,
+    imported: collected.buffers.length,
+    skipped: collected.skipped,
+    warnings: collected.warnings,
+  }
 }
 
 export async function handleReplaceScreenMultipart(
