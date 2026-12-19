@@ -224,7 +224,7 @@ export function MergeLessonsDialog({
         </ol>
         <label className="field">
           <span>Название результата</span>
-            <input
+          <input
             value={shownTitle}
             onChange={(event) => {
               setTitleTouched(true)
