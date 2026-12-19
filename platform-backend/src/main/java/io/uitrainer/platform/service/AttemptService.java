@@ -221,6 +221,15 @@ public class AttemptService {
             completion.setScore(attempt.getScore());
             completion.setCompletedAt(attempt.getFinishedAt());
             dataManager.unconstrained().save(completion);
+        } else if (completion.getLessonVersion() == null
+                || !attempt.getLessonVersion().getId().equals(completion.getLessonVersion().getId())) {
+            completion.setLessonVersion(attempt.getLessonVersion());
+            completion.setAttempt(attempt);
+            completion.setSource(CompletionSource.ATTEMPT);
+            completion.setScore(attempt.getScore());
+            completion.setCompletedAt(attempt.getFinishedAt());
+            completion.setCreditedFromVersion(null);
+            dataManager.unconstrained().save(completion);
         } else if (betterScore(attempt.getScore(), completion.getScore())) {
             completion.setScore(attempt.getScore());
             completion.setAttempt(attempt);

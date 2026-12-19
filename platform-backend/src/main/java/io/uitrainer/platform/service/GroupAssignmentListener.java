@@ -113,14 +113,19 @@ public class GroupAssignmentListener {
             if (event.getChanges().isChanged("course")) {
                 throw new ConflictException("Нельзя заменить ученика/курс в существующей строке — удалите и добавьте заново");
             }
-            if (event.getChanges().isChanged("dueDate")) {
+            if (event.getChanges().isChanged("dueDate") || event.getChanges().isChanged("courseRevision")) {
                 GroupCourse line = dataManager.unconstrained().load(event.getEntityId())
                         .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE)
                                 .add("group", FetchPlan.BASE)
                                 .add("course", FetchPlan.BASE))
                         .one();
+                boolean revisionChanged = event.getChanges().isChanged("courseRevision");
                 for (GroupMember member : members(line.getGroup().getId())) {
-                    groupProgress.recalculate(line.getGroup(), member.getStudent(), line.getCourse());
+                    if (revisionChanged) {
+                        groupProgress.recalculateAfterRevisionChange(line.getGroup(), member.getStudent(), line.getCourse());
+                    } else {
+                        groupProgress.recalculate(line.getGroup(), member.getStudent(), line.getCourse());
+                    }
                 }
             }
             return;

@@ -50,15 +50,17 @@ public class TrainerReportService {
     private final CurrentUserAccess access;
     private final GroupProgressService groupProgress;
     private final CourseRevisionService courseRevisions;
+    private final LessonCompletionLookup completionLookup;
 
     public TrainerReportService(DataManager dataManager, TimeSource timeSource,
                                 CurrentUserAccess access, GroupProgressService groupProgress,
-                                CourseRevisionService courseRevisions) {
+                                CourseRevisionService courseRevisions, LessonCompletionLookup completionLookup) {
         this.dataManager = dataManager;
         this.timeSource = timeSource;
         this.access = access;
         this.groupProgress = groupProgress;
         this.courseRevisions = courseRevisions;
+        this.completionLookup = completionLookup;
     }
 
     public List<StudyGroup> visibleGroups() {
@@ -93,7 +95,8 @@ public class TrainerReportService {
         List<UUID> studentIds = students.stream().map(User::getId).toList();
         List<UUID> lessonIds = lessons.stream().map(Lesson::getId).toList();
 
-        Map<String, LessonCompletion> completions = completions(studentIds, lessonIds);
+        Map<String, LessonCompletion> completions = completionLookup.completions(studentIds, lessonIds);
+        Map<String, LessonAttempt> legacy = completionLookup.legacyAttempts(studentIds, lessonIds);
         Map<String, List<Attempt>> attempts = attempts(studentIds, lessonIds, group.getId());
         Set<String> started = startedLessons(studentIds, lessonIds, attempts);
 
@@ -103,20 +106,23 @@ public class TrainerReportService {
         for (User student : students) {
             List<LessonCell> cells = new ArrayList<>();
             int completed = 0;
-            for (Lesson lesson : lessons) {
+            for (CourseRevisionService.EffectiveLesson item : effective) {
+                Lesson lesson = item.lesson();
                 String key = key(student.getId(), lesson.getId());
                 LessonCompletion completion = completions.get(key);
                 List<Attempt> lessonAttempts = attempts.getOrDefault(key, List.of());
-                LessonReportStatus status = lessonStatus(completion, started.contains(key), courseOverdue);
+                UUID versionId = item.lessonVersion() == null ? null : item.lessonVersion().getId();
+                boolean done = completionLookup.completed(completion, legacy.get(key), versionId);
+                LessonReportStatus status = lessonStatus(done, started.contains(key), courseOverdue);
                 if (status == LessonReportStatus.COMPLETED) {
                     completed++;
                 }
                 cells.add(new LessonCell(
                         lesson.getId(),
                         status,
-                        bestTestScore(lessonAttempts, completion),
+                        bestTestScore(lessonAttempts, done ? completion : null),
                         lessonAttempts.size(),
-                        completion == null ? null : completion.getCompletedAt()
+                        done && completion != null ? completion.getCompletedAt() : null
                 ));
             }
             int total = lessons.size();
@@ -308,8 +314,8 @@ public class TrainerReportService {
         return result;
     }
 
-    private LessonReportStatus lessonStatus(@Nullable LessonCompletion completion, boolean started, boolean overdue) {
-        if (completion != null) {
+    private LessonReportStatus lessonStatus(boolean completed, boolean started, boolean overdue) {
+        if (completed) {
             return LessonReportStatus.COMPLETED;
         }
         if (overdue) {
@@ -339,25 +345,6 @@ public class TrainerReportService {
             return completion.getScore();
         }
         return best;
-    }
-
-    private Map<String, LessonCompletion> completions(List<UUID> studentIds, List<UUID> lessonIds) {
-        Map<String, LessonCompletion> result = new HashMap<>();
-        if (studentIds.isEmpty() || lessonIds.isEmpty()) {
-            return result;
-        }
-        List<LessonCompletion> rows = dataManager.unconstrained().load(LessonCompletion.class)
-                .query("select c from uic_LessonCompletion c where c.student.id in :s and c.lesson.id in :l")
-                .parameter("s", studentIds)
-                .parameter("l", lessonIds)
-                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE)
-                        .add("student", FetchPlan.INSTANCE_NAME)
-                        .add("lesson", FetchPlan.INSTANCE_NAME))
-                .list();
-        for (LessonCompletion row : rows) {
-            result.put(key(row.getStudent().getId(), row.getLesson().getId()), row);
-        }
-        return result;
     }
 
     private Map<String, List<Attempt>> attempts(List<UUID> studentIds, List<UUID> lessonIds, UUID groupId) {

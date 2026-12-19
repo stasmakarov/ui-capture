@@ -29,6 +29,12 @@
                 </query>
             </loader>
         </collection>
+        <collection id="migrationsDc" class="io.uitrainer.platform.entity.GroupRevisionMigration">
+            <fetchPlan extends="_base">
+                <property name="fromRevision" fetchPlan="_base"/>
+                <property name="toRevision" fetchPlan="_base"/>
+            </fetchPlan>
+        </collection>
     </data>
     <facets>
         <dataLoadCoordinator auto="true"/>
@@ -46,8 +52,15 @@
         </formLayout>
         <hbox id="detailActions">
             <button id="reportButton" text="msg://openReport"/>
+            <button id="migrateRevisionButton" text="Перевести на новую ревизию…"/>
             <button id="saveAndCloseButton" action="saveCloseAction"/>
             <button id="closeButton" action="closeAction"/>
         </hbox>
+        <h4 text="История миграций ревизии"/>
+        <dataGrid id="migrationsDataGrid" dataContainer="migrationsDc" width="100%" minHeight="8em">
+            <columns>
+                <column property="migratedBy"/>
+            </columns>
+        </dataGrid>
     </layout>
 </view>

@@ -37,12 +37,14 @@ public class GroupProgressService {
     private final DataManager dataManager;
     private final TimeSource timeSource;
     private final CourseRevisionService courseRevisions;
+    private final LessonCompletionLookup completions;
 
     public GroupProgressService(DataManager dataManager, TimeSource timeSource,
-                                CourseRevisionService courseRevisions) {
+                                CourseRevisionService courseRevisions, LessonCompletionLookup completions) {
         this.dataManager = dataManager;
         this.timeSource = timeSource;
         this.courseRevisions = courseRevisions;
+        this.completions = completions;
     }
 
     @Transactional
@@ -78,13 +80,13 @@ public class GroupProgressService {
             CourseProgressStatus oldStatus = progress.getStatus();
             OffsetDateTime oldCompletedAt = progress.getCompletedAt();
             Integer oldCount = progress.getPublishedLessonCountAtCompletion();
-            List<UUID> lessonIds = effectiveLessonIds(gc);
-            long published = lessonIds.size();
-            long completed = completedLessonCount(student.getId(), lessonIds);
+            List<CourseRevisionService.EffectiveLesson> lessons = effectiveLessons(gc);
+            long published = lessons.size();
+            long completed = completedLessonCount(student.getId(), lessons);
             applyStatus(progress,
                     published,
                     completed,
-                    startedLesson(student.getId(), lessonIds) || completed > 0,
+                    startedLesson(student.getId(), lessonIds(lessons)) || completed > 0,
                     gc.getDueDate());
             if (created
                     || oldStatus != progress.getStatus()
@@ -106,10 +108,26 @@ public class GroupProgressService {
             return progress;
         }
         GroupCourse line = groupCourse(group, course);
-        List<UUID> lessonIds = line == null ? List.of() : effectiveLessonIds(line);
-        long published = lessonIds.size();
-        long completed = completedLessonCount(student.getId(), lessonIds);
-        boolean started = completed > 0 || startedLesson(student.getId(), lessonIds);
+        List<CourseRevisionService.EffectiveLesson> lessons = line == null ? List.of() : effectiveLessons(line);
+        long published = lessons.size();
+        long completed = completedLessonCount(student.getId(), lessons);
+        boolean started = completed > 0 || startedLesson(student.getId(), lessonIds(lessons));
+        applyStatus(progress, published, completed, started, dueDate(group, course));
+        return dataManager.unconstrained().save(progress);
+    }
+
+    /**
+     * Пересчёт после смены ревизии: ранее пройденный курс может снова стать незавершённым,
+     * если обновлённые уроки нужно пересдать или в ревизию добавлены новые.
+     */
+    @Transactional
+    public GroupCourseProgress recalculateAfterRevisionChange(StudyGroup group, User student, Course course) {
+        GroupCourseProgress progress = loadOrCreate(group, student, course);
+        GroupCourse line = groupCourse(group, course);
+        List<CourseRevisionService.EffectiveLesson> lessons = line == null ? List.of() : effectiveLessons(line);
+        long published = lessons.size();
+        long completed = completedLessonCount(student.getId(), lessons);
+        boolean started = completed > 0 || startedLesson(student.getId(), lessonIds(lessons));
         applyStatus(progress, published, completed, started, dueDate(group, course));
         return dataManager.unconstrained().save(progress);
     }
@@ -164,14 +182,14 @@ public class GroupProgressService {
         Map<UUID, CourseProgressStatus> statuses = new HashMap<>();
         for (GroupCourse gc : ordered) {
             UUID courseId = gc.getCourse().getId();
-            List<UUID> lessonIds = effectiveLessonIds(gc);
-            long publishedCount = lessonIds.size();
-            long completedCount = completedLessonCount(student.getId(), lessonIds);
+            List<CourseRevisionService.EffectiveLesson> lessons = effectiveLessons(gc);
+            long publishedCount = lessons.size();
+            long completedCount = completedLessonCount(student.getId(), lessons);
             published.put(courseId, publishedCount);
             statuses.put(courseId, resolveStatus(stored.get(courseId),
                     publishedCount,
                     completedCount,
-                    startedLesson(student.getId(), lessonIds),
+                    startedLesson(student.getId(), lessonIds(lessons)),
                     gc.getDueDate()));
         }
         return new GroupSnapshot(loaded, member, ordered, published, statuses);
@@ -245,7 +263,7 @@ public class GroupProgressService {
         for (StudyGroup group : list) {
             List<GroupCourse> groupLines = coursesByGroup.getOrDefault(group.getId(), List.of());
             List<GroupCourse> contentLines = groupLines.stream()
-                    .filter(line -> !effectiveLessonIds(line).isEmpty())
+                    .filter(line -> !effectiveLessons(line).isEmpty())
                     .toList();
             long members = memberCounts.getOrDefault(group.getId(), 0L);
             long totalPairs = members * contentLines.size();
@@ -443,24 +461,32 @@ public class GroupProgressService {
         return count != null && count > 0;
     }
 
-    private List<UUID> effectiveLessonIds(GroupCourse line) {
-        return courseRevisions.resolveEffectiveLessons(line).stream()
-                .map(item -> item.lesson().getId())
-                .toList();
+    private List<CourseRevisionService.EffectiveLesson> effectiveLessons(GroupCourse line) {
+        return courseRevisions.resolveEffectiveLessons(line);
     }
 
-    private long completedLessonCount(UUID studentId, List<UUID> lessonIds) {
-        if (lessonIds.isEmpty()) {
+    private List<UUID> lessonIds(List<CourseRevisionService.EffectiveLesson> lessons) {
+        return lessons.stream().map(item -> item.lesson().getId()).toList();
+    }
+
+    private long completedLessonCount(UUID studentId, List<CourseRevisionService.EffectiveLesson> lessons) {
+        if (lessons.isEmpty()) {
             return 0L;
         }
-        Long count = dataManager.unconstrained().loadValue(
-                        "select count(a) from uic_LessonAttempt a where a.student.id = :s "
-                                + "and a.completedAt is not null and a.lesson.id in :ids",
-                        Long.class)
-                .parameter("s", studentId)
-                .parameter("ids", lessonIds)
-                .one();
-        return count == null ? 0L : count;
+        List<UUID> ids = lessonIds(lessons);
+        Map<String, io.uitrainer.platform.entity.LessonCompletion> completionRows =
+                completions.completions(List.of(studentId), ids);
+        Map<String, io.uitrainer.platform.entity.LessonAttempt> legacyRows =
+                completions.legacyAttempts(List.of(studentId), ids);
+        long completed = 0;
+        for (CourseRevisionService.EffectiveLesson lesson : lessons) {
+            UUID versionId = lesson.lessonVersion() == null ? null : lesson.lessonVersion().getId();
+            String key = LessonCompletionLookup.key(studentId, lesson.lesson().getId());
+            if (completions.completed(completionRows.get(key), legacyRows.get(key), versionId)) {
+                completed++;
+            }
+        }
+        return completed;
     }
 
     private boolean startedLesson(UUID studentId, List<UUID> lessonIds) {
