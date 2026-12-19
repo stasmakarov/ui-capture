@@ -61,6 +61,19 @@ import {
   previewMerge,
   splitLessonOnDisk,
 } from './lessonSplitMerge.ts'
+import { FfmpegError } from './ffmpeg.ts'
+import {
+  VideoLessonError,
+  createVideoSessionFromRequest,
+  deleteVideoSession,
+  extractPreviewFrame,
+  ffmpegAvailabilityForStudio,
+  getVideoSession,
+  isVideoSessionId,
+  readConfiguredFfmpegPath,
+  shutdownVideoSessions,
+  startVideoSessionRuntime,
+} from './videoLesson.ts'
 
 export { loadInpageScript }
 
@@ -177,6 +190,12 @@ async function readSettings(lessonsDir: string): Promise<StudioSettings> {
   } catch {
     return settingsFromSaved({})
   }
+}
+
+async function writeSettings(lessonsDir: string, settings: StudioSettings, ffmpegPath?: string): Promise<void> {
+  const priorPath = ffmpegPath ?? await readConfiguredFfmpegPath(lessonsDir)
+  const payload = priorPath ? { ...settings, ffmpegPath: priorPath } : settings
+  await writeFile(settingsFile(lessonsDir), JSON.stringify(payload, null, 2))
 }
 
 function browserChoice(value: string | undefined): BrowserId {
@@ -318,6 +337,9 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
   await migratePlatformFile(lessonsDir)
   leftoverCachePromise = refreshLeftoverCache(path.dirname(lessonsDir))
   configureTranscribeQueue(lessonsDir)
+  await startVideoSessionRuntime(lessonsDir, {
+    configuredFfmpegPath: await readConfiguredFfmpegPath(lessonsDir),
+  })
   let boundPort = options.port
 
   const server = http.createServer(async (request, response) => {
@@ -362,11 +384,17 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
       response.writeHead(404)
       response.end('not found')
     } catch (error) {
-      if (error instanceof ScreenshotLessonError || error instanceof AnonymizerHttpError || error instanceof LessonSplitMergeError) {
+      if (
+        error instanceof ScreenshotLessonError
+        || error instanceof AnonymizerHttpError
+        || error instanceof LessonSplitMergeError
+        || error instanceof VideoLessonError
+        || error instanceof FfmpegError
+      ) {
         sendJson(response, error.status, { error: error.message, ...(error instanceof LessonSplitMergeError && error.details ? error.details : {}) })
         return
       }
-      log.error('Ошибка запроса', { method: request.method, path: request.url, error })
+      log.error('Ошибка запроса', { method: request.method, path: (request.url ?? '').split('?')[0], error })
       sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) })
     }
   })
@@ -386,6 +414,7 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
     secret,
     close: async () => {
       if (session) await session.controls.stop().catch(() => undefined)
+      await shutdownVideoSessions()
       await new Promise<void>((resolve) => server.close(() => resolve()))
       await options.dev?.close()
     },
@@ -468,7 +497,9 @@ async function handleApi(
     return
   }
   if (request.method === 'GET' && url.pathname === '/api/settings') {
-    sendJson(response, 200, await readSettings(lessonsDir))
+    const settings = await readSettings(lessonsDir)
+    const ffmpegPath = await readConfiguredFfmpegPath(lessonsDir)
+    sendJson(response, 200, ffmpegPath ? { ...settings, ffmpegPath } : settings)
     return
   }
   if (request.method === 'PUT' && url.pathname === '/api/settings') {
@@ -478,6 +509,7 @@ async function handleApi(
       autoRenderMatchThreshold?: unknown
       persistentProfile?: unknown
       profilePath?: unknown
+      ffmpegPath?: unknown
     }
     try {
       rejectClientProfilePath(body)
@@ -494,8 +526,9 @@ async function handleApi(
         body.autoRenderMatchThreshold !== undefined ? body.autoRenderMatchThreshold : prior.autoRenderMatchThreshold,
       persistentProfile: body.persistentProfile !== undefined ? body.persistentProfile : prior.persistentProfile,
     })
-    await writeFile(settingsFile(lessonsDir), JSON.stringify(settings, null, 2))
-    sendJson(response, 200, settings)
+    const ffmpegPath = typeof body.ffmpegPath === 'string' ? body.ffmpegPath.trim() : await readConfiguredFfmpegPath(lessonsDir)
+    await writeSettings(lessonsDir, settings, ffmpegPath)
+    sendJson(response, 200, ffmpegPath ? { ...settings, ffmpegPath } : settings)
     return
   }
   if (request.method === 'GET' && url.pathname === '/api/browsers') {
@@ -608,6 +641,65 @@ async function handleApi(
       courseId: body.courseId,
     }))
     return
+  }
+  if (request.method === 'GET' && url.pathname === '/api/video-sessions/ffmpeg') {
+    const availability = await ffmpegAvailabilityForStudio()
+    sendJson(response, 200, {
+      available: availability.available,
+      ffmpeg: {
+        found: availability.ffmpeg.found,
+        version: availability.ffmpeg.version,
+        source: availability.ffmpeg.source,
+      },
+      ffprobe: {
+        found: availability.ffprobe.found,
+        version: availability.ffprobe.version,
+        source: availability.ffprobe.source,
+      },
+      configuredPathSet: Boolean(availability.configuredPath),
+      configuredPathFound: availability.configuredPathFound,
+    })
+    return
+  }
+  if (request.method === 'POST' && url.pathname === '/api/video-sessions') {
+    const created = await createVideoSessionFromRequest(request, url)
+    sendJson(response, 201, created)
+    return
+  }
+  const videoSessionMatch = url.pathname.match(/^\/api\/video-sessions\/([^/]+)(?:\/(frame))?$/)
+  if (videoSessionMatch) {
+    let sessionId = ''
+    try {
+      sessionId = decodeURIComponent(videoSessionMatch[1] ?? '')
+    } catch {
+      sendJson(response, 400, { error: 'Некорректный идентификатор сессии' })
+      return
+    }
+    if (sessionId === 'ffmpeg') {
+      sendJson(response, 404, { error: 'Не найдено' })
+      return
+    }
+    if (!isVideoSessionId(sessionId)) {
+      sendJson(response, 400, { error: 'Некорректный идентификатор сессии' })
+      return
+    }
+    const frame = videoSessionMatch[2] === 'frame'
+    if (request.method === 'GET' && !frame) {
+      sendJson(response, 200, getVideoSession(sessionId))
+      return
+    }
+    if (request.method === 'GET' && frame) {
+      const rawT = url.searchParams.get('t')
+      const tMs = rawT === null || rawT === '' ? 0 : Number(rawT)
+      const preview = await extractPreviewFrame(sessionId, tMs)
+      sendBytes(response, 200, preview.bytes, preview.contentType)
+      return
+    }
+    if (request.method === 'DELETE' && !frame) {
+      await deleteVideoSession(sessionId)
+      sendJson(response, 200, { ok: true })
+      return
+    }
   }
   if (request.method === 'POST' && url.pathname === '/api/lessons/from-screenshots') {
     const form = await readMultipart(request)
@@ -857,7 +949,7 @@ async function handleApi(
       sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) })
       return
     }
-    await writeFile(settingsFile(lessonsDir), JSON.stringify(settings, null, 2))
+    await writeSettings(lessonsDir, settings)
     const launch = assertRecordingBrowser(settings.browser, settings.executablePath)
     const lessonName = body.lessonName?.trim() || new URL(normalized.url).hostname
     const waitForStart = body.waitForStart !== false
