@@ -17,7 +17,7 @@
 | Бизнес-требование | Техническая реализация |
 | --- | --- |
 | Загрузка MKV/MP4/MOV/WebM | `POST /api/video-sessions` (потоковая загрузка во временный каталог) + `ffprobe` в новом модуле `tools/studio/videoLesson.ts` |
-| Отрезок «от — до» | Поля `range.startMs/endMs` в `VideoSliceSettings`, `ffmpeg -ss/-to` |
+| Один отрезок «от — до» на импорт | Поля `range.startMs/endMs` в `VideoSliceSettings`, `ffmpeg -ss/-to` |
 | Обрезка кадра | `crop` фильтр ffmpeg по `settings.crop` |
 | Маски заливки/размытия | `drawbox` / `boxblur` через `overlay` в filtergraph |
 | Автонарезка на стабильные кадры | Плато-детекция в `tools/studio/videoFrames.ts` по downscaled grayscale кадрам |
@@ -36,6 +36,7 @@
 3. **ffmpeg — внешняя зависимость** с поиском в `PATH`, настройке `ffmpegPath` в `/api/settings` и (для desktop-сборки) бандле в `desktop/`. Без ffmpeg пункт «Из видео» показывает инструкцию по установке.
 4. **Обрезка и маски вжигаются в PNG** до импорта; оригинальные кадры в урок не попадают.
 5. **Аудио игнорируется** (`-an`), но признак наличия дорожки сохраняется в `importSource.hasAudio`.
+6. **Один отрезок на импорт (решено 19.12.2026):** `VideoSliceSettings.range` — единственный отрезок; вопрос о нескольких отрезках закрыт: склейка и разрезка — отдельные операции над уроками, см. [docs/lesson-split-merge-requirements.md](lesson-split-merge-requirements.md).
 
 ---
 
@@ -145,7 +146,7 @@ interface VideoSliceSettings {
 ## 5. Интерфейс студии (`studio/src`)
 
 - `StudioApp.tsx`: пункт «Из видео» в «Новый урок» (неактивен с подсказкой, если ffmpeg не найден).
-- `NewVideoLesson.tsx` — мастер из шагов: (1) файл, (2) отрезок на шкале + поля времени, (3) обрезка и маски на кадре-предпросмотре (переиспользовать логику прямоугольников из `ScreenshotZoneCanvas.tsx`), (4) нарезка с прогрессом, (5) ревизия.
+- `NewVideoLesson.tsx` — мастер из шагов: (1) файл, (2) один отрезок на шкале + поля времени (мульти-отрезков нет; склейка и разрезка уроков — [docs/lesson-split-merge-requirements.md](lesson-split-merge-requirements.md)), (3) обрезка и маски на кадре-предпросмотре (переиспользовать логику прямоугольников из `ScreenshotZoneCanvas.tsx`), (4) нарезка с прогрессом, (5) ревизия.
 - `VideoFrameReview.tsx` — лента на базе `ScreenshotFilmstrip.tsx`: удалить, ±1 с/±2 с (запрос нового кадра), «добавить кадр в текущей позиции шкалы», drag-and-drop порядка.
 - Флажок «Содержатся конфиденциальные данные» в мастере и в карточке урока; предзаполнение из курса.
 - После создания — переход в `StepEditor.tsx` как для урока из скриншотов.
