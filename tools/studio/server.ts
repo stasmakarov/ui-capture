@@ -32,6 +32,7 @@ import {
   handleCreateFromScreenshotsMultipart,
   handleReplaceScreenMultipart,
   readMultipart,
+  relinkScreenshotSteps,
 } from './screenshotLesson.ts'
 
 export { loadInpageScript }
@@ -576,6 +577,19 @@ async function handleApi(
     if (request.method === 'PUT' && rest === '') {
       const parsed = parseLesson(JSON.parse(await readBody(request)))
       if (parsed.id !== id) throw new Error('Идентификатор урока менять нельзя')
+      if (parsed.meta.sourceKind === 'screenshots') {
+        parsed.steps.forEach((step, index) => {
+          step.index = index
+        })
+        relinkScreenshotSteps(parsed.steps)
+        const screensById = new Map(parsed.screens.map((screen) => [screen.id, screen]))
+        const ordered = parsed.steps
+          .map((step) => screensById.get(step.screenId))
+          .filter((screen): screen is NonNullable<typeof screen> => !!screen)
+        const leftover = parsed.screens.filter((screen) => !ordered.some((item) => item.id === screen.id))
+        parsed.screens = [...ordered, ...leftover]
+        if (parsed.screens[0]) parsed.viewport = { ...parsed.screens[0].viewport }
+      }
       await withLessonLock(id, async () => {
         await writeLessonAtomic(lessonFile(lessonsDir, id), parsed)
       })
