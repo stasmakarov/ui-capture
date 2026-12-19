@@ -47,7 +47,63 @@ const lesson = {
   },
 }
 
+const screenshotLesson = {
+  ...lesson,
+  id: 'screenshot-only',
+  title: 'Только скриншоты',
+  sourceSite: '',
+  screens: [{
+    id: 's1',
+    title: 'Экран',
+    url: '',
+    html: '',
+    screenshot: 'original/s1.png',
+    hotspots: [],
+    viewport: { width: 1280, height: 800 },
+  }],
+  steps: [{
+    id: 'step-1',
+    index: 0,
+    screenId: 's1',
+    action: 'click',
+    hotspotId: 'h1',
+    expectedValue: '',
+    confirm: null,
+    nextScreenId: null,
+    instruction: 'Нажмите',
+    hint: '',
+    errorText: '',
+  }],
+  meta: {
+    ...lesson.meta,
+    generator: 'studio-screenshots',
+    autoStepRatio: 0,
+    defaultRenderMode: 'screenshot',
+    sourceKind: 'screenshots',
+  },
+}
+
 describe('пакет .lesson.zip', () => {
+  it('собирает урок без screens/*.html', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'ui-pack-shot-'))
+    const source = path.join(root, 'screenshot-only')
+    await mkdir(path.join(source, 'original'), { recursive: true })
+    await writeFile(path.join(source, 'lesson.json'), JSON.stringify(screenshotLesson))
+    await writeFile(path.join(source, 'original/s1.png'), Buffer.from([137, 80, 78, 71]))
+    try {
+      const packed = await exportLessonPackage(source)
+      const opened = openPackage(packed)
+      expect(opened.manifest.files.map((item) => item.path).sort()).toEqual([
+        'lesson.json',
+        'original/s1.png',
+      ])
+      const imported = await importLessonPackage(packed, path.join(root, 'in'))
+      expect(imported.meta.sourceKind).toBe('screenshots')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('пишет манифест с хэшами и читает урок обратно', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'ui-pack-'))
     const source = path.join(root, 'demo-urok')

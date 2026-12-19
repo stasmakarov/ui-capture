@@ -403,4 +403,108 @@ describe('parseLesson', () => {
   it('отклоняет чужую версию схемы', () => {
     expect(() => parseLesson({ schemaVersion: 2 })).toThrow(/версия/);
   });
+
+  it('принимает урок из скриншотов с пустым html и hotspot.options', () => {
+    const parsed = parseLesson({
+      schemaVersion: 1,
+      id: 'shot-lesson',
+      title: 'Из скриншотов',
+      description: '',
+      sourceSite: '',
+      viewport: { width: 1920, height: 1080 },
+      screens: [{
+        id: 's1',
+        title: 'Шаг 1',
+        url: '',
+        html: '',
+        screenshot: 'original/s1.png',
+        viewport: { width: 1920, height: 1080 },
+        hotspots: [{
+          id: 'hs-s1-1',
+          kind: 'select',
+          label: 'Список',
+          selector: '',
+          box: { x: 100, y: 200, width: 240, height: 32 },
+          options: [
+            { value: 'a', text: 'Вариант A' },
+            { value: 'b', text: 'Вариант B' },
+          ],
+        }],
+      }],
+      steps: [{
+        id: 'step-1',
+        index: 0,
+        screenId: 's1',
+        action: 'select',
+        hotspotId: 'hs-s1-1',
+        expectedValue: 'a',
+        expectedText: 'Вариант A',
+        confirm: null,
+        nextScreenId: null,
+        instruction: 'Выберите вариант',
+        hint: '',
+        errorText: '',
+      }],
+      meta: {
+        generatedAt: '2026-12-19T00:00:00.000Z',
+        generator: 'studio-screenshots',
+        stepCount: 1,
+        manuallyEditedSteps: 1,
+        autoStepRatio: 0,
+        fidelity: [],
+        warnings: [],
+        defaultRenderMode: 'screenshot',
+        sourceKind: 'screenshots',
+      },
+    });
+    expect(parsed.meta.sourceKind).toBe('screenshots');
+    expect(parsed.screens[0]?.html).toBe('');
+    expect(parsed.screens[0]?.hotspots[0]?.options).toHaveLength(2);
+  });
+
+  it('отклоняет неверный sourceKind и битый options', () => {
+    const base = {
+      schemaVersion: 1,
+      id: 'x',
+      title: 't',
+      description: '',
+      sourceSite: '',
+      viewport: { width: 800, height: 600 },
+      screens: [{
+        id: 's1',
+        title: 'S',
+        url: '',
+        html: '',
+        screenshot: 'original/s1.png',
+        hotspots: [],
+        viewport: { width: 800, height: 600 },
+      }],
+      steps: [],
+      meta: {
+        generatedAt: '',
+        generator: 'test',
+        stepCount: 0,
+        manuallyEditedSteps: 0,
+        autoStepRatio: 0,
+        fidelity: [],
+        warnings: [],
+        defaultRenderMode: 'screenshot',
+      },
+    };
+    expect(() => parseLesson({ ...base, meta: { ...base.meta, sourceKind: 'video' } })).toThrow(/sourceKind/);
+    expect(() => parseLesson({
+      ...base,
+      screens: [{
+        ...base.screens[0],
+        hotspots: [{
+          id: 'hs',
+          kind: 'select',
+          label: 'L',
+          selector: '',
+          box: { x: 0, y: 0, width: 10, height: 10 },
+          options: [{ value: 'only' }],
+        }],
+      }],
+    })).toThrow();
+  });
 });

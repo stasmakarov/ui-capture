@@ -144,6 +144,26 @@
                 },
                 "placeholder": {
                   "type": "string"
+                },
+                "options": {
+                  "type": "array",
+                  "description": "Варианты списка для уроков без HTML (скриншоты).",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "value",
+                      "text"
+                    ],
+                    "properties": {
+                      "value": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -370,6 +390,13 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 100
+        },
+        "sourceKind": {
+          "type": "string",
+          "enum": [
+            "recording",
+            "screenshots"
+          ]
         }
       }
     }

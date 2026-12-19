@@ -16,6 +16,16 @@ const box = {
   },
 }
 
+const selectOption = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['value', 'text'],
+  properties: {
+    value: { type: 'string' },
+    text: { type: 'string' },
+  },
+}
+
 const hotspot = {
   type: 'object',
   additionalProperties: false,
@@ -28,6 +38,11 @@ const hotspot = {
     box,
     inputType: { type: 'string' },
     placeholder: { type: 'string' },
+    options: {
+      type: 'array',
+      description: 'Варианты списка для уроков без HTML (скриншоты).',
+      items: selectOption,
+    },
   },
 }
 
@@ -135,6 +150,7 @@ export const lessonJsonSchema = {
         warnings: { type: 'array', items: { type: 'string' } },
         defaultRenderMode: { type: 'string', enum: ['dom', 'screenshot'] },
         autoRenderMatchThreshold: { type: 'integer', minimum: 0, maximum: 100 },
+        sourceKind: { type: 'string', enum: ['recording', 'screenshots'] },
       },
     },
   },

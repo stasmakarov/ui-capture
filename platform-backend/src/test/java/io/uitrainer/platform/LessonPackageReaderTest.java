@@ -26,6 +26,14 @@ class LessonPackageReaderTest {
     }
 
     @Test
+    void readsScreenshotOnlyPackageWithoutScreenHtml() {
+        LessonPackage pkg = reader.read(TestPackages.zip("reader-shots", "Скриншоты", TestPackages.screenshotLessonFiles("reader-shots", "Скриншоты")));
+        assertThat(pkg.lessonId()).isEqualTo("reader-shots");
+        assertThat(pkg.files()).containsKeys("lesson.json", "original/screen-1.png", "trainer.html");
+        assertThat(pkg.files()).doesNotContainKey("screens/screen-1.html");
+    }
+
+    @Test
     void rejectsHashMismatch() {
         Map<String, byte[]> files = TestPackages.lessonFiles("reader-hash", "Урок");
         byte[] zip = TestPackages.zip("reader-hash", "Урок", files, "screens/screen-1.html", null);

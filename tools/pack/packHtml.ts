@@ -61,8 +61,10 @@ export async function packHtml(options: PackOptions): Promise<{ outFile: string;
       }
     }
     for (const screen of lesson.screens) {
-      const htmlFile = path.join(root, screen.html)
-      documents[screen.id] = inlineScreenHtml(await readFile(htmlFile, 'utf8'), htmlFile)
+      if (screen.html) {
+        const htmlFile = path.join(root, screen.html)
+        documents[screen.id] = inlineScreenHtml(await readFile(htmlFile, 'utf8'), htmlFile)
+      }
       screenshots[screen.id] = fileDataUri(path.join(root, screen.screenshot))
     }
     lessons.push({ lesson, documents, screenshots })

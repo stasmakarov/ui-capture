@@ -1,7 +1,63 @@
 import { readFileSync } from 'node:fs'
+import Ajv2020 from 'ajv/dist/2020.js'
 import { describe, expect, it } from 'vitest'
 import { migrateLesson } from './src/lesson.ts'
 import { lessonJsonSchema, renderLessonSchema } from './src/schema.ts'
+
+const ajv = new Ajv2020({ allErrors: true, strict: true })
+const validateLesson = ajv.compile(lessonJsonSchema)
+
+function screenshotLessonFixture() {
+  return {
+    schemaVersion: 1,
+    id: 'schema-shot',
+    title: 'Скриншоты',
+    description: '',
+    sourceSite: '',
+    viewport: { width: 1280, height: 720 },
+    screens: [{
+      id: 's1',
+      title: 'Экран',
+      url: '',
+      html: '',
+      screenshot: 'original/s1.jpg',
+      hotspots: [{
+        id: 'hs-s1-1',
+        kind: 'select',
+        label: 'Список',
+        selector: '',
+        box: { x: 1, y: 2, width: 100, height: 40 },
+        options: [{ value: 'v1', text: 'Текст 1' }],
+      }],
+      viewport: { width: 1280, height: 720 },
+    }],
+    steps: [{
+      id: 'step-1',
+      index: 0,
+      screenId: 's1',
+      action: 'select',
+      hotspotId: 'hs-s1-1',
+      expectedValue: 'v1',
+      expectedText: 'Текст 1',
+      confirm: null,
+      nextScreenId: null,
+      instruction: 'Шаг',
+      hint: '',
+      errorText: '',
+    }],
+    meta: {
+      generatedAt: '2026-12-19T00:00:00.000Z',
+      generator: 'studio-screenshots',
+      stepCount: 1,
+      manuallyEditedSteps: 1,
+      autoStepRatio: 0,
+      fidelity: [],
+      warnings: [],
+      defaultRenderMode: 'screenshot',
+      sourceKind: 'screenshots',
+    },
+  }
+}
 
 describe('JSON Schema урока', () => {
   it('совпадает с записанным файлом схемы', () => {
@@ -19,5 +75,18 @@ describe('JSON Schema урока', () => {
     const legacy = JSON.parse(readFileSync(new URL('../lessons/najti-statyu/lesson.json', import.meta.url), 'utf8')) as { schemaVersion?: number }
     delete legacy.schemaVersion
     expect(migrateLesson(legacy).schemaVersion).toBe(1)
+  })
+
+  it('валидирует урок из скриншотов и отклоняет лишние поля', () => {
+    expect(validateLesson(screenshotLessonFixture())).toBe(true)
+    const badKind = screenshotLessonFixture()
+    badKind.meta.sourceKind = 'mixed' as 'screenshots'
+    expect(validateLesson(badKind)).toBe(false)
+    const extraHotspot = screenshotLessonFixture()
+    ;(extraHotspot.screens[0]!.hotspots[0] as Record<string, unknown>).rogue = true
+    expect(validateLesson(extraHotspot)).toBe(false)
+    const badOption = screenshotLessonFixture()
+    badOption.screens[0]!.hotspots[0]!.options = [{ value: 'x' }] as { value: string; text: string }[]
+    expect(validateLesson(badOption)).toBe(false)
   })
 })
