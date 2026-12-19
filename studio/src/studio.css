@@ -616,7 +616,46 @@
 
 .dialog.dialog-wide { width: min(560px, 100%); }
 
+.dialog.dialog-split { width: min(640px, 100%); max-height: min(90vh, 760px); overflow: auto; }
+
 .dialog .whisper, .dialog .hint { margin: 0 0 12px; }
+
+.dialog .field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; }
+
+.merge-order, .split-parts { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+
+.merge-order li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--lumo-contrast-10pct);
+  border-radius: var(--lumo-border-radius-m);
+  background: #fff;
+}
+
+.merge-order li.drag-over { outline: 2px solid var(--lumo-primary-color); }
+
+.merge-order-title { min-width: 0; }
+
+.merge-order-actions { display: flex; gap: 4px; }
+
+.merge-preview { margin: 0 0 12px; display: flex; flex-direction: column; gap: 8px; }
+
+.split-boundaries {
+  border: 1px solid var(--lumo-contrast-10pct);
+  border-radius: var(--lumo-border-radius-m);
+  padding: 10px 12px;
+  margin: 0 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.split-boundaries legend { padding: 0 4px; }
+
+.split-boundaries .muted { font-weight: 400; }
 
 .anon-badge {
   display: inline-flex;
