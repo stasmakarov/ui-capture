@@ -12,6 +12,7 @@ export function AnonymizeGuardDialog({
   pendingTitles,
   hasAudio,
   screenshotLessons,
+  sensitiveWarning,
   onAnonymize,
   onProceed,
   onCancel,
@@ -20,6 +21,7 @@ export function AnonymizeGuardDialog({
   pendingTitles: string[]
   hasAudio: boolean
   screenshotLessons: boolean
+  sensitiveWarning?: string | null
   onAnonymize: () => void
   onProceed: () => void
   onCancel: () => void
@@ -54,6 +56,7 @@ export function AnonymizeGuardDialog({
         </p>
         {hasAudio && <p className="whisper" role="status">{AUDIO_REMINDER}</p>}
         {screenshotLessons && <p className="hint">{SCREENSHOT_PIXEL_REMINDER}</p>}
+        {sensitiveWarning && <p className="whisper" role="status">{sensitiveWarning}</p>}
         <div className="dialog-actions">
           <button type="button" className="tertiary" onClick={onCancel}>Отмена</button>
           <button type="button" className="tertiary" data-testid="anonymize-guard-as-is" onClick={onProceed}>

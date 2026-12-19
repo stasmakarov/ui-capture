@@ -18,6 +18,8 @@ import {
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { MergeLessonsDialog } from './MergeLessonsDialog.tsx'
 import { NewScreenshotLesson } from './NewScreenshotLesson.tsx'
+import { NewVideoLesson } from './NewVideoLesson.tsx'
+import { SENSITIVE_EXPORT_WARNING, needsSensitiveExportWarning } from './videoStudio.ts'
 import { SplitLessonDialog } from './SplitLessonDialog.tsx'
 import { StepEditor } from './StepEditor.tsx'
 import { studioFetch } from './studioApi.ts'
@@ -33,6 +35,8 @@ type CatalogItem = {
   steps: number
   sourceKind?: 'recording' | 'screenshots'
   courseId?: string
+  containsSensitiveData?: boolean
+  importSourceKind?: 'video'
   published?: boolean
   transcribing?: number
   anonymizationStatus?: 'pending' | 'done' | 'not_needed'
@@ -109,7 +113,7 @@ export function StudioApp() {
   const [anonymizeGuard, setAnonymizeGuard] = useState<AnonymizeGuard | null>(null)
   const [anonymizeId, setAnonymizeId] = useState<string | null>(null)
   const [anonymizeReturn, setAnonymizeReturn] = useState<'catalog' | 'editor'>('catalog')
-  const [createKind, setCreateKind] = useState<'record' | 'screenshots'>('record')
+  const [createKind, setCreateKind] = useState<'record' | 'screenshots' | 'video'>('record')
   const [oneDriveOpen, setOneDriveOpen] = useState(false)
   const [pendingNarration, setPendingNarration] = useState<Record<string, string>>({})
   const [mergeOpen, setMergeOpen] = useState(false)
@@ -197,6 +201,10 @@ export function StudioApp() {
 
   function isScreenshotCatalogItem(id: string): boolean {
     return catalogItem(id)?.sourceKind === 'screenshots'
+  }
+
+  function sensitiveExportWarning(ids: string[]): string | null {
+    return ids.some((id) => needsSensitiveExportWarning(catalogItem(id))) ? SENSITIVE_EXPORT_WARNING : null
   }
 
   function selectedCatalogItems(): CatalogItem[] {
@@ -543,6 +551,9 @@ export function StudioApp() {
               <button type="button" className={createKind === 'screenshots' ? 'primary' : 'tertiary'} onClick={() => setCreateKind('screenshots')}>
                 Собрать из скриншотов
               </button>
+              <button type="button" className={createKind === 'video' ? 'primary' : 'tertiary'} onClick={() => setCreateKind('video')}>
+                Из видео…
+              </button>
             </div>
             {createKind === 'record' ? (
               <NewLesson
@@ -560,7 +571,7 @@ export function StudioApp() {
                   setView('recording')
                 }}
               />
-            ) : (
+            ) : createKind === 'screenshots' ? (
               <NewScreenshotLesson
                 onCancel={() => setView('catalog')}
                 onError={setError}
@@ -573,6 +584,22 @@ export function StudioApp() {
                   if (createdReport && (createdReport.skipped.length > 0 || createdReport.warnings.length > 0)) {
                     setNotice(`Импорт: принято ${createdReport.imported}, пропущено ${createdReport.skipped.length}, предупреждений ${createdReport.warnings.length}`)
                   }
+                  setView('editor')
+                }}
+              />
+            ) : (
+              <NewVideoLesson
+                platformConnected={platform.connected}
+                linkedCourseId={platform.connected ? platform.courseId : null}
+                linkedCourseSensitive={platform.connected ? platform.containsSensitiveData : null}
+                onCancel={() => setView('catalog')}
+                onError={setError}
+                onCreated={async (lesson) => {
+                  await reload()
+                  clearLocalEdits()
+                  setPendingNarration({})
+                  setEditor(lesson)
+                  setBaseline(JSON.stringify(lesson))
                   setView('editor')
                 }}
               />
@@ -820,6 +847,7 @@ export function StudioApp() {
               .some((id) => catalogItem(id)?.hasAudio)}
             screenshotLessons={(anonymizeGuard.kind === 'trainer' ? anonymizeGuard.ids : [anonymizeGuard.id])
               .some((id) => isScreenshotCatalogItem(id))}
+            sensitiveWarning={sensitiveExportWarning(anonymizeGuard.kind === 'trainer' ? anonymizeGuard.ids : [anonymizeGuard.id])}
             onCancel={() => setAnonymizeGuard(null)}
             onProceed={() => proceedAnonymizeGuard(anonymizeGuard)}
             onAnonymize={() => startAnonymizeFromGuard(anonymizeGuard)}
@@ -828,7 +856,10 @@ export function StudioApp() {
         {privacyConfirm && (
           <ConfirmDialog
             title="Проверьте скриншоты перед отправкой"
-            message="Проверьте, что на скриншотах нет реальных данных. Студия не распознаёт и не скрывает текст на самих изображениях."
+            message={[
+              'Проверьте, что на скриншотах нет реальных данных. Студия не распознаёт и не скрывает текст на самих изображениях.',
+              sensitiveExportWarning(privacyConfirm.kind === 'trainer' ? privacyConfirm.ids : [privacyConfirm.id]),
+            ].filter(Boolean).join(' ')}
             confirmLabel={privacyConfirm.kind === 'publish' ? 'Отправить урок' : 'Экспортировать'}
             cancelLabel="Вернуться к редактированию"
             locked
