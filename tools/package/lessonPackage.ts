@@ -45,7 +45,7 @@ export function assertPackagePath(relative: string) {
 export function referencedPaths(lesson: Lesson): string[] {
   const paths = new Set<string>()
   for (const screen of lesson.screens) {
-    paths.add(screen.html)
+    if (screen.html) paths.add(screen.html)
     paths.add(screen.screenshot)
   }
   for (const step of lesson.steps) {

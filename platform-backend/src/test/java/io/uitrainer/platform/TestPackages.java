@@ -97,6 +97,79 @@ public final class TestPackages {
         return files;
     }
 
+    public static Map<String, byte[]> screenshotLessonFiles(String id, String title) {
+        ObjectNode lesson = MAPPER.createObjectNode();
+        lesson.put("schemaVersion", LessonJsonValidator.LESSON_SCHEMA_VERSION);
+        lesson.put("id", id);
+        lesson.put("title", title);
+        lesson.put("description", "Урок из скриншотов");
+        lesson.put("sourceSite", "");
+        ObjectNode viewport = lesson.putObject("viewport");
+        viewport.put("width", 1280);
+        viewport.put("height", 720);
+        ArrayNode screens = lesson.putArray("screens");
+        ObjectNode screen = screens.addObject();
+        screen.put("id", "screen-1");
+        screen.put("title", "Экран 1");
+        screen.put("url", "");
+        screen.put("html", "");
+        screen.put("screenshot", "original/screen-1.png");
+        ObjectNode screenViewport = screen.putObject("viewport");
+        screenViewport.put("width", 1280);
+        screenViewport.put("height", 720);
+        ArrayNode hotspots = screen.putArray("hotspots");
+        ObjectNode hotspot = hotspots.addObject();
+        hotspot.put("id", "hs-screen-1-1");
+        hotspot.put("kind", "select");
+        hotspot.put("label", "Список");
+        hotspot.put("selector", "");
+        ObjectNode box = hotspot.putObject("box");
+        box.put("x", 50);
+        box.put("y", 60);
+        box.put("width", 200);
+        box.put("height", 40);
+        ArrayNode options = hotspot.putArray("options");
+        ObjectNode optA = options.addObject();
+        optA.put("value", "a");
+        optA.put("text", "Вариант A");
+        ObjectNode optB = options.addObject();
+        optB.put("value", "b");
+        optB.put("text", "Вариант B");
+        ArrayNode steps = lesson.putArray("steps");
+        ObjectNode step = steps.addObject();
+        step.put("id", "step-1");
+        step.put("index", 0);
+        step.put("screenId", "screen-1");
+        step.put("action", "select");
+        step.put("hotspotId", "hs-screen-1-1");
+        step.put("expectedValue", "a");
+        step.put("expectedText", "Вариант A");
+        step.putNull("confirm");
+        step.putNull("nextScreenId");
+        step.put("instruction", "Выберите вариант A");
+        step.put("hint", "");
+        step.put("errorText", "");
+        ObjectNode meta = lesson.putObject("meta");
+        meta.put("generatedAt", "2026-12-19T00:00:00.000Z");
+        meta.put("generator", "studio-screenshots");
+        meta.put("stepCount", 1);
+        meta.put("manuallyEditedSteps", 1);
+        meta.put("autoStepRatio", 0);
+        meta.putArray("fidelity");
+        meta.putArray("warnings");
+        meta.put("defaultRenderMode", "screenshot");
+        meta.put("sourceKind", "screenshots");
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        try {
+            files.put("lesson.json", MAPPER.writerWithDefaultPrettyPrinter().writeValueAsBytes(lesson));
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+        files.put("original/screen-1.png", new byte[]{(byte) 0x89, 'P', 'N', 'G', 1, 2, 3});
+        files.put("trainer.html", ("<!doctype html><title>" + title + "</title>").getBytes(StandardCharsets.UTF_8));
+        return files;
+    }
+
     public static byte[] zip(String id, String title, Map<String, byte[]> files) {
         return zip(id, title, files, null, null);
     }

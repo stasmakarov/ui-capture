@@ -16,6 +16,7 @@ public class LessonJsonValidator {
     private static final Set<String> HOTSPOT_KINDS = Set.of(
             "input", "textarea", "select", "button", "link", "tab", "clickable");
     private static final Set<String> STEP_ACTIONS = Set.of("input", "click", "select", "key");
+    private static final Set<String> SOURCE_KINDS = Set.of("recording", "screenshots");
 
     public void validate(JsonNode lesson) {
         if (lesson == null || !lesson.isObject()) {
@@ -42,6 +43,19 @@ public class LessonJsonValidator {
         }
         for (JsonNode step : lesson.path("steps")) {
             validateStep(step, index++);
+        }
+        validateMeta(lesson.get("meta"));
+    }
+
+    private void validateMeta(JsonNode meta) {
+        if (meta == null || !meta.isObject()) {
+            return;
+        }
+        JsonNode sourceKind = meta.get("sourceKind");
+        if (sourceKind != null && !sourceKind.isNull()) {
+            if (!sourceKind.isTextual() || !SOURCE_KINDS.contains(sourceKind.asText())) {
+                throw new PackageException("meta.sourceKind должен быть recording или screenshots");
+            }
         }
     }
 
@@ -80,6 +94,23 @@ public class LessonJsonValidator {
         readString(value, "label");
         readString(value, "selector");
         readBox(value.get("box"));
+        JsonNode options = value.get("options");
+        if (options != null && !options.isNull()) {
+            if (!options.isArray()) {
+                throw new PackageException("Поле options hotspot должно быть массивом");
+            }
+            for (JsonNode option : options) {
+                validateSelectOption(option);
+            }
+        }
+    }
+
+    private void validateSelectOption(JsonNode option) {
+        if (option == null || !option.isObject()) {
+            throw new PackageException("Элемент options задан неверно");
+        }
+        readString(option, "value");
+        readString(option, "text");
     }
 
     private void validateStep(JsonNode value, int index) {

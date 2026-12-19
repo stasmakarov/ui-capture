@@ -42,6 +42,8 @@ export type Hotspot = {
   box: Box;
   inputType?: string;
   placeholder?: string;
+  /** Варианты списка для уроков без HTML (скриншоты). */
+  options?: SelectOption[];
 };
 
 export type LessonScreen = {
@@ -83,6 +85,8 @@ export type ScreenFidelity = {
   chosenSimilarity: number;
 };
 
+export type LessonSourceKind = 'recording' | 'screenshots';
+
 export type LessonMeta = {
   generatedAt: string;
   generator: string;
@@ -94,6 +98,8 @@ export type LessonMeta = {
   defaultRenderMode: 'dom' | 'screenshot';
   /** Порог среднего сходства экранов (0–100 %) при сборке в режиме auto. */
   autoRenderMatchThreshold?: number;
+  /** Источник урока. Отсутствие поля — запись в браузере (`recording`). */
+  sourceKind?: LessonSourceKind;
 };
 
 export type Lesson = {
@@ -140,6 +146,7 @@ const HOTSPOT_KINDS = new Set<HotspotKind>([
   'clickable',
 ]);
 const STEP_ACTIONS = new Set<StepAction>(['input', 'click', 'select', 'key']);
+const LESSON_SOURCE_KINDS = new Set<LessonSourceKind>(['recording', 'screenshots']);
 
 export function normalizeText(value: string): string {
   return value.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
@@ -204,6 +211,11 @@ export function syncInstructionIfDefault(lesson: Lesson, step: LessonStep, nextV
 }
 
 export type SelectOption = { value: string; text: string };
+
+function readSelectOption(value: unknown): SelectOption {
+  if (!isRecord(value)) throw new Error('Элемент options задан неверно');
+  return { value: readString(value, 'value'), text: readString(value, 'text') };
+}
 
 export function selectOptionValues(html: string, selector: string): SelectOption[] {
   const inner = selectInnerHtml(html, selector);
@@ -489,6 +501,10 @@ function readHotspot(value: unknown): Hotspot {
   };
   if (typeof value.inputType === 'string') hotspot.inputType = value.inputType;
   if (typeof value.placeholder === 'string') hotspot.placeholder = value.placeholder;
+  if (value.options !== undefined) {
+    if (!Array.isArray(value.options)) throw new Error('Поле options hotspot должно быть массивом');
+    hotspot.options = value.options.map((item) => readSelectOption(item));
+  }
   return hotspot;
 }
 
@@ -554,6 +570,11 @@ export function parseLesson(data: unknown): Lesson {
   });
   const steps = data.steps.map((step, index) => readStep(step, index));
   const meta = isRecord(data.meta) ? data.meta : {};
+  if (meta.sourceKind !== undefined) {
+    if (typeof meta.sourceKind !== 'string' || !LESSON_SOURCE_KINDS.has(meta.sourceKind as LessonSourceKind)) {
+      throw new Error('meta.sourceKind должен быть recording или screenshots');
+    }
+  }
   const viewport = isRecord(data.viewport) ? data.viewport : { width: 1280, height: 800 };
   return {
     schemaVersion: LESSON_SCHEMA_VERSION,
@@ -579,6 +600,7 @@ export function parseLesson(data: unknown): Lesson {
       ...(typeof meta.autoRenderMatchThreshold === 'number'
         ? { autoRenderMatchThreshold: parseAutoRenderMatchThreshold(meta.autoRenderMatchThreshold) }
         : {}),
+      ...(typeof meta.sourceKind === 'string' ? { sourceKind: meta.sourceKind as LessonSourceKind } : {}),
     },
   };
 }
