@@ -16,6 +16,18 @@ import {
 import { normalizeStartUrl } from '../../shared/startUrl.ts'
 import { lessonIdFromName, recordInteractive, type RecordingControls } from '../capture/interactive.ts'
 import { discardInterruptedCapture, listInterruptedCaptures, RecoveryHttpError, restoreInterruptedCapture } from './recovery.ts'
+import {
+  AnonymizerHttpError,
+  applyAnonymizeLesson,
+  findAnonymizeOccurrences,
+  getAnonymizerDictionary,
+  markLessonClean,
+  parseJsonBody,
+  previewAnonymizeLesson,
+  putAnonymizerDictionary,
+  scanAnonymizeLesson,
+  suggestAnonymizeValues,
+} from './anonymizerApi.ts'
 import { buildCapture, writeCatalog } from '../builder/build.ts'
 import { serveLessons } from '../builder/staticServer.ts'
 import { packHtml } from '../pack/packHtml.ts'
@@ -340,7 +352,7 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
       response.writeHead(404)
       response.end('not found')
     } catch (error) {
-      if (error instanceof ScreenshotLessonError) {
+      if (error instanceof ScreenshotLessonError || error instanceof AnonymizerHttpError) {
         sendJson(response, error.status, { error: error.message })
         return
       }
@@ -554,6 +566,20 @@ async function handleApi(
     sendJson(response, 200, await lessonList(lessonsDir))
     return
   }
+  if (request.method === 'GET' && url.pathname === '/api/anonymizer/dictionary') {
+    sendJson(response, 200, await getAnonymizerDictionary({
+      lessonsDir,
+      key: url.searchParams.get('key'),
+    }))
+    return
+  }
+  if (request.method === 'PUT' && url.pathname === '/api/anonymizer/dictionary') {
+    sendJson(response, 200, await putAnonymizerDictionary({
+      lessonsDir,
+      body: parseJsonBody(await readBody(request)),
+    }))
+    return
+  }
   if (request.method === 'POST' && url.pathname === '/api/lessons/from-screenshots') {
     const form = await readMultipart(request)
     const lesson = await handleCreateFromScreenshotsMultipart(lessonsDir, form)
@@ -572,6 +598,47 @@ async function handleApi(
     const rest = lessonMatch[2] ?? ''
     if (request.method === 'GET' && rest === '') {
       sendJson(response, 200, JSON.parse(await readFile(lessonFile(lessonsDir, id), 'utf8')))
+      return
+    }
+    if (request.method === 'GET' && rest === '/anonymize/scan') {
+      sendJson(response, 200, await scanAnonymizeLesson({ lessonsDir, capturesDir, lessonId: id }))
+      return
+    }
+    if (request.method === 'POST' && rest === '/anonymize/occurrences') {
+      sendJson(response, 200, await findAnonymizeOccurrences({
+        lessonsDir,
+        lessonId: id,
+        body: parseJsonBody(await readBody(request)),
+      }))
+      return
+    }
+    if (request.method === 'POST' && rest === '/anonymize/suggest') {
+      sendJson(response, 200, await suggestAnonymizeValues({
+        lessonsDir,
+        lessonId: id,
+        body: parseJsonBody(await readBody(request)),
+      }))
+      return
+    }
+    if (request.method === 'POST' && rest === '/anonymize/preview') {
+      sendJson(response, 200, await previewAnonymizeLesson({
+        lessonsDir,
+        lessonId: id,
+        body: parseJsonBody(await readBody(request)),
+      }))
+      return
+    }
+    if (request.method === 'POST' && rest === '/anonymize/apply') {
+      sendJson(response, 200, await applyAnonymizeLesson({
+        lessonsDir,
+        capturesDir,
+        lessonId: id,
+        body: parseJsonBody(await readBody(request)),
+      }))
+      return
+    }
+    if (request.method === 'POST' && rest === '/anonymize/mark-clean') {
+      sendJson(response, 200, await markLessonClean({ lessonsDir, lessonId: id }))
       return
     }
     if (request.method === 'GET' && rest === '/package') {
@@ -929,7 +996,7 @@ async function handleApi(
         return
       }
     } catch (error) {
-      if (error instanceof RecoveryHttpError) {
+      if (error instanceof RecoveryHttpError || error instanceof AnonymizerHttpError) {
         sendJson(response, error.status, { error: error.message })
         return
       }
