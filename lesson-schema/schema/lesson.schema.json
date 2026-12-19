@@ -430,6 +430,172 @@
             "recording",
             "screenshots"
           ]
+        },
+        "courseId": {
+          "type": "string",
+          "description": "Курс студии, к которому привязан урок."
+        },
+        "containsSensitiveData": {
+          "type": "boolean",
+          "description": "Признак конфиденциальных данных. Нет поля — не задано."
+        },
+        "passThresholdPercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Порог прохождения урока, 0–100 %."
+        },
+        "importSource": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "fileName",
+            "durationMs",
+            "width",
+            "height",
+            "fps",
+            "range",
+            "hasAudio",
+            "frameTimestampsMs"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "video"
+            },
+            "fileName": {
+              "type": "string"
+            },
+            "durationMs": {
+              "type": "number",
+              "minimum": 0
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0
+            },
+            "fps": {
+              "type": "number",
+              "minimum": 0
+            },
+            "range": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "startMs",
+                "endMs"
+              ],
+              "properties": {
+                "startMs": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "endMs": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "crop": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "x",
+                "y",
+                "width",
+                "height"
+              ],
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "height": {
+                  "type": "number"
+                }
+              }
+            },
+            "masks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height",
+                  "style"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "width": {
+                    "type": "number"
+                  },
+                  "height": {
+                    "type": "number"
+                  },
+                  "style": {
+                    "type": "string",
+                    "enum": [
+                      "fill",
+                      "blur"
+                    ]
+                  }
+                }
+              }
+            },
+            "hasAudio": {
+              "type": "boolean"
+            },
+            "frameTimestampsMs": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "derivedFrom": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "lessonIds"
+          ],
+          "description": "Урок получен разрезкой или склейкой.",
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "split",
+                "merge"
+              ]
+            },
+            "lessonIds": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     }

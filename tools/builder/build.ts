@@ -358,7 +358,7 @@ export async function writeCatalog(root = path.resolve('lessons')) {
   const entries = await readdir(root, { withFileTypes: true });
   const items = [];
   for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
     const file = path.join(root, entry.name, 'lesson.json');
     if (!existsSync(file)) continue;
     const lesson = JSON.parse(await readFile(file, 'utf8')) as Lesson;

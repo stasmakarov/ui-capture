@@ -595,4 +595,22 @@ describe('anonymization', () => {
     }));
     expect(lessonHasAudio(voiced)).toBe(true);
   });
+
+  it('разбирает derivedFrom и containsSensitiveData', () => {
+    const parsed = parseLesson(minimalLesson({
+      meta: {
+        ...minimalLesson().meta,
+        containsSensitiveData: false,
+        derivedFrom: { op: 'split', lessonIds: ['source-lesson'] },
+      },
+    }));
+    expect(parsed.meta.containsSensitiveData).toBe(false);
+    expect(parsed.meta.derivedFrom).toEqual({ op: 'split', lessonIds: ['source-lesson'] });
+    expect(() => parseLesson(minimalLesson({
+      meta: { ...minimalLesson().meta, containsSensitiveData: 'yes' },
+    }))).toThrow(/containsSensitiveData/);
+    expect(() => parseLesson(minimalLesson({
+      meta: { ...minimalLesson().meta, derivedFrom: { op: 'join', lessonIds: ['a'] } },
+    }))).toThrow(/derivedFrom\.op/);
+  });
 });

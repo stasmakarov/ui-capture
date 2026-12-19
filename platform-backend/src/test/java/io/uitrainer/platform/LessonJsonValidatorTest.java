@@ -56,4 +56,46 @@ class LessonJsonValidatorTest {
                 .isInstanceOf(PackageException.class)
                 .hasMessageContaining("anonymization.status");
     }
+
+    @Test
+    void acceptsDerivedFromAndContainsSensitiveData() throws Exception {
+        ObjectNode lesson = (ObjectNode) mapper.readTree(TestPackages.screenshotLessonFiles("shot-derived", "Скриншоты").get("lesson.json"));
+        ObjectNode meta = (ObjectNode) lesson.get("meta");
+        meta.put("containsSensitiveData", true);
+        ObjectNode derivedFrom = meta.putObject("derivedFrom");
+        derivedFrom.put("op", "merge");
+        derivedFrom.putArray("lessonIds").add("shot-a").add("shot-b");
+        assertThatCode(() -> validator.validate(lesson)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void acceptsContainsSensitiveDataFalseAndSplitDerivedFrom() throws Exception {
+        ObjectNode lesson = (ObjectNode) mapper.readTree(TestPackages.screenshotLessonFiles("shot-split", "Скриншоты").get("lesson.json"));
+        ObjectNode meta = (ObjectNode) lesson.get("meta");
+        meta.put("containsSensitiveData", false);
+        ObjectNode derivedFrom = meta.putObject("derivedFrom");
+        derivedFrom.put("op", "split");
+        derivedFrom.putArray("lessonIds").add("shot-source");
+        assertThatCode(() -> validator.validate(lesson)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void rejectsInvalidContainsSensitiveData() throws Exception {
+        ObjectNode lesson = (ObjectNode) mapper.readTree(TestPackages.screenshotLessonFiles("shot-sensitive-bad", "Скриншоты").get("lesson.json"));
+        ((ObjectNode) lesson.get("meta")).put("containsSensitiveData", "yes");
+        assertThatThrownBy(() -> validator.validate(lesson))
+                .isInstanceOf(PackageException.class)
+                .hasMessageContaining("containsSensitiveData");
+    }
+
+    @Test
+    void rejectsInvalidDerivedFrom() throws Exception {
+        ObjectNode lesson = (ObjectNode) mapper.readTree(TestPackages.screenshotLessonFiles("shot-derived-bad", "Скриншоты").get("lesson.json"));
+        ObjectNode derivedFrom = ((ObjectNode) lesson.get("meta")).putObject("derivedFrom");
+        derivedFrom.put("op", "join");
+        derivedFrom.putArray("lessonIds").add("shot-a");
+        assertThatThrownBy(() -> validator.validate(lesson))
+                .isInstanceOf(PackageException.class)
+                .hasMessageContaining("derivedFrom.op");
+    }
 }

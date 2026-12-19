@@ -17,6 +17,7 @@ public class LessonJsonValidator {
             "input", "textarea", "select", "button", "link", "tab", "clickable");
     private static final Set<String> STEP_ACTIONS = Set.of("input", "click", "select", "key");
     private static final Set<String> SOURCE_KINDS = Set.of("recording", "screenshots");
+    private static final Set<String> DERIVED_OPS = Set.of("split", "merge");
     private static final Set<String> ANONYMIZATION_STATUSES = Set.of("pending", "done", "not_needed");
 
     public void validate(JsonNode lesson) {
@@ -71,6 +72,90 @@ public class LessonJsonValidator {
             if (!sourceKind.isTextual() || !SOURCE_KINDS.contains(sourceKind.asText())) {
                 throw new PackageException("meta.sourceKind должен быть recording или screenshots");
             }
+        }
+        JsonNode containsSensitiveData = meta.get("containsSensitiveData");
+        if (containsSensitiveData != null && !containsSensitiveData.isNull() && !containsSensitiveData.isBoolean()) {
+            throw new PackageException("meta.containsSensitiveData должен быть boolean");
+        }
+        JsonNode derivedFrom = meta.get("derivedFrom");
+        if (derivedFrom != null && !derivedFrom.isNull()) {
+            validateDerivedFrom(derivedFrom);
+        }
+        JsonNode importSource = meta.get("importSource");
+        if (importSource != null && !importSource.isNull()) {
+            validateImportSource(importSource);
+        }
+        JsonNode courseId = meta.get("courseId");
+        if (courseId != null && !courseId.isNull() && !courseId.isTextual()) {
+            throw new PackageException("meta.courseId должен быть строкой");
+        }
+        JsonNode passThresholdPercent = meta.get("passThresholdPercent");
+        if (passThresholdPercent != null && !passThresholdPercent.isNull()) {
+            if (!passThresholdPercent.isNumber()
+                    || passThresholdPercent.asDouble() < 0
+                    || passThresholdPercent.asDouble() > 100) {
+                throw new PackageException("Порог прохождения должен быть числом от 0 до 100");
+            }
+        }
+    }
+
+    private void validateDerivedFrom(JsonNode derivedFrom) {
+        if (!derivedFrom.isObject()) {
+            throw new PackageException("meta.derivedFrom задан неверно");
+        }
+        JsonNode op = derivedFrom.get("op");
+        if (op == null || !op.isTextual() || !DERIVED_OPS.contains(op.asText())) {
+            throw new PackageException("meta.derivedFrom.op должен быть split или merge");
+        }
+        JsonNode lessonIds = derivedFrom.get("lessonIds");
+        if (lessonIds == null || !lessonIds.isArray() || lessonIds.isEmpty()) {
+            throw new PackageException("meta.derivedFrom.lessonIds должен быть непустым массивом строк");
+        }
+        for (JsonNode lessonId : lessonIds) {
+            if (lessonId == null || !lessonId.isTextual() || lessonId.asText().isEmpty()) {
+                throw new PackageException("meta.derivedFrom.lessonIds должен быть непустым массивом строк");
+            }
+        }
+    }
+
+    private void validateImportSource(JsonNode importSource) {
+        if (!importSource.isObject()) {
+            throw new PackageException("meta.importSource задан неверно");
+        }
+        JsonNode kind = importSource.get("kind");
+        if (kind == null || !kind.isTextual() || !"video".equals(kind.asText())) {
+            throw new PackageException("meta.importSource.kind должен быть video");
+        }
+        readString(importSource, "fileName");
+        readNonNegative(importSource, "durationMs");
+        readNonNegative(importSource, "width");
+        readNonNegative(importSource, "height");
+        readNonNegative(importSource, "fps");
+        JsonNode range = importSource.get("range");
+        if (range == null || !range.isObject()) {
+            throw new PackageException("meta.importSource.range задан неверно");
+        }
+        readNonNegative(range, "startMs");
+        readNonNegative(range, "endMs");
+        JsonNode hasAudio = importSource.get("hasAudio");
+        if (hasAudio == null || !hasAudio.isBoolean()) {
+            throw new PackageException("meta.importSource.hasAudio должен быть boolean");
+        }
+        JsonNode timestamps = importSource.get("frameTimestampsMs");
+        if (timestamps == null || !timestamps.isArray()) {
+            throw new PackageException("meta.importSource.frameTimestampsMs должен быть массивом");
+        }
+        for (JsonNode item : timestamps) {
+            if (item == null || !item.isNumber() || item.asDouble() < 0) {
+                throw new PackageException("meta.importSource.frameTimestampsMs должен содержать числа ≥ 0");
+            }
+        }
+    }
+
+    private void readNonNegative(JsonNode source, String key) {
+        JsonNode value = source.get(key);
+        if (value == null || !value.isNumber() || Double.isNaN(value.doubleValue()) || value.asDouble() < 0) {
+            throw new PackageException("Поле «" + key + "» должно быть числом ≥ 0");
         }
     }
 

@@ -107,4 +107,21 @@ describe('JSON Schema урока', () => {
     expect(validateLesson(legacy)).toBe(true)
     expect(migrateLesson(legacy).anonymization).toBeUndefined()
   })
+
+  it('валидирует derivedFrom и containsSensitiveData', () => {
+    const withMeta = screenshotLessonFixture()
+    ;(withMeta.meta as Record<string, unknown>).containsSensitiveData = true
+    ;(withMeta.meta as Record<string, unknown>).derivedFrom = { op: 'merge', lessonIds: ['a-lesson', 'b-lesson'] }
+    expect(validateLesson(withMeta)).toBe(true)
+    expect(migrateLesson(withMeta).meta.derivedFrom).toEqual({ op: 'merge', lessonIds: ['a-lesson', 'b-lesson'] })
+    expect(migrateLesson(withMeta).meta.containsSensitiveData).toBe(true)
+
+    const badFlag = screenshotLessonFixture()
+    ;(badFlag.meta as Record<string, unknown>).containsSensitiveData = 'yes'
+    expect(validateLesson(badFlag)).toBe(false)
+
+    const badDerived = screenshotLessonFixture()
+    ;(badDerived.meta as Record<string, unknown>).derivedFrom = { op: 'join', lessonIds: ['a'] }
+    expect(validateLesson(badDerived)).toBe(false)
+  })
 })
