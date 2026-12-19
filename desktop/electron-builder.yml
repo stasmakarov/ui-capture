@@ -9,6 +9,7 @@ files:
   - dist/preload.cjs.map
   - dist/server.cjs
   - dist/server.cjs.map
+  - dist/unrar.wasm
   - package.json
 extraResources:
   - from: ../dist

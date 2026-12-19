@@ -1,6 +1,6 @@
 import * as esbuild from 'esbuild'
 import { builtinModules } from 'node:module'
-import { readFileSync } from 'node:fs'
+import { copyFileSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -68,6 +68,11 @@ await esbuild.build({
   external,
   plugins: [stubInpageBuild],
 })
+
+copyFileSync(
+  path.join(root, 'node_modules/node-unrar-js/esm/js/unrar.wasm'),
+  path.join(desktop, 'dist/unrar.wasm'),
+)
 
 const pkg = JSON.parse(readFileSync(path.join(desktop, 'package.json'), 'utf8'))
 const allowed = new Set([

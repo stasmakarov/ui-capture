@@ -14,9 +14,16 @@ import {
   MAX_LESSON_IMAGE_BYTES,
   MAX_SCREENSHOT_FILE_BYTES,
   ScreenshotLessonError,
+  detectArchiveKind,
   readScreenshotArchive,
   readScreenshotFolder,
 } from './screenshotLesson.ts'
+import {
+  buildRar4,
+  buildRar5,
+  rar5EncryptedExtra,
+  rar5SymlinkExtra,
+} from './rarTestFixtures.ts'
 import { startStudio } from './server.ts'
 
 function minimalPng(width: number, height: number): Buffer {
@@ -142,18 +149,18 @@ describe('orderByIndexFile и натуральная сортировка', () =
 })
 
 describe('readScreenshotArchive', () => {
-  it('импортирует PNG/JPG из вложенных папок в натуральном порядке', () => {
+  it('импортирует PNG/JPG из вложенных папок в натуральном порядке', async () => {
     const archive = buildZip([
       { path: 'shots/10.png', bytes: minimalPng(10, 10) },
       { path: 'shots/2.jpg', bytes: minimalJpeg(8, 8) },
       { path: 'shots/1.png', bytes: minimalPng(4, 4) },
     ])
-    const parsed = readScreenshotArchive(archive)
+    const parsed = await readScreenshotArchive(archive)
     const ordered = orderByIndexFile(parsed.images, (item) => item.path, parsed.indexText, parsed.rootPrefix)
     expect(ordered.ordered.map((item) => item.path)).toEqual(['shots/1.png', 'shots/2.jpg', 'shots/10.png'])
   })
 
-  it('пропускает мусор и не считает корневой index.txt пропущенным', () => {
+  it('пропускает мусор и не считает корневой index.txt пропущенным', async () => {
     const archive = buildZip([
       { path: 'index.txt', bytes: Buffer.from('2.png\n1.png\n') },
       { path: '1.png', bytes: minimalPng(3, 3) },
@@ -165,7 +172,7 @@ describe('readScreenshotArchive', () => {
       { path: 'fake.png', bytes: Buffer.from('not-an-image') },
       { path: 'nested/index.txt', bytes: Buffer.from('nope.png\n') },
     ])
-    const parsed = readScreenshotArchive(archive)
+    const parsed = await readScreenshotArchive(archive)
     expect(parsed.images.map((item) => item.path).sort()).toEqual(['1.png', '2.png'])
     expect(parsed.indexText).toContain('2.png')
     expect(parsed.skipped.map((item) => item.path).sort()).toEqual([
@@ -181,50 +188,50 @@ describe('readScreenshotArchive', () => {
     expect(parsed.skipped.some((item) => item.path === 'index.txt')).toBe(false)
   })
 
-  it('использует index.txt в корне обёртки и игнорирует index.txt в подпапке', () => {
+  it('использует index.txt в корне обёртки и игнорирует index.txt в подпапке', async () => {
     const archive = buildZip([
       { path: 'pack/index.txt', bytes: Buffer.from('b.png\na.png\n') },
       { path: 'pack/a.png', bytes: minimalPng(2, 2) },
       { path: 'pack/b.png', bytes: minimalPng(2, 2) },
       { path: 'pack/sub/index.txt', bytes: Buffer.from('a.png\n') },
     ])
-    const parsed = readScreenshotArchive(archive)
+    const parsed = await readScreenshotArchive(archive)
     const ordered = orderByIndexFile(parsed.images, (item) => item.path, parsed.indexText, parsed.rootPrefix)
     expect(parsed.rootPrefix).toBe('pack')
     expect(ordered.ordered.map((item) => item.path)).toEqual(['pack/b.png', 'pack/a.png'])
   })
 
-  it('отклоняет zip-bomb, traversal, лимиты и не-zip', () => {
+  it('отклоняет zip-bomb, traversal, лимиты и не-zip', async () => {
     const bomb = buildZip([{ path: 'bomb.png', bytes: Buffer.alloc(64 * 1024, 0), method: 8 }])
-    expect(() => readScreenshotArchive(bomb)).toThrow(/коэффициент сжатия/)
+    await expect(readScreenshotArchive(bomb)).rejects.toThrow(/коэффициент сжатия/)
 
-    expect(() => readScreenshotArchive(buildZip([
+    await expect(readScreenshotArchive(buildZip([
       { path: '../evil.png', bytes: minimalPng(2, 2) },
-    ]))).toThrow(ScreenshotLessonError)
+    ]))).rejects.toThrow(ScreenshotLessonError)
 
-    expect(() => readScreenshotArchive(buildZip([
+    await expect(readScreenshotArchive(buildZip([
       { path: '/abs.png', bytes: minimalPng(2, 2) },
-    ]))).toThrow(/Абсолютный путь/)
+    ]))).rejects.toThrow(/Абсолютный путь/)
 
     const tooMany = buildZip(Array.from({ length: MAX_ARCHIVE_ENTRIES + 1 }, (_, index) => ({
       path: `f${index}.txt`,
       bytes: Buffer.from('x'),
       method: 0 as const,
     })))
-    expect(() => readScreenshotArchive(tooMany)).toThrow(/больше 500/)
+    await expect(readScreenshotArchive(tooMany)).rejects.toThrow(/больше 500/)
 
     const huge = Buffer.alloc(MAX_SCREENSHOT_FILE_BYTES + 1, 1)
     huge[0] = 0x89
     huge[1] = 0x50
     huge[2] = 0x4e
     huge[3] = 0x47
-    expect(() => readScreenshotArchive(buildZip([{ path: 'huge.png', bytes: huge, method: 0 }]))).toThrow(/больше/)
+    await expect(readScreenshotArchive(buildZip([{ path: 'huge.png', bytes: huge, method: 0 }]))).rejects.toThrow(/больше/)
 
-    expect(() => readScreenshotArchive(Buffer.from('not-a-zip'))).toThrow(/не zip/)
-    expect(() => readScreenshotArchive(buildZip([{ path: 'readme.txt', bytes: Buffer.from('hi') }]))).toThrow(/нет PNG/)
+    await expect(readScreenshotArchive(Buffer.from('not-a-zip'))).rejects.toThrow(/не zip/)
+    await expect(readScreenshotArchive(buildZip([{ path: 'readme.txt', bytes: Buffer.from('hi') }]))).rejects.toThrow(/нет PNG/)
   })
 
-  it('пропускает симлинки, шифрованные записи и вложенные архивы', () => {
+  it('пропускает симлинки, шифрованные записи и вложенные архивы', async () => {
     const archive = buildZip([
       { path: 'ok.png', bytes: minimalPng(2, 2) },
       {
@@ -236,7 +243,7 @@ describe('readScreenshotArchive', () => {
       { path: 'secret.png', bytes: minimalPng(2, 2), flags: 0x0801 },
       { path: 'inner.zip', bytes: buildZip([{ path: 'x.png', bytes: minimalPng(1, 1) }]) },
     ])
-    const parsed = readScreenshotArchive(archive)
+    const parsed = await readScreenshotArchive(archive)
     expect(parsed.images.map((item) => item.path)).toEqual(['ok.png'])
     expect(parsed.skipped).toEqual(expect.arrayContaining([
       { path: 'link.png', reason: 'симлинк' },
@@ -245,7 +252,7 @@ describe('readScreenshotArchive', () => {
     ]))
   })
 
-  it('отклоняет сумму распакованных байт больше 200 МБ', () => {
+  it('отклоняет сумму распакованных байт больше 200 МБ', async () => {
     const chunk = Buffer.alloc(MAX_SCREENSHOT_FILE_BYTES, 7)
     const count = Math.floor(MAX_LESSON_IMAGE_BYTES / MAX_SCREENSHOT_FILE_BYTES) + 1
     const entries = Array.from({ length: count }, (_, index) => ({
@@ -253,7 +260,104 @@ describe('readScreenshotArchive', () => {
       bytes: chunk,
       method: 0 as const,
     }))
-    expect(() => readScreenshotArchive(buildZip(entries))).toThrow(/Суммарный размер|200/)
+    await expect(readScreenshotArchive(buildZip(entries))).rejects.toThrow(/Суммарный размер|200/)
+  })
+})
+
+describe('readScreenshotArchive rar', () => {
+  it('определяет RAR4 и RAR5 по magic bytes', () => {
+    expect(detectArchiveKind(buildRar4([{ path: 'a.png', bytes: minimalPng(2, 2) }]))).toBe('rar')
+    expect(detectArchiveKind(buildRar5([{ path: 'a.png', bytes: minimalPng(2, 2) }]))).toBe('rar')
+    expect(detectArchiveKind(buildZip([{ path: 'a.png', bytes: minimalPng(2, 2) }]))).toBe('zip')
+  })
+
+  it('импортирует PNG/JPG, index.txt и пропускает мусор из RAR4 и RAR5', async () => {
+    for (const build of [buildRar4, buildRar5]) {
+      const archive = build([
+        { path: 'index.txt', bytes: Buffer.from('2.jpg\n1.png\n') },
+        { path: '1.png', bytes: minimalPng(3, 3) },
+        { path: '2.jpg', bytes: minimalJpeg(4, 4) },
+        { path: '__MACOSX/1.png', bytes: minimalPng(3, 3) },
+        { path: '.hidden.png', bytes: minimalPng(3, 3) },
+        { path: 'Thumbs.db', bytes: Buffer.from('junk') },
+        { path: 'notes.txt', bytes: Buffer.from('text') },
+        { path: 'nested/index.txt', bytes: Buffer.from('1.png\n') },
+        { path: 'inner.rar', bytes: Buffer.from('not-unpacked-as-image') },
+      ])
+      const parsed = await readScreenshotArchive(archive)
+      expect(parsed.images.map((item) => item.path).sort()).toEqual(['1.png', '2.jpg'])
+      expect(parsed.indexText).toContain('2.jpg')
+      expect(parsed.skipped.map((item) => item.path).sort()).toEqual([
+        '.hidden.png',
+        'Thumbs.db',
+        '__MACOSX/1.png',
+        'inner.rar',
+        'notes.txt',
+      ])
+      const ordered = orderByIndexFile(parsed.images, (item) => item.path, parsed.indexText, parsed.rootPrefix)
+      expect(ordered.ordered.map((item) => item.path)).toEqual(['2.jpg', '1.png'])
+    }
+  })
+
+  it('пропускает зашифрованные записи и симлинки в RAR', async () => {
+    const rar4 = await readScreenshotArchive(buildRar4([
+      { path: 'ok.png', bytes: minimalPng(2, 2) },
+      { path: 'secret.png', bytes: minimalPng(2, 2), flags: 0x0004 },
+      { path: 'link.png', bytes: Buffer.from('ok.png'), attr: 0xa1ff },
+    ]))
+    expect(rar4.images.map((item) => item.path)).toEqual(['ok.png'])
+    expect(rar4.skipped).toEqual(expect.arrayContaining([
+      { path: 'secret.png', reason: 'зашифрованная запись' },
+      { path: 'link.png', reason: 'симлинк' },
+    ]))
+
+    const rar5 = await readScreenshotArchive(buildRar5([
+      { path: 'ok.png', bytes: minimalPng(2, 2) },
+      { path: 'secret.png', bytes: minimalPng(2, 2), extra: rar5EncryptedExtra() },
+      { path: 'link.png', bytes: Buffer.from('ok.png'), extra: rar5SymlinkExtra('ok.png'), attr: 0xa1ff },
+    ]))
+    expect(rar5.images.map((item) => item.path)).toEqual(['ok.png'])
+    expect(rar5.skipped).toEqual(expect.arrayContaining([
+      { path: 'secret.png', reason: 'зашифрованная запись' },
+      { path: 'link.png', reason: 'симлинк' },
+    ]))
+  })
+
+  it('отклоняет traversal, лимиты и повреждённый RAR', async () => {
+    await expect(readScreenshotArchive(buildRar4([
+      { path: '../evil.png', bytes: minimalPng(2, 2) },
+    ]))).rejects.toThrow(ScreenshotLessonError)
+    await expect(readScreenshotArchive(buildRar5([
+      { path: '/abs.png', bytes: minimalPng(2, 2) },
+    ]))).rejects.toThrow(/Абсолютный путь/)
+
+    const tooMany = buildRar4(Array.from({ length: MAX_ARCHIVE_ENTRIES + 1 }, (_, index) => ({
+      path: `f${index}.txt`,
+      bytes: Buffer.from('x'),
+    })))
+    await expect(readScreenshotArchive(tooMany)).rejects.toThrow(/больше 500/)
+
+    const huge = Buffer.alloc(MAX_SCREENSHOT_FILE_BYTES + 1, 1)
+    huge[0] = 0x89
+    huge[1] = 0x50
+    huge[2] = 0x4e
+    huge[3] = 0x47
+    await expect(readScreenshotArchive(buildRar5([{ path: 'huge.png', bytes: huge }]))).rejects.toThrow(/больше/)
+
+    const corrupted = Buffer.from(buildRar4([{ path: 'a.png', bytes: minimalPng(2, 2) }]))
+    corrupted[24] = (corrupted[24] ?? 0) ^ 0xff
+    await expect(readScreenshotArchive(corrupted)).rejects.toThrow(/Повреждён|rar|архив/)
+    await expect(readScreenshotArchive(buildRar5([{ path: 'readme.txt', bytes: Buffer.from('hi') }]))).rejects.toThrow(/нет PNG/)
+  })
+
+  it('отклоняет сумму распакованных байт RAR больше 200 МБ', async () => {
+    const chunk = Buffer.alloc(MAX_SCREENSHOT_FILE_BYTES, 7)
+    const count = Math.floor(MAX_LESSON_IMAGE_BYTES / MAX_SCREENSHOT_FILE_BYTES) + 1
+    const entries = Array.from({ length: count }, (_, index) => ({
+      path: `part-${index}.bin`,
+      bytes: chunk,
+    }))
+    await expect(readScreenshotArchive(buildRar4(entries))).rejects.toThrow(/Суммарный размер|200/)
   })
 })
 
@@ -385,6 +489,79 @@ describe('HTTP: импорт папки и zip', () => {
     const after = await added.json() as { lesson: { screens: unknown[] }; imported: number }
     expect(after.imported).toBe(1)
     expect(after.lesson.screens).toHaveLength(3)
+  })
+
+  it('создаёт урок из RAR4/RAR5 и отклоняет повреждённый rar по HTTP', async () => {
+    for (const [label, archive] of [
+      ['rar4', buildRar4([
+        { path: '10.png', bytes: minimalPng(10, 10) },
+        { path: '2.png', bytes: minimalPng(2, 2) },
+        { path: 'notes.txt', bytes: Buffer.from('skip me') },
+        { path: 'index.txt', bytes: Buffer.from('# start\n2.png\n') },
+      ])],
+      ['rar5', buildRar5([
+        { path: '10.png', bytes: minimalPng(10, 10) },
+        { path: '2.png', bytes: minimalPng(2, 2) },
+        { path: 'notes.txt', bytes: Buffer.from('skip me') },
+        { path: 'index.txt', bytes: Buffer.from('# start\n2.png\n') },
+      ])],
+    ] as const) {
+      const form = new FormData()
+      form.append('title', `RAR урок ${label}`)
+      form.append('archive', new Blob([pngPart(archive)], { type: 'application/x-rar-compressed' }), `shots-${label}.rar`)
+      const created = await fetch(`${base}api/lessons/from-screenshots`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: form,
+      })
+      expect(created.status).toBe(201)
+      const body = await created.json() as {
+        lesson: { id: string; screens: { viewport: { width: number }; screenshot: string }[] }
+        imported: number
+        skipped: { path: string; reason: string }[]
+        warnings: { kind: string; path: string }[]
+      }
+      expect(body.imported).toBe(2)
+      expect(body.lesson.screens.map((screen) => screen.viewport.width)).toEqual([2, 10])
+      expect(body.lesson.screens.map((screen) => screen.screenshot)).toEqual(['original/s1.png', 'original/s2.png'])
+      expect(body.skipped).toEqual([{ path: 'notes.txt', reason: 'не PNG/JPEG' }])
+      expect(body.warnings).toEqual([{ kind: 'unlisted', path: '10.png' }])
+    }
+
+    const add = new FormData()
+    add.append('archive', new Blob([pngPart(buildRar5([
+      { path: 'more/1.png', bytes: minimalPng(3, 3) },
+    ]))], { type: 'application/x-rar-compressed' }), 'more.rar')
+    const first = await fetch(`${base}api/lessons/from-screenshots`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: (() => {
+        const form = new FormData()
+        form.append('title', 'RAR add')
+        form.append('archive', new Blob([pngPart(buildRar4([{ path: '1.png', bytes: minimalPng(2, 2) }]))]), 'one.rar')
+        return form
+      })(),
+    })
+    const created = await first.json() as { lesson: { id: string } }
+    const added = await fetch(`${base}api/lessons/${created.lesson.id}/screens`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: add,
+    })
+    expect(added.status).toBe(200)
+    const after = await added.json() as { lesson: { screens: unknown[] }; imported: number }
+    expect(after.imported).toBe(1)
+    expect(after.lesson.screens).toHaveLength(2)
+
+    const bad = new FormData()
+    bad.append('title', 'Битый rar')
+    bad.append('archive', new Blob([pngPart(Buffer.from([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00, 0x00]))]), 'broken.rar')
+    const rejected = await fetch(`${base}api/lessons/from-screenshots`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: bad,
+    })
+    expect(rejected.status).toBe(400)
   })
 
   it('отклоняет zip с path traversal по HTTP', async () => {

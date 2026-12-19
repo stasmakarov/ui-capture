@@ -13,6 +13,8 @@ import {
 import { writeCatalog } from '../builder/build.ts'
 import { lessonIdFromName } from '../capture/interactive.ts'
 import { inflateZipEntry, readZipCatalog, type ZipCatalogEntry } from '../package/zipStore.ts'
+import { detectRarKind, extractRarEntries, listRarEntries } from '../../shared/rarExtract.ts'
+import { loadNodeUnrarWasm } from './rarWasm.ts'
 import {
   commonArchiveRootPrefix,
   decodeIndexFileBytes,
@@ -447,6 +449,32 @@ function zipError(error: unknown): never {
   throw new ScreenshotLessonError(400, message)
 }
 
+function rarError(error: unknown): never {
+  if (error instanceof ScreenshotLessonError) throw error
+  const message = error instanceof Error ? error.message : String(error)
+  throw new ScreenshotLessonError(400, message)
+}
+
+export function detectArchiveKind(archiveBytes: Buffer): 'zip' | 'rar' | null {
+  if (archiveBytes.length >= 4 && archiveBytes[0] === 0x50 && archiveBytes[1] === 0x4b) {
+    const third = archiveBytes[2]
+    const fourth = archiveBytes[3]
+    if (
+      (third === 0x03 && fourth === 0x04)
+      || (third === 0x05 && fourth === 0x06)
+      || (third === 0x07 && fourth === 0x08)
+    ) {
+      return 'zip'
+    }
+  }
+  if (detectRarKind(new Uint8Array(archiveBytes))) return 'rar'
+  return null
+}
+
+function normalizeRarImportPath(raw: string): string {
+  return raw.replace(/\\/g, '/')
+}
+
 function assertCompressionRatio(pathName: string, compressedSize: number, unpacked: number): void {
   if (unpacked === 0) return
   if (compressedSize <= 0 || unpacked / compressedSize > MAX_COMPRESSION_RATIO) {
@@ -495,7 +523,7 @@ export type ArchiveReadResult = {
   rootPrefix: string
 }
 
-export function readScreenshotArchive(archiveBytes: Buffer): ArchiveReadResult {
+function readZipScreenshotArchive(archiveBytes: Buffer): ArchiveReadResult {
   if (archiveBytes.length < 4 || !archiveBytes.subarray(0, 4).equals(ZIP_MAGIC)) {
     if (!(archiveBytes.length >= 4 && archiveBytes[0] === 0x50 && archiveBytes[1] === 0x4b && archiveBytes[2] === 0x05 && archiveBytes[3] === 0x06)) {
       throw new ScreenshotLessonError(400, 'Это не zip-архив')
@@ -578,6 +606,142 @@ export function readScreenshotArchive(archiveBytes: Buffer): ArchiveReadResult {
     throw new ScreenshotLessonError(400, `В уроке не больше ${MAX_SCREENS_PER_LESSON} скриншотов`)
   }
   return { images, skipped, indexText, rootPrefix }
+}
+
+function finishArchiveImages(
+  images: NamedImage[],
+  skipped: ScreenshotSkip[],
+  indexCandidates: Map<string, string>,
+  rootPrefix: string,
+): ArchiveReadResult {
+  const rootIndexPath = rootPrefix ? `${rootPrefix}/index.txt` : 'index.txt'
+  const indexText = [...indexCandidates.entries()].find(([candidate]) => (
+    candidate.toLowerCase() === rootIndexPath.toLowerCase()
+  ))?.[1] ?? null
+
+  if (images.length === 0) throw new ScreenshotLessonError(400, 'В архиве нет PNG/JPG')
+  if (images.length > MAX_SCREENS_PER_LESSON) {
+    throw new ScreenshotLessonError(400, `В уроке не больше ${MAX_SCREENS_PER_LESSON} скриншотов`)
+  }
+  return { images, skipped, indexText, rootPrefix }
+}
+
+async function readRarScreenshotArchive(archiveBytes: Buffer): Promise<ArchiveReadResult> {
+  let wasmBinary: ArrayBuffer
+  try {
+    wasmBinary = loadNodeUnrarWasm()
+  } catch (error) {
+    rarError(error)
+  }
+
+  let catalog
+  try {
+    catalog = await listRarEntries(new Uint8Array(archiveBytes), wasmBinary)
+  } catch (error) {
+    rarError(error)
+  }
+  if (catalog.length > MAX_ARCHIVE_ENTRIES) {
+    throw new ScreenshotLessonError(400, `В архиве больше ${MAX_ARCHIVE_ENTRIES} записей`)
+  }
+
+  const skipped: ScreenshotSkip[] = []
+  const images: NamedImage[] = []
+  const indexCandidates = new Map<string, string>()
+  const seenPaths: string[] = []
+
+  for (const entry of catalog) {
+    const rawPath = normalizeRarImportPath(entry.path)
+    if (entry.directory) {
+      const dirPath = rawPath.replace(/\/+$/, '')
+      if (dirPath) assertSafeImportPath(dirPath)
+      continue
+    }
+    seenPaths.push(assertSafeImportPath(rawPath))
+  }
+
+  const rootPrefix = commonArchiveRootPrefix(seenPaths)
+  let headerTotal = 0
+  for (const entry of catalog) {
+    if (entry.directory || entry.encrypted || entry.symlink) continue
+    if (entry.unpSize > MAX_SCREENSHOT_FILE_BYTES) {
+      throw new ScreenshotLessonError(400, `Файл больше ${MAX_SCREENSHOT_FILE_BYTES} байт`)
+    }
+    headerTotal += entry.unpSize
+    if (headerTotal > MAX_LESSON_IMAGE_BYTES) {
+      throw new ScreenshotLessonError(400, `Суммарный размер скриншотов урока не больше ${MAX_LESSON_IMAGE_BYTES} байт`)
+    }
+  }
+
+  let unpackedTotal = 0
+  let extracted
+  try {
+    extracted = await extractRarEntries(
+      new Uint8Array(archiveBytes),
+      wasmBinary,
+      (entry) => !entry.directory && !entry.encrypted && !entry.symlink,
+    )
+  } catch (error) {
+    rarError(error)
+  }
+
+  for (const entry of extracted) {
+    if (entry.directory) continue
+    const safePath = normalizeOrderPath(normalizeRarImportPath(entry.path))
+
+    if (entry.encrypted) {
+      skipped.push({ path: safePath, reason: 'зашифрованная запись' })
+      continue
+    }
+    if (entry.symlink) {
+      skipped.push({ path: safePath, reason: 'симлинк' })
+      continue
+    }
+
+    if (entry.unpSize > MAX_SCREENSHOT_FILE_BYTES) {
+      throw new ScreenshotLessonError(400, `Файл больше ${MAX_SCREENSHOT_FILE_BYTES} байт`)
+    }
+    if (entry.bytes === null) throw new ScreenshotLessonError(400, 'Повреждён rar-архив')
+    const bytes = Buffer.from(entry.bytes)
+    if (bytes.length > MAX_SCREENSHOT_FILE_BYTES) {
+      throw new ScreenshotLessonError(400, `Файл больше ${MAX_SCREENSHOT_FILE_BYTES} байт`)
+    }
+    unpackedTotal += bytes.length
+    if (unpackedTotal > MAX_LESSON_IMAGE_BYTES) {
+      throw new ScreenshotLessonError(400, `Суммарный размер скриншотов урока не больше ${MAX_LESSON_IMAGE_BYTES} байт`)
+    }
+    assertCompressionRatio(safePath, entry.packSize, bytes.length)
+
+    const junk = skipReasonForImportPath(safePath)
+    if (junk) {
+      skipped.push({ path: safePath, reason: junk })
+      continue
+    }
+    if (isIndexFileName(safePath)) {
+      if (isRootIndexPath(safePath, rootPrefix)) indexCandidates.set(safePath, decodeIndexFileBytes(bytes))
+      continue
+    }
+    if (!looksLikePngOrJpeg(bytes)) {
+      skipped.push({ path: safePath, reason: 'не PNG/JPEG' })
+      continue
+    }
+    try {
+      inspectImageBytes(bytes)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'повреждённое изображение'
+      skipped.push({ path: safePath, reason })
+      continue
+    }
+    images.push({ path: safePath, bytes })
+  }
+
+  return finishArchiveImages(images, skipped, indexCandidates, rootPrefix)
+}
+
+export async function readScreenshotArchive(archiveBytes: Buffer): Promise<ArchiveReadResult> {
+  const kind = detectArchiveKind(archiveBytes)
+  if (kind === 'rar') return readRarScreenshotArchive(archiveBytes)
+  if (kind === 'zip') return readZipScreenshotArchive(archiveBytes)
+  throw new ScreenshotLessonError(400, 'Это не zip- или rar-архив')
 }
 
 async function fileFieldToBuffer(entry: FormDataEntryValue, label: string): Promise<Buffer> {
@@ -712,13 +876,13 @@ async function collectImportedScreenshots(form: FormData): Promise<{
   const indexText = await readIndexField(form)
 
   if (archiveEntry !== null && files.length > 0) {
-    throw new ScreenshotLessonError(400, 'Передайте либо файлы, либо zip-архив')
+    throw new ScreenshotLessonError(400, 'Передайте либо файлы, либо архив ZIP/RAR')
   }
 
   if (archiveEntry !== null) {
     if (!(archiveEntry instanceof File)) throw new ScreenshotLessonError(400, 'Нет поля archive')
     const archiveBytes = Buffer.from(await archiveEntry.arrayBuffer())
-    const parsed = readScreenshotArchive(archiveBytes)
+    const parsed = await readScreenshotArchive(archiveBytes)
     const ordered = orderImportedImages(parsed.images, parsed.indexText, parsed.rootPrefix)
     return { buffers: ordered.buffers, skipped: parsed.skipped, warnings: ordered.warnings, report: true }
   }

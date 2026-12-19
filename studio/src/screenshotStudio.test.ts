@@ -16,7 +16,8 @@ import {
   skipReasonForImportPath,
   unwrapLessonPayload,
 } from './screenshotStudio.ts'
-import { prepareZipImport } from './screenshotZipPreview.ts'
+import { buildRar4, buildRar5 } from '../../tools/studio/rarTestFixtures.ts'
+import { prepareArchiveImport, prepareZipImport } from './screenshotZipPreview.ts'
 
 function pngBytes(width: number, height: number): Uint8Array {
   const bytes = new Uint8Array(24)
@@ -170,6 +171,29 @@ describe('folder and zip preview', () => {
     expect(prepared.skipped).toEqual([{ path: 'notes.txt', reason: 'не PNG/JPEG' }])
     expect(prepared.warnings).toEqual([{ kind: 'unlisted', path: '10.png' }])
     expect(prepared.source.kind).toBe('zip')
+  })
+
+  it('читает rar4/rar5, index.txt и отчёт о пропусках', async () => {
+    for (const archive of [
+      buildRar4([
+        { path: '10.png', bytes: pngBytes(10, 10) },
+        { path: '2.png', bytes: pngBytes(2, 2) },
+        { path: 'notes.txt', bytes: new TextEncoder().encode('skip me') },
+        { path: 'index.txt', bytes: new TextEncoder().encode('# start\n2.png\n') },
+      ]),
+      buildRar5([
+        { path: '10.png', bytes: pngBytes(10, 10) },
+        { path: '2.png', bytes: pngBytes(2, 2) },
+        { path: 'notes.txt', bytes: new TextEncoder().encode('skip me') },
+        { path: 'index.txt', bytes: new TextEncoder().encode('# start\n2.png\n') },
+      ]),
+    ]) {
+      const prepared = await prepareArchiveImport(new File([new Uint8Array(archive)], 'shots.rar', { type: 'application/x-rar-compressed' }))
+      expect(prepared.shots.map((shot) => shot.width)).toEqual([2, 10])
+      expect(prepared.skipped).toEqual([{ path: 'notes.txt', reason: 'не PNG/JPEG' }])
+      expect(prepared.warnings).toEqual([{ kind: 'unlisted', path: '10.png' }])
+      expect(prepared.source.kind).toBe('zip')
+    }
   })
 })
 
