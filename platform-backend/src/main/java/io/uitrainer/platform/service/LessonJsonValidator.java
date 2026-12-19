@@ -46,7 +46,7 @@ public class LessonJsonValidator {
         for (JsonNode step : lesson.path("steps")) {
             validateStep(step, index++);
         }
-        validateMeta(lesson.get("meta"));
+        validateMeta(lesson.get("meta"), lesson.path("screens").size());
         validateAnonymization(lesson.get("anonymization"));
     }
 
@@ -63,7 +63,7 @@ public class LessonJsonValidator {
         }
     }
 
-    private void validateMeta(JsonNode meta) {
+    private void validateMeta(JsonNode meta, int screenCount) {
         if (meta == null || !meta.isObject()) {
             return;
         }
@@ -83,7 +83,7 @@ public class LessonJsonValidator {
         }
         JsonNode importSource = meta.get("importSource");
         if (importSource != null && !importSource.isNull()) {
-            validateImportSource(importSource);
+            validateImportSource(importSource, screenCount);
         }
         JsonNode courseId = meta.get("courseId");
         if (courseId != null && !courseId.isNull() && !courseId.isTextual()) {
@@ -118,7 +118,7 @@ public class LessonJsonValidator {
         }
     }
 
-    private void validateImportSource(JsonNode importSource) {
+    private void validateImportSource(JsonNode importSource, int screenCount) {
         if (!importSource.isObject()) {
             throw new PackageException("meta.importSource задан неверно");
         }
@@ -153,10 +153,23 @@ public class LessonJsonValidator {
         if (timestamps == null || !timestamps.isArray()) {
             throw new PackageException("meta.importSource.frameTimestampsMs должен быть массивом");
         }
+        if (timestamps.size() > screenCount) {
+            throw new PackageException("meta.importSource.frameTimestampsMs не должен быть длиннее списка экранов");
+        }
         for (JsonNode item : timestamps) {
             if (item == null || !item.isNumber() || item.asDouble() < 0) {
                 throw new PackageException("meta.importSource.frameTimestampsMs должен содержать числа ≥ 0");
             }
+        }
+        JsonNode crop = importSource.get("crop");
+        if (crop != null && !crop.isNull()) {
+            if (!crop.isObject()) {
+                throw new PackageException("meta.importSource.crop задан неверно");
+            }
+            readNumber(crop, "x");
+            readNumber(crop, "y");
+            readNumber(crop, "width");
+            readNumber(crop, "height");
         }
         JsonNode masks = importSource.get("masks");
         if (masks != null && !masks.isNull()) {

@@ -74,6 +74,7 @@ public class DemoDataInitializer {
                 course.setTitle("Демо-курс: работа на zakupki.gov.ru");
                 course.setDescription("Демо-курс: уроки, записанные кнопкой «Записать в студии», привязываются к нему.");
                 course.setOwner(trainer);
+                course.setContainsSensitiveData(false);
                 dataManager.save(course);
             }
             Course course = dataManager.load(Course.class).query("select c from uic_Course c where c.code = :c")
@@ -141,6 +142,7 @@ public class DemoDataInitializer {
                     created.setCode(code);
                     created.setTitle(title);
                     created.setOwner(owner);
+                    created.setContainsSensitiveData(false);
                     return dataManager.save(created);
                 });
     }

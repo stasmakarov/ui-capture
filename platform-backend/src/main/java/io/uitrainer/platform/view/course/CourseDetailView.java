@@ -26,6 +26,7 @@ import io.uitrainer.platform.entity.Lesson;
 import io.uitrainer.platform.entity.User;
 import io.uitrainer.platform.security.PlatformViews;
 import io.uitrainer.platform.service.CourseAccessService;
+import io.uitrainer.platform.service.CourseConfidentiality;
 import io.uitrainer.platform.service.CurrentUserAccess;
 import io.uitrainer.platform.service.LessonOrderService;
 import io.uitrainer.platform.service.SortOrders;
@@ -78,6 +79,8 @@ public class CourseDetailView extends StandardDetailView<Course> {
     @ViewComponent
     private JmixRadioButtonGroup<CourseSharing> sharingField;
     @ViewComponent
+    private JmixRadioButtonGroup<Boolean> containsSensitiveDataField;
+    @ViewComponent
     private JmixButton createCoauthorButton;
     @ViewComponent
     private JmixButton removeCoauthorButton;
@@ -97,6 +100,8 @@ public class CourseDetailView extends StandardDetailView<Course> {
         moveUpButton.addClickListener(e -> moveLesson(-1));
         moveDownButton.addClickListener(e -> moveLesson(1));
         lessonsDataGrid.addSelectionListener(e -> refreshMoveButtons());
+        containsSensitiveDataField.setItems(List.of(Boolean.TRUE, Boolean.FALSE));
+        containsSensitiveDataField.setItemLabelGenerator(value -> Boolean.TRUE.equals(value) ? "Да" : "Нет");
     }
 
     @Subscribe
@@ -134,6 +139,11 @@ public class CourseDetailView extends StandardDetailView<Course> {
 
     @Subscribe
     public void onBeforeSave(BeforeSaveEvent event) {
+        if (!CourseConfidentiality.isChosen(getEditedEntity().getContainsSensitiveData())) {
+            event.preventSave();
+            Notification.show(CourseConfidentiality.REQUIRED_MESSAGE, 4000, Notification.Position.MIDDLE);
+            return;
+        }
         List<Lesson> ordered = SortOrders.sorted(lessonsDc.getMutableItems(), Lesson::getSortOrder);
         SortOrders.normalize(ordered, Lesson::setSortOrder);
         replaceLessons(ordered);

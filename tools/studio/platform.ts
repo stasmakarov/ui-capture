@@ -14,8 +14,19 @@ export type PlatformLink = {
   displayName: string | null
   courseId: string | null
   courseTitle: string | null
+  /** Признак курса: true/false, либо null если курс не выбран или значение ещё не задано. */
+  containsSensitiveData: boolean | null
   expiresAt: string | null
   linkedAt: string
+}
+
+/** Курс платформы, как его отдаёт REST студии. */
+export type PlatformCourse = {
+  id: string
+  title: string
+  code: string | null
+  description: string | null
+  containsSensitiveData: boolean | null
 }
 
 export type PublicPlatformLink = Omit<PlatformLink, 'token'> & { connected: true }
@@ -74,7 +85,11 @@ export async function readPlatformLink(lessonsDir: string): Promise<PlatformLink
   try {
     const parsed = JSON.parse(await readFile(platformFile(lessonsDir), 'utf8')) as PlatformLink
     if (!parsed.server || !parsed.token) return null
-    return { ...parsed, displayName: parsed.displayName ?? null }
+    return {
+      ...parsed,
+      displayName: parsed.displayName ?? null,
+      containsSensitiveData: parseContainsSensitiveData(parsed.containsSensitiveData),
+    }
   } catch {
     return null
   }
@@ -82,8 +97,42 @@ export async function readPlatformLink(lessonsDir: string): Promise<PlatformLink
 
 export function publicLink(link: PlatformLink | null): PublicPlatformLink | { connected: false } {
   if (!link) return { connected: false }
-  const { token, ...rest } = link
-  return { ...rest, connected: true, displayName: rest.displayName ?? null }
+  const { token: _token, ...rest } = link
+  return {
+    ...rest,
+    connected: true,
+    displayName: rest.displayName ?? null,
+    containsSensitiveData: parseContainsSensitiveData(rest.containsSensitiveData),
+  }
+}
+
+/** true/false сохраняем, всё остальное (нет поля, null, строка) — «не задано». */
+export function parseContainsSensitiveData(value: unknown): boolean | null {
+  return value === true || value === false ? value : null
+}
+
+export function parsePlatformCourse(value: unknown): PlatformCourse {
+  if (!value || typeof value !== 'object') throw new Error('Курс платформы задан неверно')
+  const row = value as Record<string, unknown>
+  if (typeof row.id !== 'string' || !row.id.trim()) throw new Error('У курса платформы нет id')
+  if (typeof row.title !== 'string') throw new Error('У курса платформы нет названия')
+  return {
+    id: row.id,
+    title: row.title,
+    code: typeof row.code === 'string' ? row.code : null,
+    description: typeof row.description === 'string' ? row.description : null,
+    containsSensitiveData: parseContainsSensitiveData(row.containsSensitiveData),
+  }
+}
+
+export function parsePlatformCourses(value: unknown): PlatformCourse[] {
+  const rows = Array.isArray(value)
+    ? value
+    : value && typeof value === 'object' && Array.isArray((value as { courses?: unknown }).courses)
+      ? (value as { courses: unknown[] }).courses
+      : null
+  if (!rows) throw new Error('Платформа вернула список курсов в неожиданном формате')
+  return rows.map((row) => parsePlatformCourse(row))
 }
 
 export async function savePlatformLink(lessonsDir: string, link: PlatformLink): Promise<void> {
@@ -139,7 +188,7 @@ export async function exchangeTicket(
     body: JSON.stringify(body),
   })
   if (!response.ok) throw new Error(`Платформа не приняла тикет: ${await errorText(response)}`)
-  const payload = await response.json() as { token: string; username: string; displayName?: string | null; courseId: string | null; courseTitle: string | null; expiresAt: string | null }
+  const payload = await response.json() as { token: string; username: string; displayName?: string | null; courseId: string | null; courseTitle: string | null; containsSensitiveData?: boolean | null; expiresAt: string | null }
   const link: PlatformLink = {
     server,
     token: payload.token,
@@ -147,6 +196,7 @@ export async function exchangeTicket(
     displayName: payload.displayName?.trim() || payload.username,
     courseId: payload.courseId ?? (course?.trim() || null),
     courseTitle: payload.courseTitle ?? null,
+    containsSensitiveData: parseContainsSensitiveData(payload.containsSensitiveData),
     expiresAt: payload.expiresAt ?? null,
     linkedAt: new Date().toISOString(),
   }
@@ -168,12 +218,43 @@ export async function loginWithToken(lessonsDir: string, serverValue: string, to
     displayName: payload.displayName?.trim() || payload.username,
     courseId: course?.trim() || null,
     courseTitle: null,
+    containsSensitiveData: null,
     expiresAt: null,
     linkedAt: new Date().toISOString(),
+  }
+  if (link.courseId) {
+    try {
+      const selected = await fetchPlatformCourse(server, link.token, link.courseId)
+      link.courseTitle = selected.title
+      link.containsSensitiveData = selected.containsSensitiveData
+    } catch {
+      /* курс можно выбрать позже; признак останется «не задано» */
+    }
   }
   await savePlatformLink(lessonsDir, link)
   await checkPlatformApi(server)
   return link
+}
+
+async function platformGet(server: string, token: string, pathName: string): Promise<unknown> {
+  const response = await fetch(`${server}${pathName}`, { headers: { Authorization: `Bearer ${token}` } })
+  if (!response.ok) throw new Error(`Платформа не отдала курсы: ${await errorText(response)}`)
+  return response.json()
+}
+
+export async function fetchPlatformCourses(server: string, token: string): Promise<PlatformCourse[]> {
+  return parsePlatformCourses(await platformGet(server, token, '/api/studio/courses'))
+}
+
+export async function fetchPlatformCourse(server: string, token: string, courseId: string): Promise<PlatformCourse> {
+  return parsePlatformCourse(await platformGet(server, token, `/api/studio/courses/${encodeURIComponent(courseId)}`))
+}
+
+/** Список курсов связанной платформы — студия отдаёт его UI, чтобы урок унаследовал признак курса. */
+export async function listPlatformCourses(lessonsDir: string): Promise<PlatformCourse[]> {
+  const link = await readPlatformLink(lessonsDir)
+  if (!link) throw new Error('Студия не связана с платформой. Нажмите «Записать в студии» в кабинете платформы или выполните npx uitrainer platform-login')
+  return fetchPlatformCourses(link.server, link.token)
 }
 
 /** Собрать пакет урока для платформы: файлы урока + trainer.html этого урока (для предпросмотра на платформе). */

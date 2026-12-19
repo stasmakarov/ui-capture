@@ -103,6 +103,11 @@ class LessonJsonValidatorTest {
         range.put("endMs", 9000);
         importSource.put("hasAudio", false);
         importSource.putArray("frameTimestampsMs").add(1000);
+        ObjectNode crop = importSource.putObject("crop");
+        crop.put("x", 0);
+        crop.put("y", 0);
+        crop.put("width", 1280);
+        crop.put("height", 720);
         ObjectNode mask = importSource.putArray("masks").addObject();
         mask.put("x", 8);
         mask.put("y", 8);
@@ -139,6 +144,52 @@ class LessonJsonValidatorTest {
         assertThatThrownBy(() -> validator.validate(lesson))
                 .isInstanceOf(PackageException.class)
                 .hasMessageContaining("startMs < endMs");
+    }
+
+    @Test
+    void acceptsNullContainsSensitiveData() throws Exception {
+        ObjectNode lesson = (ObjectNode) mapper.readTree(TestPackages.screenshotLessonFiles("shot-sensitive-null", "Скриншоты").get("lesson.json"));
+        ((ObjectNode) lesson.get("meta")).putNull("containsSensitiveData");
+        assertThatCode(() -> validator.validate(lesson)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void rejectsImportSourceCropWithoutSize() throws Exception {
+        ObjectNode lesson = (ObjectNode) mapper.readTree(TestPackages.screenshotLessonFiles("shot-video-crop", "Видео").get("lesson.json"));
+        ObjectNode importSource = ((ObjectNode) lesson.get("meta")).putObject("importSource");
+        importSource.put("kind", "video");
+        importSource.put("durationMs", 9000);
+        importSource.put("width", 1280);
+        importSource.put("height", 720);
+        importSource.put("fps", 10);
+        ObjectNode range = importSource.putObject("range");
+        range.put("startMs", 0);
+        range.put("endMs", 9000);
+        importSource.put("hasAudio", false);
+        importSource.putArray("frameTimestampsMs").add(1000);
+        importSource.putObject("crop").put("x", 0).put("y", 0);
+        assertThatThrownBy(() -> validator.validate(lesson))
+                .isInstanceOf(PackageException.class)
+                .hasMessageContaining("width");
+    }
+
+    @Test
+    void rejectsMoreFrameTimestampsThanScreens() throws Exception {
+        ObjectNode lesson = (ObjectNode) mapper.readTree(TestPackages.screenshotLessonFiles("shot-video-frames", "Видео").get("lesson.json"));
+        ObjectNode importSource = ((ObjectNode) lesson.get("meta")).putObject("importSource");
+        importSource.put("kind", "video");
+        importSource.put("durationMs", 9000);
+        importSource.put("width", 1280);
+        importSource.put("height", 720);
+        importSource.put("fps", 10);
+        ObjectNode range = importSource.putObject("range");
+        range.put("startMs", 0);
+        range.put("endMs", 9000);
+        importSource.put("hasAudio", false);
+        importSource.putArray("frameTimestampsMs").add(1000).add(2000);
+        assertThatThrownBy(() -> validator.validate(lesson))
+                .isInstanceOf(PackageException.class)
+                .hasMessageContaining("frameTimestampsMs");
     }
 
     @Test

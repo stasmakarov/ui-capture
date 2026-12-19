@@ -125,6 +125,7 @@ public class StudioApiController {
             out.put("displayName", exchange.displayName());
             out.put("courseId", exchange.courseId());
             out.put("courseTitle", exchange.courseTitle());
+            out.put("containsSensitiveData", exchange.containsSensitiveData());
             out.put("expiresAt", exchange.expiresAt() == null ? null : exchange.expiresAt().toString());
             return ResponseEntity.ok(out);
         } catch (AccessException e) {

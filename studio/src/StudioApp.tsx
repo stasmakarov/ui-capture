@@ -1924,7 +1924,7 @@ function AboutDialog({ info, desktop, onClose }: { info: StudioInfo; desktop?: W
 
 type PlatformState =
   | { connected: false }
-  | { connected: true; server: string; username: string; displayName?: string | null; courseId: string | null; courseTitle: string | null; expiresAt: string | null }
+  | { connected: true; server: string; username: string; displayName?: string | null; courseId: string | null; courseTitle: string | null; containsSensitiveData?: boolean | null; expiresAt: string | null }
 
 function initial(name: string): string {
   const ch = name.trim().charAt(0)

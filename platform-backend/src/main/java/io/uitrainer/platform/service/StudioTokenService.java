@@ -52,7 +52,7 @@ public class StudioTokenService {
     public record IssuedToken(StudioToken token, String plainText) {
     }
 
-    public record Exchange(String token, String username, String displayName, @Nullable UUID courseId, @Nullable String courseTitle, OffsetDateTime expiresAt) {
+    public record Exchange(String token, String username, String displayName, @Nullable UUID courseId, @Nullable String courseTitle, @Nullable Boolean containsSensitiveData, OffsetDateTime expiresAt) {
     }
 
     public record Identity(String username, String displayName) {
@@ -160,6 +160,7 @@ public class StudioTokenService {
         Course course = ticket.getCourse();
         return new Exchange(issued.plainText(), ticket.getOwner().getUsername(), personName(ticket.getOwner()),
                 course == null ? null : course.getId(), course == null ? null : course.getTitle(),
+                course == null ? null : course.getContainsSensitiveData(),
                 issued.token().getExpiresAt());
     }
 
