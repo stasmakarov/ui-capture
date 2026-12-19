@@ -7,7 +7,7 @@ import { lessonJsonSchema, renderLessonSchema } from './src/schema.ts'
 const ajv = new Ajv2020({ allErrors: true, strict: true })
 const validateLesson = ajv.compile(lessonJsonSchema)
 
-function screenshotLessonFixture() {
+function screenshotLessonFixture(overrides: { anonymization?: Record<string, unknown> } = {}) {
   return {
     schemaVersion: 1,
     id: 'schema-shot',
@@ -56,6 +56,7 @@ function screenshotLessonFixture() {
       defaultRenderMode: 'screenshot',
       sourceKind: 'screenshots',
     },
+    ...overrides,
   }
 }
 
@@ -88,5 +89,22 @@ describe('JSON Schema урока', () => {
     const badOption = screenshotLessonFixture()
     badOption.screens[0]!.hotspots[0]!.options = [{ value: 'x' }] as { value: string; text: string }[]
     expect(validateLesson(badOption)).toBe(false)
+  })
+
+  it('валидирует anonymization и отклоняет неверные значения', () => {
+    const base = screenshotLessonFixture()
+    expect(validateLesson(base)).toBe(true)
+    for (const status of ['pending', 'done', 'not_needed'] as const) {
+      const withStatus = screenshotLessonFixture({
+        anonymization: { status, updatedAt: '2026-12-19T12:00:00.000Z', replacementsCount: 2 },
+      })
+      expect(validateLesson(withStatus)).toBe(true)
+      expect(migrateLesson(withStatus).anonymization?.status).toBe(status)
+    }
+    expect(validateLesson(screenshotLessonFixture({ anonymization: { status: 'done', rogue: true } }))).toBe(false)
+    expect(validateLesson(screenshotLessonFixture({ anonymization: { status: 'wip' } }))).toBe(false)
+    const legacy = screenshotLessonFixture()
+    expect(validateLesson(legacy)).toBe(true)
+    expect(migrateLesson(legacy).anonymization).toBeUndefined()
   })
 })

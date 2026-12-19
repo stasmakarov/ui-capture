@@ -73,6 +73,20 @@ const screen = {
   },
 }
 
+const anonymization = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['status'],
+  description: 'Статус обезличивания урока. Таблица замен в lesson.json не хранится.',
+  properties: {
+    status: { type: 'string', enum: ['pending', 'done', 'not_needed'] },
+    updatedAt: { type: 'string', description: 'ISO-8601 дата последнего применения или подтверждения отсутствия данных.' },
+    dictionaryKey: { type: 'string', description: 'courseId или _uncategorized словаря, использованного при обезличивании.' },
+    replacementsCount: { type: 'integer', minimum: 0 },
+    screenshotsRerendered: { type: 'boolean' },
+  },
+}
+
 const step = {
   type: 'object',
   additionalProperties: false,
@@ -122,6 +136,7 @@ export const lessonJsonSchema = {
     },
     screens: { type: 'array', minItems: 1, items: screen },
     steps: { type: 'array', items: step },
+    anonymization,
     meta: {
       type: 'object',
       additionalProperties: false,

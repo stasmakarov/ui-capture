@@ -14,7 +14,17 @@ import './studio.css'
 
 type View = 'catalog' | 'new' | 'recording' | 'preview' | 'editor'
 type CaptureMode = 'auto' | 'dom' | 'screenshot'
-type CatalogItem = { id: string; title: string; description: string; screens: number; steps: number; sourceKind?: 'recording' | 'screenshots'; transcribing?: number }
+type CatalogItem = {
+  id: string
+  title: string
+  description: string
+  screens: number
+  steps: number
+  sourceKind?: 'recording' | 'screenshots'
+  transcribing?: number
+  anonymizationStatus?: 'pending' | 'done' | 'not_needed'
+  hasAudio?: boolean
+}
 type PrivacyAction =
   | { kind: 'publish'; id: string }
   | { kind: 'package'; id: string }

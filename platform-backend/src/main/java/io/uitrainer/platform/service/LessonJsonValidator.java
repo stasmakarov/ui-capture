@@ -17,6 +17,7 @@ public class LessonJsonValidator {
             "input", "textarea", "select", "button", "link", "tab", "clickable");
     private static final Set<String> STEP_ACTIONS = Set.of("input", "click", "select", "key");
     private static final Set<String> SOURCE_KINDS = Set.of("recording", "screenshots");
+    private static final Set<String> ANONYMIZATION_STATUSES = Set.of("pending", "done", "not_needed");
 
     public void validate(JsonNode lesson) {
         if (lesson == null || !lesson.isObject()) {
@@ -45,6 +46,20 @@ public class LessonJsonValidator {
             validateStep(step, index++);
         }
         validateMeta(lesson.get("meta"));
+        validateAnonymization(lesson.get("anonymization"));
+    }
+
+    private void validateAnonymization(JsonNode anonymization) {
+        if (anonymization == null || anonymization.isNull()) {
+            return;
+        }
+        if (!anonymization.isObject()) {
+            throw new PackageException("Поле anonymization задано неверно");
+        }
+        JsonNode status = anonymization.get("status");
+        if (status == null || !status.isTextual() || !ANONYMIZATION_STATUSES.contains(status.asText())) {
+            throw new PackageException("anonymization.status должен быть pending, done или not_needed");
+        }
     }
 
     private void validateMeta(JsonNode meta) {
