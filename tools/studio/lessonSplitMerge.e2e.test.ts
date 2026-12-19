@@ -341,17 +341,17 @@ describe('склейка и разрезка уроков (E2E)', () => {
     try {
       await page.goto(studio.url)
       await page.getByRole('heading', { name: 'Уроки' }).waitFor()
-      const mergedTitle = `${MERGE_A_TITLE} (объединённый)`
-      if (await page.locator('.card').filter({ hasText: mergedTitle }).count() === 0) {
-        await page.getByTestId(`select-lesson-${MERGE_A_ID}`).check()
-        await page.getByTestId(`select-lesson-${MERGE_B_ID}`).check()
-        await page.getByTestId('merge-lessons').click()
-        await page.getByTestId('merge-confirm').click()
-        await page.getByRole('heading', { name: mergedTitle }).waitFor({ timeout: 30_000 })
-        await page.getByRole('button', { name: 'К просмотру' }).click()
-        await page.getByRole('button', { name: 'К каталогу' }).click()
-      }
+      const mergedTitle = `${MERGE_A_TITLE} (экспорт E2E)`
+      await page.getByTestId(`select-lesson-${MERGE_A_ID}`).check()
+      await page.getByTestId(`select-lesson-${MERGE_B_ID}`).check()
+      await page.getByTestId('merge-lessons').click()
+      await page.getByLabel('Название результата').fill(mergedTitle)
+      await page.getByTestId('merge-confirm').click()
+      await page.getByRole('heading', { name: mergedTitle }).waitFor({ timeout: 30_000 })
+      await page.getByRole('button', { name: 'К просмотру' }).click()
+      await page.getByRole('button', { name: 'К каталогу' }).click()
       const card = page.locator('.card').filter({ hasText: mergedTitle })
+      await expect.poll(async () => card.count()).toBe(1)
       await card.waitFor()
 
       await card.getByRole('button', { name: 'Пакет' }).click()

@@ -6,7 +6,11 @@
   "description": "Плеер урока. Импортируется студией, trainer.html и позже порталом ученика.",
   "exports": {
     "./app": "./src/App.tsx",
-    "./stage": "./src/Stage.tsx"
+    "./stage": "./src/Stage.tsx",
+    "./lesson-player": "./src/LessonPlayer.tsx",
+    "./lesson-source": "./src/lessonSource.ts",
+    "./telemetry": "./src/telemetry.ts",
+    "./attempt-reporter": "./src/attemptReporter.ts"
   },
   "dependencies": {
     "@uitrainer/lesson-schema": "*",
