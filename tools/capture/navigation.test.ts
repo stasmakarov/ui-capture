@@ -48,6 +48,7 @@ describe('запись после перехода и новой вкладки'
     </body></html>`)
     const server = await siteServer(site)
     try {
+      let recordedActions = 0
       const captureDir = await recordInteractive({
         url: `${server.url}/index.html`,
         lessonName: 'Переход',
@@ -55,14 +56,24 @@ describe('запись после перехода и новой вкладки'
         mode: 'dom',
         capturesDir: path.join(root, 'captures'),
         headless: true,
+        onAction: () => {
+          recordedActions += 1
+        },
         onReady: async (page) => {
           await page.getByRole('link', { name: 'Дальше' }).click()
+          await page.waitForURL('**/next.html')
           await page.getByRole('button', { name: 'После перехода' }).click()
           const popupPromise = page.waitForEvent('popup')
           await page.getByRole('link', { name: 'Открыть вкладку' }).click()
           const popup = await popupPromise
+          await popup.waitForLoadState('domcontentloaded')
           await popup.getByRole('button', { name: 'Во вкладке' }).click()
-          await popup.waitForTimeout(1200)
+          const deadline = Date.now() + 10_000
+          while (recordedActions < 4 && Date.now() < deadline) {
+            await popup.waitForTimeout(100)
+          }
+          // Дать записи снять экраны после перехода и новой вкладки до закрытия страниц.
+          await popup.waitForTimeout(1500)
           await popup.close()
           await page.close()
         },
