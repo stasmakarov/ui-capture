@@ -7,6 +7,7 @@ import {
   parseLesson,
   type Box,
   type Lesson,
+  type LessonImportSource,
   type LessonScreen,
   type LessonStep,
 } from '../../shared/lesson.ts'
@@ -966,18 +967,25 @@ async function writeScreenshots(
   return { screens, paths }
 }
 
-export async function createLessonFromScreenshots(
+export type CreateScreenshotLessonOptions = {
+  description?: string
+  courseId?: string
+  containsSensitiveData?: boolean
+  importSource?: LessonImportSource
+}
+
+export async function createScreenshotLesson(
   lessonsDir: string,
   title: string,
-  description: string,
   buffers: Buffer[],
+  options: CreateScreenshotLessonOptions = {},
 ): Promise<Lesson> {
   const inspected = await validateNewImages(buffers, null, null)
   const id = allocateLessonId(lessonsDir, title)
   const root = lessonDir(lessonsDir, id)
   await mkdir(root, { recursive: true })
   const { screens } = await writeScreenshots(root, 1, inspected, buffers)
-  const lesson = buildLessonSkeleton(id, title, description)
+  const lesson = buildLessonSkeleton(id, title, options.description ?? '')
   lesson.screens = screens
   lesson.steps = screens.map((screen, index) => defaultStep(screen.id, index, screen.title))
   if (screens[0]) {
@@ -985,10 +993,25 @@ export async function createLessonFromScreenshots(
   }
   reindexSteps(lesson)
   lesson.meta.generatedAt = new Date().toISOString()
+  lesson.meta.sourceKind = 'screenshots'
+  if (options.courseId) lesson.meta.courseId = options.courseId
+  if (typeof options.containsSensitiveData === 'boolean') {
+    lesson.meta.containsSensitiveData = options.containsSensitiveData
+  }
+  if (options.importSource) lesson.meta.importSource = options.importSource
   const lessonPath = path.join(root, 'lesson.json')
   await writeLessonAtomic(lessonPath, lesson)
   await writeCatalog(lessonsDir)
   return parseLesson(JSON.parse(await readFile(lessonPath, 'utf8')))
+}
+
+export async function createLessonFromScreenshots(
+  lessonsDir: string,
+  title: string,
+  description: string,
+  buffers: Buffer[],
+): Promise<Lesson> {
+  return createScreenshotLesson(lessonsDir, title, buffers, { description })
 }
 
 export async function addScreensToLesson(

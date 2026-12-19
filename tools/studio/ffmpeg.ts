@@ -39,6 +39,8 @@ export type RunBinaryOptions = {
   collectStdout?: boolean
   maxStdoutBytes?: number
   cwd?: string
+  /** Потоковый разбор stdout без накопления всего ответа в памяти. */
+  onStdout?: (chunk: Buffer) => void
 }
 
 export type RunBinaryResult = {
@@ -281,7 +283,8 @@ export async function runBinary(options: RunBinaryOptions): Promise<RunBinaryRes
   if (options.signal?.aborted) {
     throw new FfmpegError(499, 'Операция отменена')
   }
-  const collectStdout = options.collectStdout !== false
+  const collectStdout = options.collectStdout !== false && !options.onStdout
+  const pipeStdout = collectStdout || Boolean(options.onStdout)
   const maxStdoutBytes = options.maxStdoutBytes ?? DEFAULT_STDOUT_LIMIT
   return new Promise((resolve, reject) => {
     const child = spawn(options.binary, options.args, {
@@ -289,7 +292,7 @@ export async function runBinary(options: RunBinaryOptions): Promise<RunBinaryRes
       env: process.env,
       shell: false,
       windowsHide: true,
-      stdio: ['ignore', collectStdout ? 'pipe' : 'ignore', 'pipe'],
+      stdio: ['ignore', pipeStdout ? 'pipe' : 'ignore', 'pipe'],
     })
     trackChild(child, options.sessionId)
     const stdoutChunks: Buffer[] = []
@@ -324,9 +327,18 @@ export async function runBinary(options: RunBinaryOptions): Promise<RunBinaryRes
 
     child.stdout?.on('data', (chunk: Buffer) => {
       stdoutSize += chunk.length
-      if (stdoutSize > maxStdoutBytes) {
+      if (collectStdout && stdoutSize > maxStdoutBytes) {
         killChild(child)
         finish(new FfmpegError(500, 'Слишком большой ответ внешней программы'))
+        return
+      }
+      if (options.onStdout) {
+        try {
+          options.onStdout(chunk)
+        } catch (error) {
+          killChild(child)
+          finish(error instanceof Error ? error : new FfmpegError(500, String(error)))
+        }
         return
       }
       stdoutChunks.push(chunk)
