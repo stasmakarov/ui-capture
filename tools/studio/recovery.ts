@@ -1,4 +1,4 @@
-import { copyFile, lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   DEFAULT_AUTO_RENDER_MATCH_THRESHOLD,
@@ -259,6 +259,53 @@ export async function discardInterruptedCapture(
     throw new RecoveryHttpError(404, 'Незавершённая запись не найдена');
   }
   await rm(dir, { recursive: true, force: true });
+}
+
+const LESSON_ID = /^[a-z0-9-]{2,48}$/;
+const PUBLISHED_MARK = '.studio-published';
+
+function resolveLessonDir(lessonsDir: string, id: string): string {
+  if (!LESSON_ID.test(id)) throw new RecoveryHttpError(400, 'Некорректный идентификатор урока');
+  const dir = path.resolve(lessonsDir, id);
+  if (!isInsideRoot(lessonsDir, dir) || hasDotSegment(lessonsDir, dir)) {
+    throw new RecoveryHttpError(400, 'Некорректный идентификатор урока');
+  }
+  return dir;
+}
+
+export async function markLessonPublished(lessonsDir: string, id: string): Promise<void> {
+  const dir = resolveLessonDir(lessonsDir, id);
+  const mark = path.join(dir, PUBLISHED_MARK);
+  if (!isInsideRoot(dir, mark)) throw new RecoveryHttpError(400, 'Некорректный идентификатор урока');
+  await writeFile(mark, `${new Date().toISOString()}\n`);
+}
+
+export async function isLessonPublished(lessonsDir: string, id: string): Promise<boolean> {
+  const dir = resolveLessonDir(lessonsDir, id);
+  const mark = path.join(dir, PUBLISHED_MARK);
+  if (!isInsideRoot(dir, mark)) return false;
+  try {
+    await readFile(mark);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Переносит каталог урока в корзину восстановления, не удаляя файлы. */
+export async function moveLessonToRecovery(lessonsDir: string, id: string): Promise<string> {
+  const source = resolveLessonDir(lessonsDir, id);
+  const trashRoot = path.resolve(lessonsDir, '.recovery');
+  if (!isInsideRoot(lessonsDir, trashRoot)) {
+    throw new RecoveryHttpError(400, 'Некорректный каталог восстановления');
+  }
+  await mkdir(trashRoot, { recursive: true });
+  const dest = path.join(trashRoot, `${id}-${Date.now()}`);
+  if (!isInsideRoot(trashRoot, dest)) {
+    throw new RecoveryHttpError(400, 'Некорректный каталог восстановления');
+  }
+  await rename(source, dest);
+  return dest;
 }
 
 export async function restoreInterruptedCapture(input: {

@@ -15,7 +15,7 @@ import {
 } from '../../shared/lesson.ts'
 import { normalizeStartUrl } from '../../shared/startUrl.ts'
 import { lessonIdFromName, recordInteractive, type RecordingControls } from '../capture/interactive.ts'
-import { discardInterruptedCapture, listInterruptedCaptures, RecoveryHttpError, restoreInterruptedCapture } from './recovery.ts'
+import { discardInterruptedCapture, listInterruptedCaptures, markLessonPublished, RecoveryHttpError, restoreInterruptedCapture } from './recovery.ts'
 import {
   AnonymizerHttpError,
   applyAnonymizeLesson,
@@ -53,6 +53,14 @@ import {
   readMultipart,
   relinkScreenshotSteps,
 } from './screenshotLesson.ts'
+import {
+  LessonSplitMergeError,
+  mergeLessonsOnDisk,
+  parseMergeBody,
+  parseSplitBody,
+  previewMerge,
+  splitLessonOnDisk,
+} from './lessonSplitMerge.ts'
 
 export { loadInpageScript }
 
@@ -233,7 +241,7 @@ async function lessonList(lessonsDir: string) {
   const entries = await readdir(lessonsDir, { withFileTypes: true })
   const items = []
   for (const entry of entries) {
-    if (!entry.isDirectory()) continue
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue
     const file = path.join(lessonsDir, entry.name, 'lesson.json')
     if (!existsSync(file)) continue
     const lesson = JSON.parse(await readFile(file, 'utf8')) as Lesson
@@ -352,8 +360,8 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
       response.writeHead(404)
       response.end('not found')
     } catch (error) {
-      if (error instanceof ScreenshotLessonError || error instanceof AnonymizerHttpError) {
-        sendJson(response, error.status, { error: error.message })
+      if (error instanceof ScreenshotLessonError || error instanceof AnonymizerHttpError || error instanceof LessonSplitMergeError) {
+        sendJson(response, error.status, { error: error.message, ...(error instanceof LessonSplitMergeError && error.details ? error.details : {}) })
         return
       }
       log.error('Ошибка запроса', { method: request.method, path: request.url, error })
@@ -580,6 +588,21 @@ async function handleApi(
     }))
     return
   }
+  if (request.method === 'POST' && url.pathname === '/api/lessons/merge/preview') {
+    const body = parseMergeBody(parseJsonBody(await readBody(request)), true)
+    sendJson(response, 200, await previewMerge(lessonsDir, body.lessonIds))
+    return
+  }
+  if (request.method === 'POST' && url.pathname === '/api/lessons/merge') {
+    const body = parseMergeBody(parseJsonBody(await readBody(request)))
+    sendJson(response, 200, await mergeLessonsOnDisk({
+      lessonsDir,
+      lessonIds: body.lessonIds,
+      title: body.title,
+      courseId: body.courseId,
+    }))
+    return
+  }
   if (request.method === 'POST' && url.pathname === '/api/lessons/from-screenshots') {
     const form = await readMultipart(request)
     const lesson = await handleCreateFromScreenshotsMultipart(lessonsDir, form)
@@ -647,7 +670,20 @@ async function handleApi(
       return
     }
     if (request.method === 'POST' && rest === '/publish') {
-      sendJson(response, 200, await publishLesson(lessonsDir, id))
+      const published = await publishLesson(lessonsDir, id)
+      if (published.status === 'PUBLISHED') await markLessonPublished(lessonsDir, id)
+      sendJson(response, 200, published)
+      return
+    }
+    if (request.method === 'POST' && rest === '/split') {
+      const body = parseSplitBody(parseJsonBody(await readBody(request)))
+      sendJson(response, 200, await splitLessonOnDisk({
+        lessonsDir,
+        lessonId: id,
+        boundaries: body.boundaries,
+        titles: body.titles,
+        replaceOriginal: body.replaceOriginal,
+      }))
       return
     }
     if (request.method === 'PUT' && rest === '') {

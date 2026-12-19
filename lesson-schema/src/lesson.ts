@@ -87,6 +87,36 @@ export type ScreenFidelity = {
 
 export type LessonSourceKind = 'recording' | 'screenshots';
 
+export type LessonDerivedOp = 'split' | 'merge';
+
+export type LessonDerivedFrom = {
+  op: LessonDerivedOp;
+  lessonIds: string[];
+};
+
+export type LessonImportMask = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  style: 'fill' | 'blur';
+};
+
+export type LessonImportSource = {
+  kind: 'video';
+  fileName: string;
+  durationMs: number;
+  width: number;
+  height: number;
+  fps: number;
+  range: { startMs: number; endMs: number };
+  crop?: { x: number; y: number; width: number; height: number };
+  masks?: LessonImportMask[];
+  hasAudio: boolean;
+  /** Таймкоды кадров по порядку экранов. */
+  frameTimestampsMs: number[];
+};
+
 export type AnonymizationStatus = 'pending' | 'done' | 'not_needed';
 
 export type LessonAnonymization = {
@@ -114,6 +144,16 @@ export type LessonMeta = {
   autoRenderMatchThreshold?: number;
   /** Источник урока. Отсутствие поля — запись в браузере (`recording`). */
   sourceKind?: LessonSourceKind;
+  /** Курс, к которому привязан урок в студии. */
+  courseId?: string;
+  /** Признак конфиденциальных данных. Отсутствие поля считается «не задано». */
+  containsSensitiveData?: boolean;
+  /** Порог прохождения урока, 0–100 %. */
+  passThresholdPercent?: number;
+  /** Происхождение урока из видео. */
+  importSource?: LessonImportSource;
+  /** Урок получен разрезкой или склейкой. */
+  derivedFrom?: LessonDerivedFrom;
 };
 
 export type Lesson = {
@@ -162,6 +202,7 @@ const HOTSPOT_KINDS = new Set<HotspotKind>([
 ]);
 const STEP_ACTIONS = new Set<StepAction>(['input', 'click', 'select', 'key']);
 const LESSON_SOURCE_KINDS = new Set<LessonSourceKind>(['recording', 'screenshots']);
+const LESSON_DERIVED_OPS = new Set<LessonDerivedOp>(['split', 'merge']);
 const ANONYMIZATION_STATUSES = new Set<AnonymizationStatus>(['pending', 'done', 'not_needed']);
 
 /** Статус обезличивания для каталога: отсутствие поля в lesson.json — «Не обезличен». */
@@ -533,6 +574,89 @@ function readHotspot(value: unknown): Hotspot {
   return hotspot;
 }
 
+function readFiniteNumber(value: unknown, label: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`${label} должно быть числом`);
+  }
+  return value;
+}
+
+function readNonNegativeNumber(value: unknown, label: string): number {
+  const numeric = readFiniteNumber(value, label);
+  if (numeric < 0) throw new Error(`${label} не может быть отрицательным`);
+  return numeric;
+}
+
+function readBoxLike(value: unknown, label: string): { x: number; y: number; width: number; height: number } {
+  if (!isRecord(value)) throw new Error(`${label} задан неверно`);
+  return {
+    x: readFiniteNumber(value.x, `${label}.x`),
+    y: readFiniteNumber(value.y, `${label}.y`),
+    width: readFiniteNumber(value.width, `${label}.width`),
+    height: readFiniteNumber(value.height, `${label}.height`),
+  };
+}
+
+function readImportSource(value: unknown): LessonImportSource {
+  if (!isRecord(value)) throw new Error('meta.importSource задан неверно');
+  if (value.kind !== 'video') throw new Error('meta.importSource.kind должен быть video');
+  if (!isRecord(value.range)) throw new Error('meta.importSource.range задан неверно');
+  if (!Array.isArray(value.frameTimestampsMs)) throw new Error('meta.importSource.frameTimestampsMs должен быть массивом');
+  const source: LessonImportSource = {
+    kind: 'video',
+    fileName: readString(value, 'fileName'),
+    durationMs: readNonNegativeNumber(value.durationMs, 'meta.importSource.durationMs'),
+    width: readNonNegativeNumber(value.width, 'meta.importSource.width'),
+    height: readNonNegativeNumber(value.height, 'meta.importSource.height'),
+    fps: readNonNegativeNumber(value.fps, 'meta.importSource.fps'),
+    range: {
+      startMs: readNonNegativeNumber(value.range.startMs, 'meta.importSource.range.startMs'),
+      endMs: readNonNegativeNumber(value.range.endMs, 'meta.importSource.range.endMs'),
+    },
+    hasAudio: value.hasAudio === true,
+    frameTimestampsMs: value.frameTimestampsMs.map((item, index) =>
+      readNonNegativeNumber(item, `meta.importSource.frameTimestampsMs[${index}]`)),
+  };
+  if (typeof value.hasAudio !== 'boolean') throw new Error('meta.importSource.hasAudio должен быть boolean');
+  if (value.crop !== undefined) source.crop = readBoxLike(value.crop, 'meta.importSource.crop');
+  if (value.masks !== undefined) {
+    if (!Array.isArray(value.masks)) throw new Error('meta.importSource.masks должен быть массивом');
+    source.masks = value.masks.map((mask, index) => {
+      const box = readBoxLike(mask, `meta.importSource.masks[${index}]`);
+      if (!isRecord(mask) || (mask.style !== 'fill' && mask.style !== 'blur')) {
+        throw new Error('meta.importSource.masks[].style должен быть fill или blur');
+      }
+      return { ...box, style: mask.style };
+    });
+  }
+  return source;
+}
+
+function readDerivedFrom(value: unknown): LessonDerivedFrom {
+  if (!isRecord(value)) throw new Error('meta.derivedFrom задан неверно');
+  if (typeof value.op !== 'string' || !LESSON_DERIVED_OPS.has(value.op as LessonDerivedOp)) {
+    throw new Error('meta.derivedFrom.op должен быть split или merge');
+  }
+  if (!Array.isArray(value.lessonIds) || value.lessonIds.length === 0) {
+    throw new Error('meta.derivedFrom.lessonIds должен быть непустым массивом строк');
+  }
+  const lessonIds = value.lessonIds.map((item, index) => {
+    if (typeof item !== 'string' || !item) {
+      throw new Error(`meta.derivedFrom.lessonIds[${index}] должен быть строкой`);
+    }
+    return item;
+  });
+  return { op: value.op as LessonDerivedOp, lessonIds };
+}
+
+function parsePassThresholdPercent(value: unknown): number {
+  const numeric = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(numeric) || numeric < 0 || numeric > 100) {
+    throw new Error('Порог прохождения должен быть числом от 0 до 100');
+  }
+  return Math.round(numeric);
+}
+
 function readLessonAnonymization(value: unknown): LessonAnonymization {
   if (!isRecord(value)) throw new Error('Поле anonymization задано неверно');
   const status = value.status;
@@ -614,6 +738,12 @@ export function parseLesson(data: unknown): Lesson {
       throw new Error('meta.sourceKind должен быть recording или screenshots');
     }
   }
+  if (meta.containsSensitiveData !== undefined && typeof meta.containsSensitiveData !== 'boolean') {
+    throw new Error('meta.containsSensitiveData должен быть boolean');
+  }
+  if (meta.courseId !== undefined && typeof meta.courseId !== 'string') {
+    throw new Error('meta.courseId должен быть строкой');
+  }
   const viewport = isRecord(data.viewport) ? data.viewport : { width: 1280, height: 800 };
   return {
     schemaVersion: LESSON_SCHEMA_VERSION,
@@ -640,6 +770,13 @@ export function parseLesson(data: unknown): Lesson {
         ? { autoRenderMatchThreshold: parseAutoRenderMatchThreshold(meta.autoRenderMatchThreshold) }
         : {}),
       ...(typeof meta.sourceKind === 'string' ? { sourceKind: meta.sourceKind as LessonSourceKind } : {}),
+      ...(typeof meta.courseId === 'string' && meta.courseId ? { courseId: meta.courseId } : {}),
+      ...(typeof meta.containsSensitiveData === 'boolean' ? { containsSensitiveData: meta.containsSensitiveData } : {}),
+      ...(meta.passThresholdPercent !== undefined
+        ? { passThresholdPercent: parsePassThresholdPercent(meta.passThresholdPercent) }
+        : {}),
+      ...(meta.importSource !== undefined ? { importSource: readImportSource(meta.importSource) } : {}),
+      ...(meta.derivedFrom !== undefined ? { derivedFrom: readDerivedFrom(meta.derivedFrom) } : {}),
     },
     ...(data.anonymization !== undefined ? { anonymization: readLessonAnonymization(data.anonymization) } : {}),
   };
