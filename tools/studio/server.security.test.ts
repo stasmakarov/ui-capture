@@ -93,6 +93,8 @@ describe('локальный сервер студии', () => {
     const mutating = [
       ['POST', 'api/import'],
       ['POST', 'api/lessons/from-screenshots'],
+      ['POST', 'api/video-sessions'],
+      ['DELETE', 'api/video-sessions/123e4567-e89b-42d3-a456-426614174000'],
       ['POST', 'api/lessons/demo/screens'],
       ['PUT', 'api/lessons/demo/screens/s1/image'],
       ['DELETE', 'api/lessons/demo/screens/s1'],
@@ -195,5 +197,49 @@ describe('локальный сервер студии', () => {
     const staticEncoded = await fetch(`${base}%2e%2e%2fstatic-secret/secret.txt`)
     expect(staticEncoded.status).toBe(404)
     expect(await staticEncoded.text()).not.toContain('static-sibling-secret')
+  })
+})
+
+describe('видеосессии: идентификатор, traversal и контейнер', () => {
+  it('отклоняет неверный UUID, traversal и недопустимое расширение', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'ui-studio-video-sec-'))
+    const lessons = path.join(root, 'lessons')
+    await mkdir(lessons, { recursive: true })
+    const studio = await startStudio({
+      port: 0,
+      open: false,
+      lessonsDir: lessons,
+      capturesDir: path.join(root, 'captures'),
+    })
+    const origin = new URL(studio.url).origin
+    const auth = { 'X-Studio-Secret': studio.secret, Origin: origin }
+    try {
+      const badId = await fetch(`${studio.url}api/video-sessions/not-a-uuid`)
+      expect(badId.status).toBe(400)
+
+      const traversal = await fetch(`${studio.url}api/video-sessions/..%2F..%2Flessons`)
+      expect(traversal.status).toBe(400)
+      expect(await traversal.text()).not.toContain('studio-settings')
+
+      const unknown = await fetch(`${studio.url}api/video-sessions/123e4567-e89b-42d3-a456-426614174000`)
+      expect(unknown.status).toBe(404)
+
+      const disallowed = await fetch(`${studio.url}api/video-sessions?filename=payload.exe`, {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'application/octet-stream' },
+        body: Buffer.from('not-a-video'),
+      })
+      expect(disallowed.status).toBe(400)
+
+      const traversalName = await fetch(`${studio.url}api/video-sessions?filename=..%2Fsecret.mp4`, {
+        method: 'POST',
+        headers: { ...auth, 'Content-Type': 'application/octet-stream' },
+        body: Buffer.from('not-a-video'),
+      })
+      expect(traversalName.status).toBe(400)
+    } finally {
+      await studio.close()
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })
