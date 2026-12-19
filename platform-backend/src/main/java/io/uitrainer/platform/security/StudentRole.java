@@ -50,6 +50,18 @@ public interface StudentRole {
     @EntityAttributePolicy(entityClass = LessonAttempt.class, attributes = "*", action = EntityAttributePolicyAction.MODIFY)
     void lessonAttempt();
 
+    @EntityPolicy(entityClass = Attempt.class, actions = {EntityPolicyAction.READ, EntityPolicyAction.CREATE, EntityPolicyAction.UPDATE})
+    @EntityAttributePolicy(entityClass = Attempt.class, attributes = "*", action = EntityAttributePolicyAction.MODIFY)
+    void attempt();
+
+    @EntityPolicy(entityClass = StepResult.class, actions = {EntityPolicyAction.READ, EntityPolicyAction.CREATE, EntityPolicyAction.UPDATE})
+    @EntityAttributePolicy(entityClass = StepResult.class, attributes = "*", action = EntityAttributePolicyAction.MODIFY)
+    void stepResult();
+
+    @EntityPolicy(entityClass = LessonCompletion.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = LessonCompletion.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void lessonCompletion();
+
     @ViewPolicy(viewIds = {PlatformViews.STUDENT_HOME, PlatformViews.STUDENT_GROUP, PlatformViews.STUDENT_COURSE, PlatformViews.LESSON_PREVIEW})
     @MenuPolicy(menuIds = PlatformViews.STUDENT_HOME)
     void views();

@@ -105,6 +105,7 @@ public class StudentGroupView extends StandardView {
             case NOT_STARTED -> "Не начат";
             case STARTED -> "Начат";
             case COMPLETED -> "Пройден";
+            case OVERDUE -> "Просрочен";
         };
     }
 

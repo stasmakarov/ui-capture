@@ -18,7 +18,9 @@ import io.uitrainer.platform.entity.User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -81,7 +83,8 @@ public class GroupProgressService {
             applyStatus(progress,
                     published.getOrDefault(course.getId(), 0L),
                     completed.getOrDefault(course.getId(), 0L),
-                    started.contains(course.getId()) || completed.getOrDefault(course.getId(), 0L) > 0);
+                    started.contains(course.getId()) || completed.getOrDefault(course.getId(), 0L) > 0,
+                    gc.getDueDate());
             if (created
                     || oldStatus != progress.getStatus()
                     || !Objects.equals(oldCompletedAt, progress.getCompletedAt())
@@ -104,7 +107,7 @@ public class GroupProgressService {
         long published = publishedLessonCount(course.getId());
         long completed = completedPublishedLessonCount(student.getId(), course.getId());
         boolean started = completed > 0 || hasStartedLesson(student.getId(), course.getId());
-        applyStatus(progress, published, completed, started);
+        applyStatus(progress, published, completed, started, dueDate(group, course));
         return dataManager.unconstrained().save(progress);
     }
 
@@ -160,7 +163,8 @@ public class GroupProgressService {
             statuses.put(courseId, resolveStatus(stored.get(courseId),
                     published.getOrDefault(courseId, 0L),
                     completedAttempts.getOrDefault(courseId, 0L),
-                    started.contains(courseId)));
+                    started.contains(courseId),
+                    gc.getDueDate()));
         }
         return new GroupSnapshot(loaded, member, ordered, published, statuses);
     }
@@ -318,12 +322,16 @@ public class GroupProgressService {
         }
     }
 
-    private CourseProgressStatus resolveStatus(CourseProgressStatus stored, long published, long completed, boolean started) {
+    private CourseProgressStatus resolveStatus(CourseProgressStatus stored, long published, long completed,
+                                               boolean started, LocalDate dueDate) {
         if (stored == CourseProgressStatus.COMPLETED) {
             return CourseProgressStatus.COMPLETED;
         }
         if (published > 0 && completed >= published) {
             return CourseProgressStatus.COMPLETED;
+        }
+        if (isOverdue(dueDate)) {
+            return CourseProgressStatus.OVERDUE;
         }
         if (started || completed > 0) {
             return CourseProgressStatus.STARTED;
@@ -331,11 +339,15 @@ public class GroupProgressService {
         return CourseProgressStatus.NOT_STARTED;
     }
 
-    private void applyStatus(GroupCourseProgress progress, long published, long completed, boolean started) {
+    private void applyStatus(GroupCourseProgress progress, long published, long completed, boolean started,
+                             LocalDate dueDate) {
         if (published > 0 && completed >= published) {
             progress.setStatus(CourseProgressStatus.COMPLETED);
             progress.setCompletedAt(now());
             progress.setPublishedLessonCountAtCompletion((int) published);
+        } else if (isOverdue(dueDate)) {
+            progress.setStatus(CourseProgressStatus.OVERDUE);
+            progress.setCompletedAt(null);
         } else if (started) {
             progress.setStatus(CourseProgressStatus.STARTED);
             progress.setCompletedAt(null);
@@ -343,6 +355,24 @@ public class GroupProgressService {
             progress.setStatus(CourseProgressStatus.NOT_STARTED);
             progress.setCompletedAt(null);
         }
+    }
+
+    private boolean isOverdue(LocalDate dueDate) {
+        return dueDate != null && today().isAfter(dueDate);
+    }
+
+    private LocalDate today() {
+        return timeSource.now().toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+    }
+
+    private LocalDate dueDate(StudyGroup group, Course course) {
+        return dataManager.unconstrained().load(GroupCourse.class)
+                .query("select gc from uic_GroupCourse gc where gc.group.id = :g and gc.course.id = :c")
+                .parameter("g", group.getId())
+                .parameter("c", course.getId())
+                .optional()
+                .map(GroupCourse::getDueDate)
+                .orElse(null);
     }
 
     private GroupCourseProgress loadOrCreate(StudyGroup group, User student, Course course) {

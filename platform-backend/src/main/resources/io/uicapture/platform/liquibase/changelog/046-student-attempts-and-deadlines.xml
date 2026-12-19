@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.0.xsd">
+  <changeSet id="1" author="ui-capture">
+    <comment>Попытки прохождения урока учеником: несколько попыток, режимы и итог Test.</comment>
+    <createTable tableName="UIC_ATTEMPT">
+      <column name="ID" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="VERSION" type="INT"><constraints nullable="false"/></column>
+      <column name="STUDENT_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="LESSON_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="LESSON_VERSION_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="GROUP_ID" type="UUID"/>
+      <column name="MODE" type="VARCHAR(20)"><constraints nullable="false"/></column>
+      <column name="RENDER_MODE" type="VARCHAR(20)"><constraints nullable="false"/></column>
+      <column name="STATUS" type="VARCHAR(20)"><constraints nullable="false"/></column>
+      <column name="STARTED_AT" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+      <column name="FINISHED_AT" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="DURATION_MS" type="BIGINT"/>
+      <column name="MISTAKES" type="INT"/>
+      <column name="FIRST_TRY_CORRECT" type="INT"/>
+      <column name="STEP_COUNT" type="INT"/>
+      <column name="SCORE" type="INT"/>
+      <column name="PASS_SCORE_APPLIED" type="INT"/>
+      <column name="PASSED" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+      <column name="CLIENT_ID" type="UUID"><constraints nullable="false"/></column>
+    </createTable>
+  </changeSet>
+  <changeSet id="2" author="ui-capture">
+    <addForeignKeyConstraint baseTableName="UIC_ATTEMPT" baseColumnNames="STUDENT_ID" constraintName="FK_UIC_ATTEMPT_STUDENT_ID" referencedTableName="UIC_USER" referencedColumnNames="ID"/>
+    <addForeignKeyConstraint baseTableName="UIC_ATTEMPT" baseColumnNames="LESSON_ID" constraintName="FK_UIC_ATTEMPT_LESSON_ID" referencedTableName="UIC_LESSON" referencedColumnNames="ID"/>
+    <addForeignKeyConstraint baseTableName="UIC_ATTEMPT" baseColumnNames="LESSON_VERSION_ID" constraintName="FK_UIC_ATTEMPT_VERSION_ID" referencedTableName="UIC_LESSON_VERSION" referencedColumnNames="ID"/>
+    <addForeignKeyConstraint baseTableName="UIC_ATTEMPT" baseColumnNames="GROUP_ID" constraintName="FK_UIC_ATTEMPT_GROUP_ID" referencedTableName="UIC_STUDY_GROUP" referencedColumnNames="ID"/>
+    <createIndex tableName="UIC_ATTEMPT" indexName="IDX_UIC_ATTEMPT_STUDENT"><column name="STUDENT_ID"/></createIndex>
+    <createIndex tableName="UIC_ATTEMPT" indexName="IDX_UIC_ATTEMPT_LESSON"><column name="LESSON_ID"/></createIndex>
+    <createIndex tableName="UIC_ATTEMPT" indexName="IDX_UIC_ATTEMPT_VERSION"><column name="LESSON_VERSION_ID"/></createIndex>
+    <createIndex tableName="UIC_ATTEMPT" indexName="IDX_UIC_ATTEMPT_GROUP"><column name="GROUP_ID"/></createIndex>
+    <addUniqueConstraint tableName="UIC_ATTEMPT" columnNames="STUDENT_ID, CLIENT_ID" constraintName="UQ_UIC_ATTEMPT_STUDENT_CLIENT"/>
+  </changeSet>
+  <changeSet id="3" author="ui-capture">
+    <comment>Итог по шагу попытки. Введённые учеником значения не хранятся.</comment>
+    <createTable tableName="UIC_STEP_RESULT">
+      <column name="ID" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="VERSION" type="INT"><constraints nullable="false"/></column>
+      <column name="ATTEMPT_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="STEP_ID" type="VARCHAR(128)"><constraints nullable="false"/></column>
+      <column name="STEP_INDEX" type="INT"/>
+      <column name="CORRECT" type="BOOLEAN"/>
+      <column name="FIRST_TRY" type="BOOLEAN"/>
+      <column name="WRONG_COUNT" type="INT"/>
+      <column name="WRONG_TARGET_COUNT" type="INT"/>
+      <column name="WRONG_VALUE_COUNT" type="INT"/>
+      <column name="HINT_SHOWN" type="BOOLEAN"/>
+      <column name="TIME_MS" type="BIGINT"/>
+      <column name="COMPLETED_AT" type="TIMESTAMP WITH TIME ZONE"/>
+    </createTable>
+  </changeSet>
+  <changeSet id="4" author="ui-capture">
+    <addForeignKeyConstraint baseTableName="UIC_STEP_RESULT" baseColumnNames="ATTEMPT_ID" constraintName="FK_UIC_STEP_RESULT_ATTEMPT_ID" referencedTableName="UIC_ATTEMPT" referencedColumnNames="ID"/>
+    <createIndex tableName="UIC_STEP_RESULT" indexName="IDX_UIC_STEP_RESULT_ATTEMPT"><column name="ATTEMPT_ID"/></createIndex>
+    <addUniqueConstraint tableName="UIC_STEP_RESULT" columnNames="ATTEMPT_ID, STEP_ID" constraintName="UQ_UIC_STEP_RESULT_ATTEMPT_STEP"/>
+  </changeSet>
+  <changeSet id="5" author="ui-capture">
+    <comment>Зачёт урока ученику: одна строка на пару ученик+урок.</comment>
+    <createTable tableName="UIC_LESSON_COMPLETION">
+      <column name="ID" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="VERSION" type="INT"><constraints nullable="false"/></column>
+      <column name="STUDENT_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="LESSON_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="LESSON_VERSION_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="ATTEMPT_ID" type="UUID"/>
+      <column name="SOURCE" type="VARCHAR(20)"><constraints nullable="false"/></column>
+      <column name="SCORE" type="INT"/>
+      <column name="COMPLETED_AT" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+    </createTable>
+  </changeSet>
+  <changeSet id="6" author="ui-capture">
+    <addForeignKeyConstraint baseTableName="UIC_LESSON_COMPLETION" baseColumnNames="STUDENT_ID" constraintName="FK_UIC_LESSON_COMPLETION_STUDENT" referencedTableName="UIC_USER" referencedColumnNames="ID"/>
+    <addForeignKeyConstraint baseTableName="UIC_LESSON_COMPLETION" baseColumnNames="LESSON_ID" constraintName="FK_UIC_LESSON_COMPLETION_LESSON" referencedTableName="UIC_LESSON" referencedColumnNames="ID"/>
+    <addForeignKeyConstraint baseTableName="UIC_LESSON_COMPLETION" baseColumnNames="LESSON_VERSION_ID" constraintName="FK_UIC_LESSON_COMPLETION_VERSION" referencedTableName="UIC_LESSON_VERSION" referencedColumnNames="ID"/>
+    <addForeignKeyConstraint baseTableName="UIC_LESSON_COMPLETION" baseColumnNames="ATTEMPT_ID" constraintName="FK_UIC_LESSON_COMPLETION_ATTEMPT" referencedTableName="UIC_ATTEMPT" referencedColumnNames="ID"/>
+    <createIndex tableName="UIC_LESSON_COMPLETION" indexName="IDX_UIC_LESSON_COMPLETION_STUDENT"><column name="STUDENT_ID"/></createIndex>
+    <createIndex tableName="UIC_LESSON_COMPLETION" indexName="IDX_UIC_LESSON_COMPLETION_LESSON"><column name="LESSON_ID"/></createIndex>
+    <addUniqueConstraint tableName="UIC_LESSON_COMPLETION" columnNames="STUDENT_ID, LESSON_ID" constraintName="UQ_UIC_LESSON_COMPLETION_STUDENT_LESSON"/>
+  </changeSet>
+  <changeSet id="7" author="ui-capture">
+    <addColumn tableName="UIC_GROUP_COURSE">
+      <column name="DUE_DATE" type="DATE"/>
+      <column name="PASS_SCORE_OVERRIDE" type="INT"/>
+    </addColumn>
+  </changeSet>
+  <changeSet id="8" author="ui-capture">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <columnExists tableName="UIC_LESSON_VERSION" columnName="DEFAULT_PASS_SCORE"/>
+      </not>
+    </preConditions>
+    <addColumn tableName="UIC_LESSON_VERSION">
+      <column name="DEFAULT_PASS_SCORE" type="INT"/>
+    </addColumn>
+  </changeSet>
+</databaseChangeLog>

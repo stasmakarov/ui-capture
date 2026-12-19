@@ -68,6 +68,9 @@ public class LessonVersion {
     @Column(name = "STEP_COUNT")
     private Integer stepCount;
 
+    @Column(name = "DEFAULT_PASS_SCORE")
+    private Integer defaultPassScore;
+
     @Column(name = "UPLOADED_BY")
     private String uploadedBy;
 
@@ -98,6 +101,8 @@ public class LessonVersion {
     public void setPackageSha256(String packageSha256) { this.packageSha256 = packageSha256; }
     public Integer getStepCount() { return stepCount; }
     public void setStepCount(Integer stepCount) { this.stepCount = stepCount; }
+    public Integer getDefaultPassScore() { return defaultPassScore; }
+    public void setDefaultPassScore(Integer defaultPassScore) { this.defaultPassScore = defaultPassScore; }
     public String getUploadedBy() { return uploadedBy; }
     public void setUploadedBy(String uploadedBy) { this.uploadedBy = uploadedBy; }
     public FileRef getPackageFile() { return packageFile; }

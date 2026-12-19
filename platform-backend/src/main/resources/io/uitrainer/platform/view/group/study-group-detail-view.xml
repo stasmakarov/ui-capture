@@ -107,6 +107,7 @@
             <columns>
                 <column property="sortOrder"/>
                 <column property="course"/>
+                <column property="dueDate"/>
             </columns>
         </dataGrid>
         <h4 text="msg://io.uitrainer.platform.entity/GroupCourseProgress"/>

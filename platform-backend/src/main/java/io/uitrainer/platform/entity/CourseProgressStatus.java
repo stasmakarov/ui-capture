@@ -6,7 +6,8 @@ import org.springframework.lang.Nullable;
 public enum CourseProgressStatus implements EnumClass<String> {
     NOT_STARTED("NOT_STARTED"),
     STARTED("STARTED"),
-    COMPLETED("COMPLETED");
+    COMPLETED("COMPLETED"),
+    OVERDUE("OVERDUE");
 
     private final String id;
 
