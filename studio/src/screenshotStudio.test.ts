@@ -265,6 +265,11 @@ describe('screenshot lesson editing helpers', () => {
       steps: flexible.steps.map((step, index) => index === 0 ? { ...step, inputMatchMode: 'anyFile' as const } : step),
     }
     expect(screenshotStepIssues(fileStep, fileStep.steps[0]!)).not.toContain('Не указано ожидаемое значение')
+    const dateStep = {
+      ...flexible,
+      steps: flexible.steps.map((step, index) => index === 0 ? { ...step, inputMatchMode: 'relativeDate' as const, relativeDateOffsetDays: 5 } : step),
+    }
+    expect(screenshotStepIssues(dateStep, dateStep.steps[0]!)).not.toContain('Не указано ожидаемое значение')
   })
 
   it('разбирает ответ создания с отчётом и без него', () => {

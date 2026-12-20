@@ -1,5 +1,6 @@
 import {
   judge,
+  stepWeightOf,
   type Attempt,
   type Lesson,
   type RuntimeState,
@@ -17,6 +18,8 @@ export type StepResult = {
   hintShown: boolean;
   timeMs: number;
   completedAt: string;
+  /** Вес шага. В ответы API не отправляется: текущий контракт попыток его не содержит. */
+  weight?: number;
 };
 
 type OpenStep = {
@@ -27,6 +30,7 @@ type OpenStep = {
   wrongTargetCount: number;
   wrongValueCount: number;
   hintShown: boolean;
+  weight: number;
 };
 
 const FORBIDDEN_KEYS = new Set([
@@ -40,7 +44,7 @@ const FORBIDDEN_KEYS = new Set([
 ]);
 
 export function sanitizeStepResult(result: StepResult): StepResult {
-  return {
+  const sanitized: StepResult = {
     stepId: result.stepId,
     stepIndex: result.stepIndex,
     correct: result.correct,
@@ -51,6 +55,27 @@ export function sanitizeStepResult(result: StepResult): StepResult {
     hintShown: result.hintShown,
     timeMs: result.timeMs,
     completedAt: result.completedAt,
+  };
+  if (typeof result.weight === 'number' && Number.isFinite(result.weight) && result.weight >= 0) {
+    sanitized.weight = result.weight;
+  }
+  return sanitized;
+}
+
+/** Поля, которые уходят на сервер попыток: без веса, чтобы не ломать текущий контракт. */
+export function stepResultForApi(result: StepResult): Omit<StepResult, 'weight'> {
+  const sanitized = sanitizeStepResult(result);
+  return {
+    stepId: sanitized.stepId,
+    stepIndex: sanitized.stepIndex,
+    correct: sanitized.correct,
+    firstTry: sanitized.firstTry,
+    wrongCount: sanitized.wrongCount,
+    wrongTargetCount: sanitized.wrongTargetCount,
+    wrongValueCount: sanitized.wrongValueCount,
+    hintShown: sanitized.hintShown,
+    timeMs: sanitized.timeMs,
+    completedAt: sanitized.completedAt,
   };
 }
 
@@ -151,6 +176,7 @@ export class LessonTelemetry {
       hintShown: this.open.hintShown,
       timeMs: Math.max(0, completedAtMs - this.open.startedAt),
       completedAt: new Date(completedAtMs).toISOString(),
+      weight: this.open.weight,
     });
     this.completed.push(result);
     const nextIndex = this.open.stepIndex + 1;
@@ -176,6 +202,7 @@ export class LessonTelemetry {
       wrongTargetCount: 0,
       wrongValueCount: 0,
       hintShown: false,
+      weight: stepWeightOf(step),
     };
   }
 }

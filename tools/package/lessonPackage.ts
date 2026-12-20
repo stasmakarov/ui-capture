@@ -52,6 +52,9 @@ export function referencedPaths(lesson: Lesson): string[] {
   for (const step of lesson.steps) {
     if (step.audio && !step.audio.startsWith('data:')) paths.add(step.audio)
   }
+  for (const attachment of lesson.attachments ?? []) {
+    paths.add(attachment.path)
+  }
   return [...paths]
 }
 

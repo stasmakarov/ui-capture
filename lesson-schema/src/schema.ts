@@ -3,7 +3,8 @@ import { LESSON_SCHEMA_VERSION } from './lesson.ts'
 const hotspotKinds = ['input', 'textarea', 'select', 'button', 'link', 'tab', 'clickable']
 const stepActions = ['input', 'click', 'select', 'key']
 const confirms = ['match', 'enter']
-const inputMatchModes = ['exact', 'anyNonEmpty', 'anyFile']
+const inputMatchModes = ['exact', 'anyNonEmpty', 'anyFile', 'relativeDate']
+const relativeDateFormats = ['DD.MM.YYYY', 'YYYY-MM-DD', 'DD.MM.YY']
 
 const box = {
   type: 'object',
@@ -109,7 +110,20 @@ const step = {
     inputMatchMode: {
       type: 'string',
       enum: inputMatchModes,
-      description: 'Как проверять ввод. Нет поля — exact: точное совпадение, как в старых уроках.',
+      description: 'Как проверять ввод. Нет поля — exact: точное совпадение, как в старых уроках. relativeDate — дата относительно сегодняшнего дня.',
+    },
+    relativeDateOffsetDays: {
+      type: 'integer',
+      description: 'Смещение относительной даты в календарных днях. 0 — сегодня, +5 — через пять дней, -1 — вчера.',
+    },
+    relativeDateFormat: {
+      type: 'string',
+      enum: relativeDateFormats,
+      description: 'Формат относительной даты. Нет поля — DD.MM.YYYY.',
+    },
+    expectedChecked: {
+      type: 'boolean',
+      description: 'Ожидаемое состояние флажка после действия. Нет поля — клик по флажку не проверяет checked.',
     },
     confirm: { anyOf: [{ type: 'string', enum: confirms }, { type: 'null' }] },
     nextScreenId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
@@ -118,7 +132,27 @@ const step = {
     errorText: { type: 'string' },
     audio: { type: 'string', description: 'Относительный путь к WAV, обычно audio/<stepId>.wav, либо data:' },
     narration: { type: 'string' },
-    weight: { type: 'number', description: 'Вес проверочного правила из legacy-тренажёра.' },
+    weight: {
+      type: 'number',
+      minimum: 0,
+      description: 'Вес шага при подсчёте оценки. Нет поля — 1. Допускается 0.',
+    },
+  },
+}
+
+const attachment = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'name', 'path'],
+  properties: {
+    id: { type: 'string' },
+    name: { type: 'string' },
+    path: {
+      type: 'string',
+      description: 'Относительный путь внутри папки урока, обычно assets/attachments/<файл>.',
+    },
+    mimeType: { type: 'string' },
+    size: { type: 'integer', minimum: 0 },
   },
 }
 
@@ -137,6 +171,11 @@ export const lessonJsonSchema = {
     taskDescription: {
       type: 'string',
       description: 'Полный текст задания для панели «Моё задание». Нет поля — плеер показывает description.',
+    },
+    attachments: {
+      type: 'array',
+      description: 'Справочные файлы урока для панели «Моё задание». Пути относительно корня урока, внутри assets/attachments/.',
+      items: attachment,
     },
     sourceSite: { type: 'string' },
     viewport: {

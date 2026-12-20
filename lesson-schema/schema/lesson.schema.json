@@ -33,6 +33,38 @@
       "type": "string",
       "description": "Полный текст задания для панели «Моё задание». Нет поля — плеер показывает description."
     },
+    "attachments": {
+      "type": "array",
+      "description": "Справочные файлы урока для панели «Моё задание». Пути относительно корня урока, внутри assets/attachments/.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "path"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Относительный путь внутри папки урока, обычно assets/attachments/<файл>."
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
     "sourceSite": {
       "type": "string"
     },
@@ -261,9 +293,27 @@
             "enum": [
               "exact",
               "anyNonEmpty",
-              "anyFile"
+              "anyFile",
+              "relativeDate"
             ],
-            "description": "Как проверять ввод. Нет поля — exact: точное совпадение, как в старых уроках."
+            "description": "Как проверять ввод. Нет поля — exact: точное совпадение, как в старых уроках. relativeDate — дата относительно сегодняшнего дня."
+          },
+          "relativeDateOffsetDays": {
+            "type": "integer",
+            "description": "Смещение относительной даты в календарных днях. 0 — сегодня, +5 — через пять дней, -1 — вчера."
+          },
+          "relativeDateFormat": {
+            "type": "string",
+            "enum": [
+              "DD.MM.YYYY",
+              "YYYY-MM-DD",
+              "DD.MM.YY"
+            ],
+            "description": "Формат относительной даты. Нет поля — DD.MM.YYYY."
+          },
+          "expectedChecked": {
+            "type": "boolean",
+            "description": "Ожидаемое состояние флажка после действия. Нет поля — клик по флажку не проверяет checked."
           },
           "confirm": {
             "anyOf": [
@@ -307,7 +357,8 @@
           },
           "weight": {
             "type": "number",
-            "description": "Вес проверочного правила из legacy-тренажёра."
+            "minimum": 0,
+            "description": "Вес шага при подсчёте оценки. Нет поля — 1. Допускается 0."
           }
         }
       }

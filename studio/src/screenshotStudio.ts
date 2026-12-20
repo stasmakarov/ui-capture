@@ -456,7 +456,7 @@ export function screenshotStepIssues(lesson: Lesson, step: LessonStep): string[]
   const screen = lesson.screens.find((item) => item.id === step.screenId)
   const hotspot = screen?.hotspots.find((item) => item.id === step.hotspotId)
   if (!zoneIsDrawn(hotspot?.box)) issues.push('Нет активной зоны')
-  const flexibleInput = step.action === 'input' && (step.inputMatchMode === 'anyNonEmpty' || step.inputMatchMode === 'anyFile')
+  const flexibleInput = step.action === 'input' && (step.inputMatchMode === 'anyNonEmpty' || step.inputMatchMode === 'anyFile' || step.inputMatchMode === 'relativeDate')
   if ((step.action === 'input' || step.action === 'select') && !flexibleInput && !step.expectedValue.trim()) {
     issues.push('Не указано ожидаемое значение')
   }
@@ -520,11 +520,14 @@ export function applyScreenshotAction(
       const next = { ...item, action, confirm: null, expectedValue: '' }
       delete next.expectedText
       delete next.inputMatchMode
+      delete next.relativeDateOffsetDays
+      delete next.relativeDateFormat
       return next
     }
     if (action === 'input') {
       const next = { ...item, action, confirm: 'match' as const, expectedValue: item.action === 'input' ? item.expectedValue : '' }
       delete next.expectedText
+      delete next.expectedChecked
       return next
     }
     const next = {
@@ -535,6 +538,9 @@ export function applyScreenshotAction(
       expectedText: item.action === 'select' ? item.expectedText : '',
     }
     delete next.inputMatchMode
+    delete next.relativeDateOffsetDays
+    delete next.relativeDateFormat
+    delete next.expectedChecked
     return next
   })
   return { ...lesson, screens, steps }

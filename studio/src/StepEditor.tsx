@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Lesson, LessonStep, SelectOption } from '../../shared/lesson.ts'
-import { DEFAULT_AUTO_RENDER_MATCH_THRESHOLD, inputMatchModeOf, instructionForStep, instructionIsCustom, matchSelectOption, parseAutoRenderMatchThreshold, selectOptionValues, selectValueKnown, syncInstructionIfDefault, type InputMatchMode } from '../../shared/lesson.ts'
+import { DEFAULT_AUTO_RENDER_MATCH_THRESHOLD, expectedCheckedOf, inputMatchModeOf, instructionForStep, instructionIsCustom, matchSelectOption, parseAutoRenderMatchThreshold, relativeDateExpectedValue, relativeDateFormatOf, relativeDateOffsetDaysOf, selectOptionValues, selectValueKnown, stepWeightOf, syncInstructionIfDefault, type InputMatchMode, type RelativeDateFormat } from '../../shared/lesson.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { IconAudio, IconDown, IconHint, IconUp } from './icons.tsx'
 import { ScreenshotDropzone } from './ScreenshotDropzone.tsx'
@@ -108,6 +108,12 @@ export function StepEditor({
       const next = { ...item, ...patch }
       if (clearExpectedText) delete next.expectedText
       if (next.inputMatchMode === undefined || next.inputMatchMode === 'exact') delete next.inputMatchMode
+      if (next.inputMatchMode !== 'relativeDate') {
+        delete next.relativeDateOffsetDays
+        delete next.relativeDateFormat
+      }
+      if (next.expectedChecked === undefined) delete next.expectedChecked
+      if (next.weight === undefined || next.weight === 1) delete next.weight
       if (next.audio === undefined) delete next.audio
       return next
     }))
@@ -215,6 +221,7 @@ export function StepEditor({
   const showExpected = step?.action === 'input' || step?.action === 'select'
   const matchMode = step ? inputMatchModeOf(step) : 'exact'
   const expectedOptional = step?.action === 'input' && matchMode !== 'exact'
+  const checkboxExpected = step ? expectedCheckedOf(step) : undefined
   const instructionLocked = !!step && showExpected && instructionIsCustom(lesson, step)
   const unknownSelect = step?.action === 'select' && hotspot && expectedDraft.trim() !== ''
     && selectHtml !== ''
@@ -282,16 +289,98 @@ export function StepEditor({
 
   function applyMatchMode(nextMode: InputMatchMode) {
     if (!step || step.action !== 'input') return
-    const patched = { ...step, inputMatchMode: nextMode === 'exact' ? undefined : nextMode }
+    const patched = {
+      ...step,
+      inputMatchMode: nextMode === 'exact' ? undefined : nextMode,
+      relativeDateOffsetDays: nextMode === 'relativeDate' ? relativeDateOffsetDaysOf(step) : undefined,
+      relativeDateFormat: nextMode === 'relativeDate' ? relativeDateFormatOf(step) : undefined,
+    }
     if (nextMode === 'exact') delete patched.inputMatchMode
+    if (nextMode !== 'relativeDate') {
+      delete patched.relativeDateOffsetDays
+      delete patched.relativeDateFormat
+    }
     const instruction = instructionIsCustom(lesson, step)
       ? step.instruction
       : instructionForStep(lesson, patched)
     update({
       inputMatchMode: nextMode === 'exact' ? undefined : nextMode,
+      relativeDateOffsetDays: nextMode === 'relativeDate' ? relativeDateOffsetDaysOf(step) : undefined,
+      relativeDateFormat: nextMode === 'relativeDate' && relativeDateFormatOf(step) !== 'DD.MM.YYYY'
+        ? relativeDateFormatOf(step)
+        : undefined,
       instruction,
     })
     if (nextMode !== 'exact') setExpectedError('')
+  }
+
+  function applyRelativeDate(offsetDays: number, format: RelativeDateFormat) {
+    if (!step || step.action !== 'input') return
+    const patched = {
+      ...step,
+      inputMatchMode: 'relativeDate' as const,
+      relativeDateOffsetDays: offsetDays,
+      relativeDateFormat: format,
+    }
+    const instruction = instructionIsCustom(lesson, step)
+      ? step.instruction
+      : instructionForStep(lesson, patched)
+    update({
+      inputMatchMode: 'relativeDate',
+      relativeDateOffsetDays: offsetDays,
+      relativeDateFormat: format === 'DD.MM.YYYY' ? undefined : format,
+      instruction,
+    })
+  }
+
+  function applyCheckboxState(next: boolean | undefined) {
+    if (!step) return
+    const patched = { ...step, expectedChecked: next, expectedValue: next === undefined ? '' : String(next) }
+    if (next === undefined) delete patched.expectedChecked
+    const instruction = instructionIsCustom(lesson, step)
+      ? step.instruction
+      : instructionForStep(lesson, patched)
+    update({
+      expectedChecked: next,
+      expectedValue: next === undefined ? '' : String(next),
+      instruction,
+    })
+  }
+
+  async function attachReferenceFile(file: File) {
+    setBusy(true)
+    setEditorNotice('')
+    try {
+      if (!(await persistIfNeeded())) return
+      const form = new FormData()
+      form.append('file', file, file.name)
+      const response = await studioFetch(`/api/lessons/${lesson.id}/attachments`, { method: 'POST', body: form })
+      const payload = await response.json() as Lesson & { error?: string }
+      if (!response.ok) {
+        setEditorNotice(payload.error ?? 'Не удалось приложить файл')
+        return
+      }
+      onReplaceLesson?.(payload)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function removeReferenceFile(attachmentId: string) {
+    setBusy(true)
+    setEditorNotice('')
+    try {
+      if (!(await persistIfNeeded())) return
+      const response = await studioFetch(`/api/lessons/${lesson.id}/attachments/${encodeURIComponent(attachmentId)}`, { method: 'DELETE' })
+      const payload = await response.json() as Lesson & { error?: string }
+      if (!response.ok) {
+        setEditorNotice(payload.error ?? 'Не удалось удалить файл')
+        return
+      }
+      onReplaceLesson?.(payload)
+    } finally {
+      setBusy(false)
+    }
   }
 
   function pickExpected(option: SelectOption) {
@@ -575,10 +664,56 @@ export function StepEditor({
                   <option value="exact">Точное совпадение</option>
                   <option value="anyNonEmpty">Любое непустое значение</option>
                   <option value="anyFile">Любой файл</option>
+                  <option value="relativeDate">Относительная дата</option>
                 </select>
               </label>
             )}
-            {showExpected && !(screenshotLesson && step.action === 'select') && (
+            {step.action === 'input' && matchMode === 'relativeDate' && (
+              <>
+                <label className="field">
+                  <span>Смещение в днях</span>
+                  <input
+                    type="number"
+                    step={1}
+                    value={relativeDateOffsetDaysOf(step)}
+                    onChange={(event) => {
+                      const next = Number(event.target.value)
+                      if (!Number.isInteger(next)) return
+                      applyRelativeDate(next, relativeDateFormatOf(step))
+                    }}
+                  />
+                  <p className="hint">0 — сегодня, +5 — через пять дней, −1 — вчера. Сейчас получится {relativeDateExpectedValue(step)}.</p>
+                </label>
+                <label className="field">
+                  <span>Формат даты</span>
+                  <select
+                    value={relativeDateFormatOf(step)}
+                    onChange={(event) => applyRelativeDate(relativeDateOffsetDaysOf(step), event.target.value as RelativeDateFormat)}
+                  >
+                    <option value="DD.MM.YYYY">ДД.ММ.ГГГГ</option>
+                    <option value="YYYY-MM-DD">ГГГГ-ММ-ДД</option>
+                    <option value="DD.MM.YY">ДД.ММ.ГГ</option>
+                  </select>
+                </label>
+              </>
+            )}
+            {step.action === 'click' && (
+              <label className="field">
+                <span>Состояние флажка</span>
+                <select
+                  value={checkboxExpected === undefined ? '' : checkboxExpected ? 'true' : 'false'}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    applyCheckboxState(value === '' ? undefined : value === 'true')
+                  }}
+                >
+                  <option value="">Не проверять</option>
+                  <option value="true">Отметить флажок</option>
+                  <option value="false">Снять флажок</option>
+                </select>
+              </label>
+            )}
+            {showExpected && matchMode !== 'relativeDate' && !(screenshotLesson && step.action === 'select') && (
               <label className="field">
                 <span>{expectedOptional ? 'Пример для показа (необязательно)' : 'Ожидаемый ввод'}</span>
                 <input
@@ -609,6 +744,20 @@ export function StepEditor({
                 onPickExpected={pickExpected}
               />
             )}
+            <label className="field">
+              <span>Вес шага</span>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={stepWeightOf(step)}
+                onChange={(event) => {
+                  const next = Number(event.target.value)
+                  if (!Number.isFinite(next) || next < 0) return
+                  update({ weight: next })
+                }}
+              />
+            </label>
             <label className="field">
               <span>Инструкция</span>
               <textarea value={step.instruction} onChange={(event) => update({ instruction: event.target.value })} />
@@ -647,6 +796,37 @@ export function StepEditor({
               />
               <p className="hint">Если поле пустое, плеер покажет краткое описание урока.</p>
             </label>
+            <section className="attachments-block">
+              <h2>Справочные файлы</h2>
+              {(lesson.attachments ?? []).length === 0 ? (
+                <p className="hint">К уроку не приложены файлы для панели «Моё задание».</p>
+              ) : (
+                <ul className="attachment-list">
+                  {(lesson.attachments ?? []).map((item) => (
+                    <li key={item.id}>
+                      <a href={`/lessons/${lesson.id}/${item.path}`} download={item.name}>{item.name}</a>
+                      <button type="button" className="tertiary" disabled={busy} onClick={() => void removeReferenceFile(item.id)}>
+                        Удалить
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <label className="file-button">
+                Приложить файл
+                <input
+                  type="file"
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,application/pdf,text/plain"
+                  hidden
+                  disabled={busy}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    event.target.value = ''
+                    if (file) void attachReferenceFile(file)
+                  }}
+                />
+              </label>
+            </section>
             <section className="audio-block">
               <h2>Комментарий (аудио)</h2>
               {step.audio ? (

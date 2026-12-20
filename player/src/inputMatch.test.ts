@@ -276,4 +276,45 @@ describe('LessonPlayer: Моё задание', () => {
       await empty.unmount();
     }
   });
+
+  it('показывает вложения и кнопку задания даже без текста', async () => {
+    const view = await mountPlayer(lessonFixture({
+      description: '',
+      taskDescription: '',
+      attachments: [{ id: 'att-1', name: 'Макет.pdf', path: 'assets/attachments/maket.pdf' }],
+    }));
+    try {
+      const toggle = [...view.host.querySelectorAll('button')].find((node) => node.textContent === 'Моё задание');
+      expect(toggle).toBeTruthy();
+      await act(async () => {
+        toggle?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      const link = view.host.querySelector('#lesson-task-panel a') as HTMLAnchorElement | null;
+      expect(link?.textContent).toBe('Макет.pdf');
+      expect(link?.getAttribute('href')).toContain('assets/attachments/maket.pdf');
+      expect(link?.getAttribute('download')).toBe('Макет.pdf');
+    } finally {
+      await view.unmount();
+    }
+  });
+});
+
+describe('bindDocument: флажок', () => {
+  it('клик по checkbox переключает состояние и отдаёт checked', () => {
+    const html = `<!DOCTYPE html><html><body><input id="agree" type="checkbox" data-hotspot="agree" /></body></html>`;
+    const dom = new JSDOM(html, { url: 'https://example.test/' });
+    const attempts: Attempt[] = [];
+    bindDocument(
+      dom.window.document,
+      { current: (attempt) => { attempts.push(attempt); } },
+      { current: true },
+    );
+    const input = dom.window.document.querySelector('#agree') as HTMLInputElement;
+    input.checked = true;
+    input.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    expect(attempts[0]).toEqual({ type: 'click', hotspotId: 'agree', checked: true });
+    input.checked = false;
+    input.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    expect(attempts[1]).toEqual({ type: 'click', hotspotId: 'agree', checked: false });
+  });
 });

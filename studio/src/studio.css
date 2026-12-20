@@ -833,6 +833,10 @@
 
 .shot-sensitive { margin: 0 0 var(--lumo-space-m); }
 
+.attachments-block { margin-top: var(--lumo-space-m); }
+.attachment-list { list-style: none; padding: 0; margin: 8px 0; }
+.attachment-list li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+
 @media (max-width: 800px) {
   .editor { grid-template-columns: 1fr; }
   .step-list { max-height: 320px; }

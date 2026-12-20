@@ -358,19 +358,24 @@ function stepsForScreen(options: {
     const action = actionForRule(rule, control?.tagName ?? '', control?.inputType ?? '')
     const expectedValue = action === 'click' && rule.kind !== 'checked' ? '' : (rule.value || (rule.kind === 'checked' ? 'true' : ''))
     const expectedText = action === 'select' ? expectedTextForSelect(control, rule.value) : undefined
+    const expectedChecked = rule.kind === 'checked'
+      ? !['false', '0', 'no'].includes((rule.value || 'true').trim().toLowerCase())
+      : undefined
     const isLast = ruleIndex === options.rules.length - 1
+    const weight = typeof rule.weight === 'number' && Number.isFinite(rule.weight) && rule.weight >= 0 ? rule.weight : undefined
     pushStep({
       screenId: options.screen.id,
       action,
       hotspotId: hotspot!.id,
       expectedValue,
       ...(expectedText ? { expectedText } : {}),
+      ...(expectedChecked !== undefined ? { expectedChecked } : {}),
       confirm: action === 'input' ? 'match' : null,
       nextScreenId: isLast ? options.nextScreenId : options.screen.id,
       instruction: instructionForRule(action, rule, hotspot!.label),
       hint: rule.message,
       errorText: rule.message,
-      ...(rule.weight !== undefined ? { weight: rule.weight } : {}),
+      ...(weight !== undefined ? { weight } : {}),
     })
     ruleSteps += 1
   })

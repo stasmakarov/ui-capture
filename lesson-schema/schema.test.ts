@@ -130,6 +130,42 @@ describe('JSON Schema урока', () => {
     expect(validateLesson(badMode)).toBe(false)
   })
 
+  it('валидирует weight, флажок, относительную дату и attachments', () => {
+    const withFields = screenshotLessonFixture()
+    ;(withFields.steps[0] as Record<string, unknown>).weight = 2
+    ;(withFields.steps[0] as Record<string, unknown>).expectedChecked = true
+    ;(withFields.steps[0] as Record<string, unknown>).inputMatchMode = 'relativeDate'
+    ;(withFields.steps[0] as Record<string, unknown>).relativeDateOffsetDays = 5
+    ;(withFields.steps[0] as Record<string, unknown>).relativeDateFormat = 'YYYY-MM-DD'
+    ;(withFields as Record<string, unknown>).attachments = [{
+      id: 'att-1',
+      name: 'brief.pdf',
+      path: 'assets/attachments/brief.pdf',
+      mimeType: 'application/pdf',
+      size: 12,
+    }]
+    expect(validateLesson(withFields)).toBe(true)
+    const parsed = migrateLesson(withFields)
+    expect(parsed.steps[0]?.weight).toBe(2)
+    expect(parsed.steps[0]?.expectedChecked).toBe(true)
+    expect(parsed.steps[0]?.inputMatchMode).toBe('relativeDate')
+    expect(parsed.attachments?.[0]?.path).toBe('assets/attachments/brief.pdf')
+
+    const legacy = screenshotLessonFixture()
+    expect(validateLesson(legacy)).toBe(true)
+    expect(migrateLesson(legacy).steps[0]?.weight).toBeUndefined()
+    expect(migrateLesson(legacy).attachments).toBeUndefined()
+
+    const badWeight = screenshotLessonFixture()
+    ;(badWeight.steps[0] as Record<string, unknown>).weight = -1
+    expect(validateLesson(badWeight)).toBe(false)
+    expect(() => migrateLesson(badWeight)).toThrow(/weight/)
+
+    const badPath = screenshotLessonFixture()
+    ;(badPath as Record<string, unknown>).attachments = [{ id: 'att-1', name: 'x', path: 'assets/attachments/../x.pdf' }]
+    expect(() => migrateLesson(badPath)).toThrow(/assets\/attachments/)
+  })
+
   it('валидирует derivedFrom и containsSensitiveData', () => {
     const withMeta = screenshotLessonFixture()
     ;(withMeta.meta as Record<string, unknown>).containsSensitiveData = true

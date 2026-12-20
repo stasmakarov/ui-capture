@@ -10,6 +10,16 @@ function isFileInput(target: Element): target is HTMLInputElement {
   return target.tagName === 'INPUT' && (target.getAttribute('type') || '').toLowerCase() === 'file';
 }
 
+function isCheckboxInput(target: Element): target is HTMLInputElement {
+  if (target.tagName === 'INPUT' && (target.getAttribute('type') || '').toLowerCase() === 'checkbox') return true;
+  return target.getAttribute('role') === 'checkbox';
+}
+
+function checkboxChecked(target: Element): boolean {
+  if (target.tagName === 'INPUT' && 'checked' in target) return Boolean((target as HTMLInputElement).checked);
+  return target.getAttribute('aria-checked') === 'true';
+}
+
 function fileValue(input: HTMLInputElement): string {
   const named = input.files?.[0]?.name?.trim();
   if (named) return named;
@@ -48,6 +58,17 @@ export function bindDocument(
       if (id) attemptRef.current?.({ type: 'click', hotspotId: id });
       return;
     }
+    const checkboxHost = host && (isCheckboxInput(host) || isCheckboxInput(target))
+      ? (isCheckboxInput(host) ? host : target)
+      : null;
+    if (checkboxHost) {
+      // Не глушим click: браузер сам переключает флажок, итог читаем в change.
+      if (!interactiveRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     if (!interactiveRef.current || !host) return;
@@ -72,6 +93,16 @@ export function bindDocument(
     if (!interactiveRef.current) return;
     const start = composedEventElement(event);
     if (!start) return;
+    if (isCheckboxInput(start) || closestComposed(start, 'input[type="checkbox"], [role="checkbox"]')) {
+      const box = isCheckboxInput(start)
+        ? start
+        : closestComposed(start, 'input[type="checkbox"], [role="checkbox"]');
+      if (!box) return;
+      const id = hotspotIdOf(box);
+      if (!id) return;
+      attemptRef.current?.({ type: 'click', hotspotId: id, checked: checkboxChecked(box) });
+      return;
+    }
     if (isFileInput(start) || closestComposed(start, 'input[type="file"]')) {
       const fileInput = isFileInput(start)
         ? start

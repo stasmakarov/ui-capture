@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  checkboxActionLabel,
   createState,
   currentScreen,
+  expectedCheckedOf,
   inputDemoValue,
+  lessonAttachmentsOf,
+  lessonHasTaskPanel,
+  lessonScorePercent,
   lessonTaskBrief,
   reduceLesson,
   type Attempt,
@@ -63,6 +68,7 @@ export function LessonPlayer({
   const [htmlReady, setHtmlReady] = useState(false);
   const [screenshotSrc, setScreenshotSrc] = useState('');
   const [finishResult, setFinishResult] = useState<AttemptFinishResult | null>(null);
+  const [localScore, setLocalScore] = useState<number | null>(null);
   const [taskOpen, setTaskOpen] = useState(false);
   const telemetryRef = useRef<LessonTelemetry | null>(null);
   const finishingRef = useRef(false);
@@ -78,6 +84,7 @@ export function LessonPlayer({
     setLessonError(null);
     setReadyToken(null);
     setFinishResult(null);
+    setLocalScore(null);
     setTaskOpen(false);
     setMode(initialMode);
     source.loadLesson()
@@ -189,6 +196,10 @@ export function LessonPlayer({
     finishingRef.current = true;
     const telemetry = telemetryRef.current;
     const snapshot = telemetry?.finish() ?? { durationMs: 0, steps: [] };
+    if (lesson) {
+      const passed = lesson.steps.map((_, index) => snapshot.steps[index]?.firstTry === true);
+      setLocalScore(lessonScorePercent(lesson.steps, passed));
+    }
     if (!attemptReporter) return;
     try {
       const result = await attemptReporter.finishAttempt(snapshot.durationMs);
@@ -197,7 +208,7 @@ export function LessonPlayer({
     } catch {
       // очередь остаётся в localStorage
     }
-  }, [attemptReporter, onAttemptFinished]);
+  }, [attemptReporter, lesson, onAttemptFinished]);
 
   const publishStep = useCallback((result: ReturnType<LessonTelemetry['recordAttempt']>) => {
     if (!result || !attemptReporter) return;
@@ -238,6 +249,7 @@ export function LessonPlayer({
     setRuntime(createState(next));
     setPaused(false);
     setFinishResult(null);
+    setLocalScore(null);
     finishingRef.current = false;
     if (lesson) {
       telemetryRef.current = createTelemetry(lesson);
@@ -249,6 +261,7 @@ export function LessonPlayer({
     setRuntime(createState(mode));
     setPaused(false);
     setFinishResult(null);
+    setLocalScore(null);
     finishingRef.current = false;
     if (lesson) {
       telemetryRef.current = createTelemetry(lesson);
@@ -301,6 +314,8 @@ export function LessonPlayer({
         paused={paused}
         passScore={passScore}
         finishResult={finishResult}
+        localScore={localScore}
+        resolveAssetUrl={(relativePath) => source.resolveAssetUrl(relativePath)}
         exitLabel={exitLabel}
         taskOpen={taskOpen}
         onToggleTask={() => setTaskOpen((value) => !value)}
@@ -325,6 +340,7 @@ export function LessonPlayer({
           renderMode={effectiveRenderMode}
           interactive={mode !== 'show' && runtime.status === 'play'}
           demoValue={mode === 'show' && step?.action === 'input' ? inputDemoValue(step) : null}
+          demoChecked={mode === 'show' && step ? expectedCheckedOf(step) ?? null : null}
           onAttempt={onAttempt}
           onReady={onReady}
         />
@@ -357,6 +373,8 @@ function Player({
   paused,
   passScore,
   finishResult,
+  localScore,
+  resolveAssetUrl,
   exitLabel,
   taskOpen,
   onToggleTask,
@@ -379,6 +397,8 @@ function Player({
   paused: boolean;
   passScore?: number;
   finishResult: AttemptFinishResult | null;
+  localScore: number | null;
+  resolveAssetUrl: (relativePath: string) => string;
   exitLabel: string;
   taskOpen: boolean;
   onToggleTask: () => void;
@@ -393,13 +413,16 @@ function Player({
   const total = lesson.steps.length;
   const doneCount = runtime.status === 'done' ? total : runtime.stepIndex;
   const taskBrief = lessonTaskBrief(lesson);
+  const attachments = lessonAttachmentsOf(lesson);
+  const showTaskPanel = lessonHasTaskPanel(lesson);
+  const scorePercent = typeof localScore === 'number' ? localScore : finishResult?.score;
   return (
     <div className="workspace">
       <FitFrame viewport={viewport}>{children}</FitFrame>
       <aside className="panel">
         <div className="panel-toolbar">
           <p className="screen-name">Экран: {screenTitle}</p>
-          {taskBrief ? (
+          {showTaskPanel ? (
             <button
               type="button"
               className={taskOpen ? 'task-toggle on' : 'task-toggle'}
@@ -411,7 +434,7 @@ function Player({
             </button>
           ) : null}
         </div>
-        {taskBrief && taskOpen ? (
+        {showTaskPanel && taskOpen ? (
           <section
             id="lesson-task-panel"
             className="task-panel"
@@ -422,7 +445,18 @@ function Player({
               <h2>Моё задание</h2>
               <button type="button" className="ghost" onClick={onToggleTask}>Закрыть</button>
             </div>
-            <p className="task-panel-body">{taskBrief}</p>
+            {taskBrief ? <p className="task-panel-body">{taskBrief}</p> : null}
+            {attachments.length > 0 ? (
+              <ul className="task-attachments">
+                {attachments.map((item) => (
+                  <li key={item.id}>
+                    <a href={resolveAssetUrl(item.path)} download={item.name} target="_blank" rel="noreferrer">
+                      {item.name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </section>
         ) : null}
         <div className="switch" role="tablist" aria-label="Режим урока">
@@ -451,14 +485,21 @@ function Player({
         {runtime.status === 'done' ? (
           <div className="result">
             <h2>{mode === 'test' ? 'Проверка завершена' : 'Урок пройден'}</h2>
-            {mode === 'test' ? (
+            {mode === 'test' || mode === 'try' ? (
               <p>
-                С первой попытки: {finishResult?.firstTryCorrect ?? runtime.firstTryCorrect} из {total}.
-                Ошибок: {finishResult?.mistakes ?? runtime.mistakes}.
-                {typeof (finishResult?.score) === 'number' ? ` Оценка: ${finishResult.score}%.` : ''}
+                {mode === 'test' ? (
+                  <>
+                    С первой попытки: {finishResult?.firstTryCorrect ?? runtime.firstTryCorrect} из {total}.
+                    Ошибок: {finishResult?.mistakes ?? runtime.mistakes}.
+                  </>
+                ) : (
+                  <>Все шаги выполнены. </>
+                )}
+                {typeof scorePercent === 'number' ? ` Оценка: ${scorePercent}%.` : ''}
                 {typeof passScore === 'number' ? ` Порог: ${passScore}%.` : ''}
                 {finishResult?.passed === true ? ' Зачёт.' : ''}
                 {finishResult?.passed === false ? ' Незачёт.' : ''}
+                {mode !== 'test' && !screenshotOnly ? ' Можно переключить показ на скриншот и пройти тот же урок ещё раз.' : ''}
               </p>
             ) : screenshotOnly ? (
               <p>Все шаги выполнены.</p>
@@ -470,6 +511,9 @@ function Player({
           <div className="now">
             <p className="kicker">Шаг {runtime.stepIndex + 1} из {total}</p>
             <p className="instruction">{mode === 'test' ? 'Выполните действие на экране без подсказки.' : step?.instruction}</p>
+            {mode === 'show' && step && expectedCheckedOf(step) !== undefined ? (
+              <p className="hint">{checkboxActionLabel(expectedCheckedOf(step)!)}</p>
+            ) : null}
             {mode === 'show' && step?.narration ? <p className="hint">Комментарий: {step.narration}</p> : null}
           </div>
         )}
