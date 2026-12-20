@@ -1,20 +1,14 @@
 package io.uitrainer.platform.view.main;
 
 import com.vaadin.flow.component.Component;
-import com.vaadin.flow.component.button.Button;
-import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.html.Anchor;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
-import com.vaadin.flow.component.icon.VaadinIcon;
-import com.vaadin.flow.component.orderedlayout.FlexComponent;
-import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.router.BeforeEnterEvent;
 import com.vaadin.flow.router.Route;
 import io.jmix.flowui.DialogWindows;
 import io.jmix.flowui.app.main.StandardMainView;
 import io.jmix.flowui.component.main.JmixListMenu;
-import io.jmix.flowui.kit.action.Action;
 import io.jmix.flowui.kit.action.ActionPerformedEvent;
 import io.jmix.flowui.view.DialogWindow;
 import io.jmix.flowui.view.Subscribe;
@@ -22,9 +16,7 @@ import io.jmix.flowui.view.ViewComponent;
 import io.jmix.flowui.view.ViewController;
 import io.jmix.flowui.view.ViewDescriptor;
 import io.jmix.securityflowui.view.changepassword.ChangePasswordView;
-import io.uitrainer.platform.entity.User;
 import io.uitrainer.platform.service.CurrentUserAccess;
-import io.uitrainer.platform.service.UserProfileService;
 import io.uitrainer.platform.view.about.AboutView;
 import io.uitrainer.platform.view.home.HomeViews;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,17 +44,11 @@ public class MainView extends StandardMainView {
     private CurrentUserAccess access;
     @Autowired
     private DialogWindows dialogWindows;
-    @Autowired
-    private UserProfileService profiles;
 
     @ViewComponent
     private Anchor baseLink;
     @ViewComponent
-    private HorizontalLayout userCard;
-    @ViewComponent
     private JmixListMenu menu;
-    @ViewComponent
-    private Action logoutAction;
 
     @Override
     public void beforeEnter(BeforeEnterEvent event) {
@@ -79,11 +65,7 @@ public class MainView extends StandardMainView {
     @Subscribe
     public void onInit(InitEvent event) {
         renderBrand();
-        renderUserCard();
         menu.addClassName("uic-app-menu");
-        menu.getElement().executeJs(
-                "const open = () => this.querySelectorAll('vaadin-details').forEach(d => d.opened = true);"
-                        + "open(); requestAnimationFrame(open);");
     }
 
     @Subscribe("changePasswordAction")
@@ -113,43 +95,6 @@ public class MainView extends StandardMainView {
         baseLink.add(logo, copy);
     }
 
-    private void renderUserCard() {
-        userCard.removeAll();
-        userCard.setAlignItems(FlexComponent.Alignment.CENTER);
-        String username = access.username();
-        String displayName = username;
-        String secondary = username;
-        try {
-            User user = profiles.currentUser();
-            displayName = displayName(user);
-            if (user.getEmail() != null && !user.getEmail().isBlank()) {
-                secondary = user.getEmail();
-            } else {
-                secondary = user.getUsername();
-            }
-        } catch (RuntimeException ignored) {
-            // Карточка остаётся с логином, если профиль ещё недоступен.
-        }
-
-        Span avatar = new Span(initials(displayName, username));
-        avatar.addClassName("uic-user-avatar");
-        Div meta = new Div();
-        meta.addClassName("uic-user-meta");
-        Span name = new Span(displayName);
-        name.addClassName("uic-user-name");
-        Span login = new Span(secondary);
-        login.addClassName("uic-user-login");
-        meta.add(name, login);
-
-        Button logout = new Button(VaadinIcon.SIGN_OUT.create(), e -> logoutAction.actionPerform(e.getSource()));
-        logout.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
-        logout.addClassName("uic-user-logout");
-        logout.setAriaLabel("Выйти");
-        logout.getElement().setAttribute("title", "Выйти");
-
-        userCard.add(avatar, meta, logout);
-    }
-
     public static String normalizedUrl(String value) {
         if (value == null) {
             return null;
@@ -159,24 +104,5 @@ public class MainView extends StandardMainView {
             return null;
         }
         return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
-    }
-
-    static String displayName(User user) {
-        String first = user.getFirstName() == null ? "" : user.getFirstName().trim();
-        String last = user.getLastName() == null ? "" : user.getLastName().trim();
-        String full = (first + " " + last).trim();
-        return full.isEmpty() ? user.getUsername() : full;
-    }
-
-    static String initials(String displayName, String username) {
-        String source = displayName == null || displayName.isBlank() ? username : displayName;
-        if (source == null || source.isBlank()) {
-            return "•";
-        }
-        String[] parts = source.trim().split("\\s+");
-        if (parts.length >= 2) {
-            return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
-        }
-        return source.substring(0, Math.min(2, source.length())).toUpperCase();
     }
 }

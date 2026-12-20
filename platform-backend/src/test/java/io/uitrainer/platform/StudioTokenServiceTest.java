@@ -95,6 +95,54 @@ class StudioTokenServiceTest {
     }
 
     @Test
+    void adminCanRevokeAnotherUsersToken() {
+        StudioTokenService.IssuedToken issued = systemAuthenticator.withUser("trainer", () ->
+                tokenService.issueToken("admin-revoke-target", null));
+        UUID id = issued.token().getId();
+        systemAuthenticator.withUser("admin", () -> {
+            tokenService.revoke(id);
+            return null;
+        });
+        assertThat(systemAuthenticator.withSystem(() -> dataManager.load(StudioToken.class).id(id).optional())).isEmpty();
+        assertThat(systemAuthenticator.withSystem(() -> tokenService.authenticate(issued.plainText()))).isEmpty();
+    }
+
+    @Test
+    void purgeInactiveAllRemovesExpiredAcrossOwners() {
+        User trainer = trainer();
+        User trainer2 = systemAuthenticator.withSystem(() -> dataManager.load(User.class)
+                .query("select u from User u where u.username = :u").parameter("u", "trainer2").one());
+        StudioToken expired1 = saveRawToken(trainer, "expired-all-1", false, OffsetDateTime.now().minusDays(1));
+        StudioToken expired2 = saveRawToken(trainer2, "expired-all-2", false, OffsetDateTime.now().minusHours(3));
+        StudioTokenService.IssuedToken active = systemAuthenticator.withUser("trainer", () ->
+                tokenService.issueToken("active-after-purge-all", null));
+
+        systemAuthenticator.withSystem(() -> {
+            tokenService.purgeInactiveAll();
+            return null;
+        });
+
+        assertThat(systemAuthenticator.withSystem(() -> dataManager.load(StudioToken.class).id(expired1.getId()).optional())).isEmpty();
+        assertThat(systemAuthenticator.withSystem(() -> dataManager.load(StudioToken.class).id(expired2.getId()).optional())).isEmpty();
+        assertThat(systemAuthenticator.withSystem(() -> dataManager.load(StudioToken.class).id(active.token().getId()).optional())).isPresent();
+    }
+
+    @Test
+    void adminSeesTokensFromMultipleUsers() {
+        StudioTokenService.IssuedToken t1 = systemAuthenticator.withUser("trainer", () ->
+                tokenService.issueToken("list-trainer", null));
+        StudioTokenService.IssuedToken t2 = systemAuthenticator.withUser("trainer2", () ->
+                tokenService.issueToken("list-trainer2", null));
+
+        List<UUID> allIds = systemAuthenticator.withUser("admin", () ->
+                dataManager.unconstrained().load(StudioToken.class)
+                        .query("select t from uic_StudioToken t order by t.createdDate desc")
+                        .list().stream().map(StudioToken::getId).toList());
+
+        assertThat(allIds).contains(t1.token().getId(), t2.token().getId());
+    }
+
+    @Test
     void revokeDeletesTheRow() {
         StudioTokenService.IssuedToken issued = systemAuthenticator.withUser("trainer", () -> tokenService.issueToken("revoke-delete", null));
         UUID id = issued.token().getId();

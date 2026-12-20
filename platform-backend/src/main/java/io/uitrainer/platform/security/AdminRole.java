@@ -28,7 +28,6 @@ public interface AdminRole {
             PlatformViews.STUDIO_TOKENS,
             PlatformViews.USER_LIST,
             "administration",
-            "security",
             "sec_ResourceRoleModel.list",
             "sec_RowLevelRoleModel.list",
             "datatools",

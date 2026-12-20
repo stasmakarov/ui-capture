@@ -52,7 +52,7 @@ html {
     --lumo-box-shadow-m: 0 8px 28px rgba(24, 41, 49, 0.08);
     --lumo-box-shadow-l: 0 16px 40px rgba(24, 41, 49, 0.12);
 
-    --menu-item-active-bg-color: rgba(0, 165, 156, 0.16);
+    --menu-item-active-bg-color: rgba(0, 165, 156, 0.22);
     --menu-item-active-color: #FFFFFF;
     --menu-item-hover-bg-color: rgba(255, 255, 255, 0.08);
     --menu-item-hover-color: #FFFFFF;
@@ -120,7 +120,7 @@ vaadin-app-layout::part(drawer) {
     background: transparent;
     border: none;
     box-shadow: none;
-    padding: 12px 0 12px 12px;
+    padding: 12px 0 12px 0;
 }
 
 vaadin-app-layout::part(content) {
@@ -196,7 +196,7 @@ vaadin-app-layout::part(content) {
             180deg,
             var(--side-menu-bg-gradient-top-color) 0%,
             var(--side-menu-bg-gradient-bottom-color) 100%);
-    border-radius: 20px;
+    border-radius: 0 20px 20px 0;
     border: none;
     overflow: hidden;
     --lumo-header-text-color: #fff;
@@ -272,7 +272,8 @@ vaadin-app-layout::part(content) {
     flex-direction: column;
     flex-grow: 1;
     overflow: auto;
-    padding: 4px 10px 12px;
+    padding: 4px 14px 12px 10px;
+    box-sizing: border-box;
 }
 
 .uic-app-menu,
@@ -289,6 +290,8 @@ vaadin-app-layout::part(content) {
     padding: 0.42em 0.7em;
     border-radius: 10px;
     margin: 1px 0;
+    box-sizing: border-box;
+    max-width: 100%;
 }
 
 .jmix-list-menu.uic-app-menu .jmix-menu-item:hover {
@@ -333,9 +336,8 @@ vaadin-app-layout::part(content) {
 }
 
 .jmix-list-menu.uic-app-menu a.jmix-menu-item[highlight] {
-    background-color: var(--menu-item-active-bg-color);
-    color: var(--menu-item-active-color);
-    box-shadow: inset 3px 0 0 var(--active-menu-item-border-color);
+    background: rgba(0, 165, 156, 0.22);
+    color: #FFFFFF;
 }
 
 .jmix-list-menu.uic-app-menu a.jmix-menu-item[highlight] .link-text {
@@ -344,67 +346,12 @@ vaadin-app-layout::part(content) {
 
 .jmix-list-menu.uic-app-menu a.jmix-menu-item[highlight] .prefix-component,
 .jmix-list-menu.uic-app-menu a.jmix-menu-item[highlight] vaadin-icon {
-    color: var(--active-menu-item-border-color);
+    color: #5EE0D6;
 }
 
 .jmix-list-menu.uic-app-menu a.jmix-menu-item .link-text,
 .jmix-list-menu.uic-app-menu .jmix-menubar-item .menubar-summary {
     font-weight: 500;
-}
-
-.uic-user-card {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin: 8px 12px 14px;
-    padding: 10px;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    min-width: 0;
-}
-
-.uic-user-avatar {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    background: #00A59C;
-    color: #fff;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 12px;
-    font-weight: 700;
-    flex: 0 0 36px;
-}
-
-.uic-user-meta {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    flex: 1 1 auto;
-}
-
-.uic-user-name {
-    color: #fff;
-    font-size: 13px;
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.uic-user-login {
-    color: rgba(255, 255, 255, 0.66);
-    font-size: 11px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.uic-user-logout {
-    color: rgba(255, 255, 255, 0.82) !important;
-    min-width: 32px;
 }
 
 /* ---------- Work surfaces ---------- */

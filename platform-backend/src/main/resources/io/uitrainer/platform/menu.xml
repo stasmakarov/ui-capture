@@ -1,33 +1,27 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <menu-config xmlns="http://jmix.io/schema/flowui/menu">
-    <menu id="workspace" title="msg://io.uitrainer.platform/menu.group.workspace">
-        <item view="uic_TrainerHome" title="msg://io.uitrainer.platform/menu.home.trainer" icon="HOME"/>
-        <item view="uic_ReviewQueue" title="msg://io.uitrainer.platform/menu.home.review" icon="CHECK"/>
-        <item view="uic_AdminHome" title="msg://io.uitrainer.platform/menu.home.admin" icon="HOME"/>
-        <item view="uic_DirectorHome" title="msg://io.uitrainer.platform/menu.home.director" icon="USERS"/>
-        <item view="uic_StudentHome" title="msg://io.uitrainer.platform/menu.home.student" icon="ACADEMY_CAP"/>
-        <item view="uic_TrainerReport" title="msg://io.uitrainer.platform/menu.reports" icon="BAR_CHART"/>
+    <item view="uic_TrainerHome" title="msg://io.uitrainer.platform/menu.home.trainer" icon="HOME"/>
+    <item view="uic_AdminHome" title="msg://io.uitrainer.platform/menu.home.admin" icon="HOME"/>
+    <item view="uic_DirectorHome" title="msg://io.uitrainer.platform/menu.home.director" icon="USERS"/>
+    <item view="uic_StudentHome" title="msg://io.uitrainer.platform/menu.home.student" icon="ACADEMY_CAP"/>
+    <item view="uic_ReviewQueue" title="msg://io.uitrainer.platform/menu.home.review" icon="CHECK"/>
+    <item view="uic_Course.list" title="msg://io.uitrainer.platform.view.course/courseListView.title" icon="BOOK"/>
+    <item view="uic_Lesson.list" title="msg://io.uitrainer.platform/menu.lessons" icon="ACADEMY_CAP"/>
+    <item view="uic_StudyGroup.list" title="msg://io.uitrainer.platform/menu.groups" icon="USERS"/>
+    <item view="uic_SelfEnrollment.list" title="msg://io.uitrainer.platform/menu.selfEnrollments" icon="ACADEMY_CAP"/>
+    <item view="uic_TrainerReport" title="msg://io.uitrainer.platform/menu.reports" icon="BAR_CHART"/>
+    <menu id="administration" title="msg://io.uitrainer.platform/menu.administration" icon="COG">
+        <item view="uic_StudioToken.list" title="msg://io.uitrainer.platform/menu.studioTokens" icon="KEY"/>
+        <item view="uic_User.list" title="msg://io.uitrainer.platform/menu.users" icon="USERS"/>
+        <item view="sec_ResourceRoleModel.list"
+              title="msg://io.jmix.securityflowui.view.resourcerole/resourceRoleModelListView.menu"
+              icon="SHIELD"/>
+        <item view="sec_RowLevelRoleModel.list"
+              title="msg://io.jmix.securityflowui.view.rowlevelrole/rowLevelRoleModelListView.menu"
+              icon="LOCK"/>
     </menu>
-    <menu id="learning" title="msg://io.uitrainer.platform/menu.group.learning">
-        <item view="uic_Course.list" title="msg://io.uitrainer.platform.view.course/courseListView.title" icon="BOOK"/>
-        <item view="uic_Lesson.list" title="msg://io.uitrainer.platform/menu.lessons" icon="ACADEMY_CAP"/>
-        <item view="uic_StudyGroup.list" title="msg://io.uitrainer.platform/menu.groups" icon="USERS"/>
-        <item view="uic_SelfEnrollment.list" title="msg://io.uitrainer.platform/menu.selfEnrollments" icon="ACADEMY_CAP"/>
-    </menu>
-    <menu id="adminRoot" title="msg://io.uitrainer.platform/menu.group.admin">
-        <menu id="administration" title="msg://io.uitrainer.platform/menu.administration" icon="COG">
-            <item view="uic_StudioToken.list" title="msg://io.uitrainer.platform/menu.studioTokens" icon="KEY"/>
-        </menu>
-        <menu id="security" title="msg://io.uitrainer.platform/menu.security" icon="KEY_O">
-            <item view="uic_User.list" title="msg://io.uitrainer.platform/menu.users" icon="USERS"/>
-            <item view="sec_ResourceRoleModel.list"
-                  title="msg://io.jmix.securityflowui.view.resourcerole/resourceRoleModelListView.menu"/>
-            <item view="sec_RowLevelRoleModel.list"
-                  title="msg://io.jmix.securityflowui.view.rowlevelrole/rowLevelRoleModelListView.menu"/>
-        </menu>
-        <menu id="datatools" title="msg://io.uitrainer.platform/menu.datatools" icon="DATABASE" visible="false">
-            <item view="datatl_entityInspectorListView"
-                  title="msg://io.jmix.datatoolsflowui.view.entityinspector/listTitle"/>
-        </menu>
+    <menu id="datatools" title="msg://io.uitrainer.platform/menu.datatools" icon="DATABASE" visible="false">
+        <item view="datatl_entityInspectorListView"
+              title="msg://io.jmix.datatoolsflowui.view.entityinspector/listTitle"/>
     </menu>
 </menu-config>
