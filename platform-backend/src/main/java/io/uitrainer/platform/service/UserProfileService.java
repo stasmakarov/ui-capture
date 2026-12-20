@@ -8,16 +8,12 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.regex.Pattern;
-
 /** Профиль и смена пароля строго текущего пользователя. */
 @Service
 public class UserProfileService {
 
     public static final int MIN_PASSWORD_LENGTH = 6;
     public static final int PHONE_MAX_LENGTH = 64;
-
-    private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     private final CurrentAuthentication currentAuthentication;
     private final DataManager dataManager;
@@ -44,19 +40,14 @@ public class UserProfileService {
     }
 
     @Transactional
-    public User updateProfile(String firstName, String lastName, String email, String phone) {
+    public User updateProfile(String firstName, String lastName, String phone) {
         User user = currentUser();
-        String normalizedEmail = blankToNull(email);
-        if (normalizedEmail != null && !EMAIL.matcher(normalizedEmail).matches()) {
-            throw new ValidationException("Укажите корректный email");
-        }
         String normalizedPhone = blankToNull(phone);
         if (normalizedPhone != null && normalizedPhone.length() > PHONE_MAX_LENGTH) {
             throw new ValidationException("Телефон не должен быть длиннее 64 символов");
         }
         user.setFirstName(blankToNull(firstName));
         user.setLastName(blankToNull(lastName));
-        user.setEmail(normalizedEmail);
         user.setPhone(normalizedPhone);
         return dataManager.unconstrained().save(user);
     }

@@ -45,19 +45,25 @@ class UserProfileServiceTest {
 
     @Test
     void updateProfileChangesAllowedFieldsOfCurrentUser() {
+        auth.withSystem(() -> {
+            User trainer = load("trainer");
+            trainer.setEmail("trainer@example.com");
+            dataManager.save(trainer);
+            return null;
+        });
         User updated = auth.withUser("trainer", () ->
-                profiles.updateProfile("Анна", "Смирнова", "anna@example.com", "+7 900 111-22-33"));
+                profiles.updateProfile("Анна", "Смирнова", "+7 900 111-22-33"));
 
         assertThat(updated.getUsername()).isEqualTo("trainer");
         assertThat(updated.getFirstName()).isEqualTo("Анна");
         assertThat(updated.getLastName()).isEqualTo("Смирнова");
-        assertThat(updated.getEmail()).isEqualTo("anna@example.com");
+        assertThat(updated.getEmail()).isEqualTo("trainer@example.com");
         assertThat(updated.getPhone()).isEqualTo("+7 900 111-22-33");
 
         User stored = load("trainer");
         assertThat(stored.getFirstName()).isEqualTo("Анна");
         assertThat(stored.getLastName()).isEqualTo("Смирнова");
-        assertThat(stored.getEmail()).isEqualTo("anna@example.com");
+        assertThat(stored.getEmail()).isEqualTo("trainer@example.com");
         assertThat(stored.getPhone()).isEqualTo("+7 900 111-22-33");
         assertThat(stored.getUsername()).isEqualTo("trainer");
         assertThat(stored.getActive()).isTrue();

@@ -1,6 +1,8 @@
 package io.uitrainer.platform.service;
 
 import io.jmix.core.DataManager;
+import io.jmix.core.UnconstrainedDataManager;
+import io.jmix.core.security.SystemAuthenticator;
 import io.jmix.securitydata.entity.RoleAssignmentEntity;
 import io.uitrainer.platform.entity.User;
 import io.uitrainer.platform.security.AdminRole;
@@ -18,6 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 
 /** Пользователи и назначения ролей в тех же таблицах, что и демо-сид. Отдельного справочника проверяющих нет. */
@@ -32,10 +36,13 @@ public class UserProvisioning {
 
     private final DataManager dataManager;
     private final PasswordEncoder passwordEncoder;
+    private final SystemAuthenticator systemAuthenticator;
 
-    public UserProvisioning(DataManager dataManager, PasswordEncoder passwordEncoder) {
+    public UserProvisioning(DataManager dataManager, PasswordEncoder passwordEncoder,
+                            SystemAuthenticator systemAuthenticator) {
         this.dataManager = dataManager;
         this.passwordEncoder = passwordEncoder;
+        this.systemAuthenticator = systemAuthenticator;
     }
 
     @Transactional
@@ -43,6 +50,10 @@ public class UserProvisioning {
         createUser(username, firstName, lastName, password, TrainerRole.CODE);
     }
 
+    /**
+     * Существующий путь для демо/системных логинов вроде {@code trainer}.
+     * Новые преподаватели и студенты создаются через {@link #createUserByEmail}.
+     */
     @Transactional
     public User createUser(String username, String firstName, String lastName, String password, String role) {
         String login = username == null ? "" : username.trim();
@@ -71,6 +82,85 @@ public class UserProvisioning {
         dataManager.save(user);
         saveResourceRoles(login, Set.of(role));
         return user;
+    }
+
+    @Transactional
+    public User createUserByEmail(String email, String firstName, String lastName, String password, String role) {
+        return createUserByEmail(email, firstName, lastName, password, role, null);
+    }
+
+    /**
+     * Новые преподаватели и студенты: email становится логином.
+     * Сохранение без ограничений безопасности, чтобы владелец группы мог завести ученика при импорте.
+     */
+    @Transactional
+    public User createUserByEmail(String email, String firstName, String lastName, String password, String role,
+                                  @Nullable String phone) {
+        String normalizedEmail = Emails.requireValid(email);
+        if (firstName == null || firstName.isBlank() || lastName == null || lastName.isBlank()) {
+            throw new IllegalArgumentException("Укажите имя и фамилию");
+        }
+        if (!BUSINESS_ROLES.contains(role)) {
+            throw new IllegalArgumentException("Неизвестная роль");
+        }
+        String normalizedPhone = normalizePhone(phone);
+        return systemAuthenticator.withSystem(() -> {
+            if (findByUsernameOrEmail(normalizedEmail).isPresent()) {
+                throw new IllegalArgumentException("Пользователь с таким email уже есть");
+            }
+            String raw = password == null || password.isBlank() ? normalizedEmail : password;
+            UnconstrainedDataManager unconstrained = dataManager.unconstrained();
+            User user = unconstrained.create(User.class);
+            user.setUsername(normalizedEmail);
+            user.setEmail(normalizedEmail);
+            user.setFirstName(firstName.trim());
+            user.setLastName(lastName.trim());
+            user.setPhone(normalizedPhone);
+            user.setPassword(passwordEncoder.encode(raw));
+            user.setActive(true);
+            unconstrained.save(user);
+            saveResourceRolesUnconstrained(normalizedEmail, Set.of(role));
+            return user;
+        });
+    }
+
+    public Optional<User> findByUsernameOrEmail(String usernameOrEmail) {
+        String value = usernameOrEmail == null ? "" : usernameOrEmail.trim().toLowerCase(Locale.ROOT);
+        if (value.isEmpty()) {
+            return Optional.empty();
+        }
+        List<User> found = dataManager.unconstrained().load(User.class)
+                .query("select u from User u where lower(u.username) = :v or (u.email is not null and lower(u.email) = :v)")
+                .parameter("v", value)
+                .list();
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        if (found.size() == 1) {
+            return Optional.of(found.get(0));
+        }
+        return found.stream()
+                .filter(user -> value.equalsIgnoreCase(user.getUsername()))
+                .findFirst()
+                .or(() -> Optional.of(found.get(0)));
+    }
+
+    public boolean usernameOrEmailTaken(String usernameOrEmail) {
+        return findByUsernameOrEmail(usernameOrEmail).isPresent();
+    }
+
+    private static String normalizePhone(@Nullable String phone) {
+        if (phone == null) {
+            return null;
+        }
+        String trimmed = phone.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.length() > UserProfileService.PHONE_MAX_LENGTH) {
+            throw new IllegalArgumentException("Телефон не должен быть длиннее 64 символов");
+        }
+        return trimmed;
     }
 
     @Transactional
@@ -164,5 +254,41 @@ public class UserProvisioning {
         assignment.setRoleCode(code);
         assignment.setRoleType(type);
         dataManager.save(assignment);
+    }
+
+    private void saveResourceRolesUnconstrained(String username, Set<String> selected) {
+        Set<String> desired = new HashSet<>();
+        if (selected != null) {
+            for (String code : selected) {
+                if (BUSINESS_ROLES.contains(code)) desired.add(code);
+            }
+        }
+        desired.add(UiMinimalRole.CODE);
+        UnconstrainedDataManager unconstrained = dataManager.unconstrained();
+        for (String code : desired) {
+            ensureUnconstrained(unconstrained, username, code, RESOURCE);
+        }
+        if (desired.contains(TrainerRole.CODE)) {
+            ensureUnconstrained(unconstrained, username, TrainerOwnDataRole.CODE, ROW_LEVEL);
+        }
+        if (desired.contains(StudentRole.CODE)) {
+            ensureUnconstrained(unconstrained, username, StudentPublishedRole.CODE, ROW_LEVEL);
+        }
+    }
+
+    private void ensureUnconstrained(UnconstrainedDataManager unconstrained, String username, String code, String type) {
+        boolean exists = unconstrained.load(RoleAssignmentEntity.class)
+                .query("select r from sec_RoleAssignmentEntity r where r.username = :u and r.roleCode = :c and r.roleType = :t")
+                .parameter("u", username)
+                .parameter("c", code)
+                .parameter("t", type)
+                .optional()
+                .isPresent();
+        if (exists) return;
+        RoleAssignmentEntity assignment = unconstrained.create(RoleAssignmentEntity.class);
+        assignment.setUsername(username);
+        assignment.setRoleCode(code);
+        assignment.setRoleType(type);
+        unconstrained.save(assignment);
     }
 }

@@ -218,6 +218,7 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
         lastNameField.setWidth("24em");
         emailField = new EmailField("Email");
         emailField.setId("profileEmail");
+        emailField.setReadOnly(true);
         emailField.setWidth("24em");
         phoneField = new TextField("Телефон");
         phoneField.setId("profilePhone");
@@ -253,17 +254,21 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
             return;
         }
         User user = profiles.currentUser();
-        usernameField.setValue(nullToEmpty(user.getUsername()));
+        String username = nullToEmpty(user.getUsername());
+        String email = nullToEmpty(user.getEmail());
+        boolean emailIsLogin = !email.isBlank() && username.equalsIgnoreCase(email);
+        usernameField.setVisible(!emailIsLogin);
+        usernameField.setValue(username);
+        emailField.setLabel(emailIsLogin ? "Email (логин)" : "Email");
         firstNameField.setValue(nullToEmpty(user.getFirstName()));
         lastNameField.setValue(nullToEmpty(user.getLastName()));
-        emailField.setValue(nullToEmpty(user.getEmail()));
+        emailField.setValue(email);
         phoneField.setValue(nullToEmpty(user.getPhone()));
     }
 
     private void saveProfile() {
         try {
-            profiles.updateProfile(firstNameField.getValue(), lastNameField.getValue(),
-                    emailField.getValue(), phoneField.getValue());
+            profiles.updateProfile(firstNameField.getValue(), lastNameField.getValue(), phoneField.getValue());
             fillProfile();
             notifySuccess("Профиль сохранён");
         } catch (ValidationException | AccessException ex) {

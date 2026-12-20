@@ -65,6 +65,7 @@
             <button id="createMemberButton" action="membersDataGrid.createAction"/>
             <button id="editMemberButton" action="membersDataGrid.editAction"/>
             <button id="removeMemberButton" action="membersDataGrid.removeAction"/>
+            <button id="importMembersButton" text="Импорт из Excel"/>
         </hbox>
         <dataGrid id="membersDataGrid" dataContainer="membersDc" width="100%" minHeight="10em">
             <actions>

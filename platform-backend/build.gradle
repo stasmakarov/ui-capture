@@ -46,6 +46,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'com.vaadin:vaadin-dev'
+    // Excel .xlsx: POI 5.5.x совместим с Java 21 и стеком Spring Boot / Jmix 2.8.6.
+    implementation 'org.apache.poi:poi-ooxml:5.5.1'
 
     runtimeOnly 'org.postgresql:postgresql'
 

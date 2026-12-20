@@ -49,27 +49,32 @@ public final class TeacherDialogs {
 
     private static void openCreate(Dialog dialog, UserProvisioning provisioning, ComboBox<String> role,
                                    Runnable onSaved, String okText) {
-        TextField username = new TextField("Логин");
-        username.setId("userUsername");
-        username.setWidthFull();
+        TextField email = new TextField("Email (логин)");
+        email.setId("userUsername");
+        email.setWidthFull();
+        email.setRequiredIndicatorVisible(true);
         TextField firstName = new TextField("Имя");
         firstName.setId("userFirstName");
         firstName.setWidthFull();
         TextField lastName = new TextField("Фамилия");
         lastName.setId("userLastName");
         lastName.setWidthFull();
+        TextField phone = new TextField("Телефон");
+        phone.setId("userPhone");
+        phone.setWidthFull();
+        phone.setHelperText("Необязательно");
         PasswordField password = new PasswordField("Пароль");
         password.setId("userPassword");
         password.setWidthFull();
-        password.setHelperText("Если пусто, пароль совпадёт с логином");
-        dialog.add(role, username, firstName, lastName, password);
+        password.setHelperText("Если пусто, пароль совпадёт с email");
+        dialog.add(role, email, firstName, lastName, phone, password);
         Button save = new Button("Создать", e -> {
             try {
                 boolean generated = password.getValue() == null || password.getValue().isBlank();
-                provisioning.createUser(username.getValue(), firstName.getValue(), lastName.getValue(),
-                        password.getValue(), role.getValue());
+                provisioning.createUserByEmail(email.getValue(), firstName.getValue(), lastName.getValue(),
+                        password.getValue(), role.getValue(), phone.getValue());
                 dialog.close();
-                Notification.show(generated ? okText + ". Пароль совпадает с логином." : okText + ".",
+                Notification.show(generated ? okText + ". Пароль совпадает с email." : okText + ".",
                         4000, Notification.Position.BOTTOM_END).addThemeVariants(NotificationVariant.LUMO_SUCCESS);
                 onSaved.run();
             } catch (RuntimeException ex) {
