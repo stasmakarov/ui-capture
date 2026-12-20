@@ -424,13 +424,13 @@ export function AnonymizerView({
         </p>
       )}
       <div className="anon-tabs" role="tablist">
-        <button type="button" role="tab" className={tab === 'table' ? 'primary' : 'tertiary'} aria-selected={tab === 'table'} onClick={() => setTab('table')}>
+        <button type="button" role="tab" className={tab === 'table' ? 'primary' : 'ghost'} aria-selected={tab === 'table'} onClick={() => setTab('table')}>
           Таблица замен
         </button>
-        <button type="button" role="tab" className={tab === 'screens' ? 'primary' : 'tertiary'} aria-selected={tab === 'screens'} onClick={() => setTab('screens')}>
+        <button type="button" role="tab" className={tab === 'screens' ? 'primary' : 'ghost'} aria-selected={tab === 'screens'} onClick={() => setTab('screens')}>
           Проверка на экранах
         </button>
-        <button type="button" role="tab" className={tab === 'preview' ? 'primary' : 'tertiary'} aria-selected={tab === 'preview'} onClick={() => setTab('preview')}>
+        <button type="button" role="tab" className={tab === 'preview' ? 'primary' : 'ghost'} aria-selected={tab === 'preview'} onClick={() => setTab('preview')}>
           Предпросмотр и применение
         </button>
       </div>

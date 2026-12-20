@@ -536,7 +536,7 @@ export function NewVideoLesson({
             onDrop={onDrop}
           >
             <p>Перетащите видео сюда или выберите файл. Ограничение: 2 ГБ и 2 часа.</p>
-            <label className="tertiary file-button">
+            <label className="primary file-button">
               Выбрать видео
               <input
                 ref={fileRef}

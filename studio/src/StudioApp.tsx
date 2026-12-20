@@ -23,6 +23,7 @@ import { SENSITIVE_EXPORT_WARNING, needsSensitiveExportWarning } from './videoSt
 import { SplitLessonDialog } from './SplitLessonDialog.tsx'
 import { StepEditor } from './StepEditor.tsx'
 import { studioFetch } from './studioApi.ts'
+import { BrandLogo } from './BrandLogo.tsx'
 import './studio.css'
 
 type View = 'catalog' | 'new' | 'recording' | 'preview' | 'editor' | 'anonymize'
@@ -458,32 +459,85 @@ export function StudioApp() {
     }
   }, [desktop])
 
+  const viewTitle = view === 'catalog' ? 'Уроки'
+    : view === 'new' ? 'Новый урок'
+    : view === 'recording' ? 'Запись'
+    : view === 'preview' ? 'Просмотр урока'
+    : view === 'editor' ? 'Редактор шагов'
+    : 'Обезличивание'
+
   return (
-    <div className="app">
-      <header className="banner">
-        <div className="banner-mark" aria-hidden="true" />
-        <div>
-          <strong>Учебный тренажёр</strong>
-          <span>Студия записи</span>
+    <div className="studio-shell">
+      <aside className="studio-nav">
+        <div className="studio-brand">
+          <BrandLogo />
+          <div>
+            <strong>Тренажёр FinXXI</strong>
+            <span>Студия</span>
+          </div>
         </div>
-        <button type="button" className="tertiary" onClick={() => {
-          setSettingsOpen(true)
-          void fetch('/api/studio-info?refresh=1').then(async (response) => {
-            if (response.ok) setStudioInfo(await response.json() as StudioInfo)
-          }).catch(() => undefined)
-        }}>Настройки</button>
-        <button type="button" className="tertiary" onClick={() => setAboutOpen(true)}>О программе</button>
-        <div className="banner-end">
+        <nav className="studio-nav-list" aria-label="Разделы студии">
+          <button
+            type="button"
+            className={view === 'catalog' ? 'active' : undefined}
+            onClick={() => {
+              if (view === 'recording') return
+              if (view === 'editor' && dirty) {
+                setLeaveOpen(true)
+                return
+              }
+              setView('catalog')
+            }}
+          >
+            Уроки
+          </button>
+          <button
+            type="button"
+            className={view === 'new' || view === 'recording' ? 'active' : undefined}
+            onClick={() => {
+              if (view === 'recording') return
+              setError(null)
+              setCreateKind('record')
+              setView('new')
+            }}
+          >
+            Создать урок
+          </button>
+        </nav>
+        <div className="studio-nav-foot">
+          <button type="button" className="tertiary" onClick={() => {
+            setSettingsOpen(true)
+            void fetch('/api/studio-info?refresh=1').then(async (response) => {
+              if (response.ok) setStudioInfo(await response.json() as StudioInfo)
+            }).catch(() => undefined)
+          }}>Настройки</button>
+          <button type="button" className="tertiary" onClick={() => setAboutOpen(true)}>О программе</button>
+        </div>
+      </aside>
+      <div className="studio-workspace">
+      <header className="studio-topbar">
+        <div className="studio-topbar-title">
+          <strong>{viewTitle}</strong>
+          <span>Тренажёр FinXXI · Студия</span>
+        </div>
+        <div className="studio-topbar-end">
           {updateProgress && (
-            <span className="banner-update">Скачиваю обновление {updateProgress.version}… {updateProgress.percent}%</span>
+            <span className="studio-update">Скачиваю обновление {updateProgress.version}… {updateProgress.percent}%</span>
           )}
+          {view === 'recording' && (
+            <span className="studio-pill rec"><i />Запись</span>
+          )}
+          <span className={platform.connected ? 'studio-pill on' : 'studio-pill'} data-testid="platform-pill">
+            <i />
+            {platform.connected ? 'Платформа подключена' : 'Платформа не подключена'}
+          </span>
           {platform.connected && (
-            <div className="banner-user" data-testid="studio-user">
-              <span className="banner-avatar" aria-hidden="true">{initial(platform.displayName || platform.username)}</span>
+            <div className="studio-user" data-testid="studio-user">
+              <span className="studio-avatar" aria-hidden="true">{initial(platform.displayName || platform.username)}</span>
               <span>{platform.displayName || platform.username}</span>
             </div>
           )}
-          <div className="banner-actions" ref={setBannerHost} />
+          <div className="studio-actions" ref={setBannerHost} />
         </div>
       </header>
       <main className="studio">
@@ -924,6 +978,7 @@ export function StudioApp() {
           />
         )}
       </main>
+      </div>
     </div>
   )
 }
@@ -1755,7 +1810,7 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
   }
 
   const stopButton = (
-    <button type="button" className={phase === 'waiting' ? 'tertiary' : 'primary'} disabled={busy} onClick={() => void stopRecording()}>
+    <button type="button" className={phase === 'waiting' ? 'tertiary' : 'danger'} disabled={busy} onClick={() => void stopRecording()}>
       {busy && stopping ? stopLabel : 'Стоп'}
     </button>
   )
@@ -2020,15 +2075,20 @@ function ChromiumInstall({ browsers, onBrowsers }: {
 function PlatformBar({ platform, onForget }: { platform: PlatformState; onForget: () => void }) {
   if (!platform.connected) {
     return (
-      <p className="muted" data-testid="platform-status">
-        Платформа не подключена. В кабинете платформы нажмите «Записать в студии» — студия получит доступ сама.
-      </p>
+      <div className="platform-card" data-testid="platform-status">
+        <p>
+          Платформа не подключена. В кабинете платформы нажмите «Записать в студии» — студия получит доступ сама.
+        </p>
+        <span className="studio-pill"><i />Ожидает подключения</span>
+      </div>
     )
   }
   return (
-    <p className="meta" data-testid="platform-status">
-      Платформа: <a href={platform.server} target="_blank" rel="noreferrer">{platform.server}</a>{' '}
+    <div className="platform-card" data-testid="platform-status">
+      <p>
+        Платформа: <a href={platform.server} target="_blank" rel="noreferrer">{platform.server}</a>
+      </p>
       <button type="button" className="tertiary" onClick={onForget}>Отключить</button>
-    </p>
+    </div>
   )
 }

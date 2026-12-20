@@ -1,0 +1,112 @@
+:root {
+  --fx-petrol-900: #182931;
+  --fx-petrol-700: #1E414F;
+  --fx-accent: #00A59C;
+  --fx-canvas: #F4F7F8;
+  --fx-surface: #FFFFFF;
+  --fx-border: #DCE5E9;
+  --fx-text: #182931;
+  --fx-muted: #5A707A;
+  --fx-font: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  --fx-shadow-lg: 0 18px 40px rgba(24, 41, 49, 0.16);
+}
+
+html:has(.studio-gate),
+body:has(.studio-gate) {
+  background: var(--fx-canvas);
+  color: var(--fx-text);
+  font-family: var(--fx-font);
+}
+
+.studio-gate {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(280px, 42%) minmax(0, 1fr);
+  background: var(--fx-canvas);
+  font-family: var(--fx-font);
+}
+
+.studio-gate-brand {
+  background: linear-gradient(180deg, var(--fx-petrol-900) 0%, var(--fx-petrol-700) 100%);
+  color: #fff;
+  padding: 48px 40px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+}
+
+.studio-gate-brand h1 {
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.studio-gate-brand p {
+  margin: 0;
+  max-width: 28em;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 16px;
+}
+
+.studio-gate-main {
+  display: grid;
+  place-items: center;
+  padding: 32px 20px;
+}
+
+.studio-gate-card {
+  width: min(460px, 100%);
+  background: var(--fx-surface);
+  border: 1px solid var(--fx-border);
+  border-radius: 16px;
+  padding: 28px 28px 24px;
+  box-shadow: var(--fx-shadow-lg);
+}
+
+.studio-gate-card h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  color: var(--fx-petrol-900);
+}
+
+.studio-gate-card p {
+  margin: 0 0 18px;
+  color: var(--fx-muted);
+}
+
+.studio-status-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.studio-status-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--fx-border);
+  border-radius: 10px;
+  background: var(--fx-canvas);
+  color: var(--fx-text);
+  font-size: 14px;
+}
+
+.studio-status-list i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #9BB0B8;
+  flex: none;
+}
+
+@media (max-width: 900px) {
+  .studio-gate { grid-template-columns: 1fr; }
+  .studio-gate-brand { padding: 28px 20px; }
+}
