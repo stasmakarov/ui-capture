@@ -17,8 +17,21 @@
         <dataLoadCoordinator auto="true"/>
     </facets>
     <layout>
-        <formLayout id="form" dataContainer="userDc">
-            <textField id="usernameField" property="username" readOnly="true"/>
+        <formLayout id="form" dataContainer="userDc" classNames="uic-compact-form">
+            <responsiveSteps>
+                <responsiveStep minWidth="0" columns="1"/>
+                <responsiveStep minWidth="40em" columns="2"/>
+            </responsiveSteps>
+            <textField id="lastNameField" property="lastName"/>
+            <textField id="usernameField" property="username" label="Логин (email)" readOnly="true"/>
+            <textField id="firstNameField" property="firstName"/>
+            <textField id="phoneField" property="phone"/>
+            <checkbox id="activeField" property="active"/>
+        </formLayout>
+        <formLayout id="passwordForm" classNames="uic-compact-form">
+            <responsiveSteps>
+                <responsiveStep minWidth="0" columns="1"/>
+            </responsiveSteps>
             <passwordField id="passwordField"
                            label="msg://io.uitrainer.platform.entity/User.password"
                            required="true"
@@ -27,12 +40,6 @@
                            label="msg://confirmPassword"
                            required="true"
                            visible="false"/>
-            <textField id="firstNameField" property="firstName"/>
-            <textField id="lastNameField" property="lastName"/>
-            <textField id="emailField" property="email"/>
-            <textField id="phoneField" property="phone"/>
-            <comboBox id="timeZoneField" property="timeZoneId" clearButtonVisible="true"/>
-            <checkbox id="activeField" property="active"/>
         </formLayout>
         <hbox id="detailActions">
             <button id="saveAndCloseButton" action="saveCloseAction"/>

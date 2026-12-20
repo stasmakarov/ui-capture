@@ -16,7 +16,6 @@ import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.tabs.Tab;
 import com.vaadin.flow.component.tabs.TabSheet;
-import com.vaadin.flow.component.textfield.EmailField;
 import com.vaadin.flow.component.textfield.PasswordField;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.router.BeforeEnterEvent;
@@ -94,7 +93,6 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
     private TextField usernameField;
     private TextField firstNameField;
     private TextField lastNameField;
-    private EmailField emailField;
     private TextField phoneField;
     private PasswordField currentPasswordField;
     private PasswordField newPasswordField;
@@ -203,23 +201,20 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
     private VerticalLayout profilePane() {
         VerticalLayout box = new VerticalLayout();
         box.setPadding(false);
-        box.setSpacing(true);
+        box.setSpacing(false);
         box.setWidthFull();
+        box.addClassName("uic-compact-form");
 
-        usernameField = new TextField("Логин");
+        usernameField = new TextField("Логин (email)");
         usernameField.setId("profileUsername");
         usernameField.setReadOnly(true);
         usernameField.setWidth("24em");
-        firstNameField = new TextField("Имя");
-        firstNameField.setId("profileFirstName");
-        firstNameField.setWidth("24em");
         lastNameField = new TextField("Фамилия");
         lastNameField.setId("profileLastName");
         lastNameField.setWidth("24em");
-        emailField = new EmailField("Email");
-        emailField.setId("profileEmail");
-        emailField.setReadOnly(true);
-        emailField.setWidth("24em");
+        firstNameField = new TextField("Имя");
+        firstNameField.setId("profileFirstName");
+        firstNameField.setWidth("24em");
         phoneField = new TextField("Телефон");
         phoneField.setId("profilePhone");
         phoneField.setWidth("24em");
@@ -230,7 +225,7 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
         save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
 
         H3 passwordTitle = new H3("Сменить пароль");
-        passwordTitle.getStyle().set("margin", "1em 0 0");
+        passwordTitle.getStyle().set("margin", "0.75em 0 0");
         currentPasswordField = new PasswordField("Текущий пароль");
         currentPasswordField.setId("currentPassword");
         currentPasswordField.setWidth("24em");
@@ -243,7 +238,7 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
         Button changePassword = new Button("Сменить пароль", e -> changePassword());
         changePassword.setId("changePassword");
 
-        box.add(usernameField, firstNameField, lastNameField, emailField, phoneField, save,
+        box.add(usernameField, lastNameField, firstNameField, phoneField, save,
                 passwordTitle, currentPasswordField, newPasswordField, confirmPasswordField, changePassword);
         fillProfile();
         return box;
@@ -254,15 +249,9 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
             return;
         }
         User user = profiles.currentUser();
-        String username = nullToEmpty(user.getUsername());
-        String email = nullToEmpty(user.getEmail());
-        boolean emailIsLogin = !email.isBlank() && username.equalsIgnoreCase(email);
-        usernameField.setVisible(!emailIsLogin);
-        usernameField.setValue(username);
-        emailField.setLabel(emailIsLogin ? "Email (логин)" : "Email");
+        usernameField.setValue(nullToEmpty(user.getUsername()));
         firstNameField.setValue(nullToEmpty(user.getFirstName()));
         lastNameField.setValue(nullToEmpty(user.getLastName()));
-        emailField.setValue(email);
         phoneField.setValue(nullToEmpty(user.getPhone()));
     }
 

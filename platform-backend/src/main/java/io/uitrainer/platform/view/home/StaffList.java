@@ -1,10 +1,12 @@
 package io.uitrainer.platform.view.home;
 
 import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
+import com.vaadin.flow.router.QueryParameters;
 import io.jmix.core.DataManager;
 import io.jmix.core.entity.KeyValueEntity;
 import io.jmix.flowui.ViewNavigators;
@@ -15,6 +17,7 @@ import io.uitrainer.platform.security.DirectorRole;
 import io.uitrainer.platform.security.TrainerRole;
 import io.uitrainer.platform.service.CurrentUserAccess;
 import io.uitrainer.platform.service.UserProvisioning;
+import io.uitrainer.platform.view.GridCheckboxes;
 import io.uitrainer.platform.view.user.TeacherDialogs;
 
 import java.util.ArrayList;
@@ -25,7 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Преподаватели и директора в кабинете платформы. */
+/** Преподаватели в кабинете «Платформа». */
 public class StaffList extends VerticalLayout {
 
     private final DataManager dataManager;
@@ -34,7 +37,9 @@ public class StaffList extends VerticalLayout {
     private final ViewNavigators viewNavigators;
     private final View<?> host;
     private final Grid<StaffRow> grid = new Grid<>();
-    private final Span empty = new Span("Пока нет преподавателей и директоров.");
+    private final Span empty = new Span("Пока нет преподавателей.");
+    private final Button card = new Button("Карточка");
+    private final Button lock = new Button("Заблокировать");
 
     public StaffList(DataManager dataManager, UserProvisioning provisioning, CurrentUserAccess access,
                      ViewNavigators viewNavigators, View<?> host) {
@@ -50,45 +55,71 @@ public class StaffList extends VerticalLayout {
         grid.setId("staffGrid");
         grid.setWidthFull();
         grid.setMinHeight("12em");
+        grid.setSelectionMode(Grid.SelectionMode.SINGLE);
         grid.addColumn(StaffRow::name).setHeader("ФИО").setFlexGrow(2);
-        grid.addColumn(StaffRow::username).setHeader("Логин").setFlexGrow(1);
+        grid.addColumn(StaffRow::username).setHeader("Логин (email)").setFlexGrow(1);
         grid.addColumn(StaffRow::role).setHeader("Роль").setFlexGrow(1);
         grid.addColumn(StaffRow::courses).setHeader("Курсы").setWidth("8em").setFlexGrow(0);
         grid.addColumn(StaffRow::groups).setHeader("Активные группы").setWidth("10em").setFlexGrow(0);
-        grid.addColumn(row -> row.active() ? "да" : "нет").setHeader("Активен").setWidth("8em").setFlexGrow(0);
-        grid.addComponentColumn(this::actions).setHeader("").setAutoWidth(true).setFlexGrow(0);
+        grid.addComponentColumn(row -> GridCheckboxes.readOnly(row.active()))
+                .setHeader("Активен").setWidth("8em").setFlexGrow(0);
+        grid.addSelectionListener(e -> refreshActions());
+        grid.addItemDoubleClickListener(e -> openCard(e.getItem()));
+
         Button create = new Button("Создать", e -> TeacherDialogs.createStaff(provisioning, this::reload));
-        create.addThemeVariants(com.vaadin.flow.component.button.ButtonVariant.LUMO_PRIMARY);
+        create.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         create.setId("createStaff");
-        add(create, empty, grid);
+        card.setId("openStaffCard");
+        card.addClickListener(e -> openCard(grid.asSingleSelect().getValue()));
+        lock.setId("toggleStaffActive");
+        lock.addClickListener(e -> toggleActive(grid.asSingleSelect().getValue()));
+        HorizontalLayout toolbar = new HorizontalLayout(create, card, lock);
+        toolbar.setId("staffButtons");
+        add(toolbar, empty, grid);
+        refreshActions();
     }
 
     public void reload() {
         List<StaffRow> rows = load();
         empty.setVisible(rows.isEmpty());
         grid.setItems(rows);
+        refreshActions();
     }
 
-    private HorizontalLayout actions(StaffRow row) {
-        Button card = new Button("Карточка", e -> {
-            User user = dataManager.load(User.class)
-                    .query("select u from User u where u.username = :u")
-                    .parameter("u", row.username())
-                    .one();
-            viewNavigators.detailView(host, User.class).editEntity(user).withBackwardNavigation(true).navigate();
-        });
-        card.setId("openUser-" + row.username());
-        boolean self = row.username().equals(access.username());
-        Button lock = new Button(row.active() ? "Заблокировать" : "Разблокировать", e -> {
-            if (self) {
-                return;
-            }
-            provisioning.setActive(row.username(), !row.active());
-            reload();
-        });
-        lock.setEnabled(!self);
-        lock.setId("toggleActive-" + row.username());
-        return new HorizontalLayout(card, lock);
+    public Grid<StaffRow> grid() {
+        return grid;
+    }
+
+    private void refreshActions() {
+        StaffRow selected = grid.asSingleSelect().getValue();
+        boolean has = selected != null;
+        card.setEnabled(has);
+        boolean self = has && selected.username().equals(access.username());
+        lock.setEnabled(has && !self);
+        lock.setText(has && !selected.active() ? "Разблокировать" : "Заблокировать");
+    }
+
+    private void openCard(StaffRow row) {
+        if (row == null) {
+            return;
+        }
+        User user = dataManager.load(User.class)
+                .query("select u from User u where u.username = :u")
+                .parameter("u", row.username())
+                .one();
+        viewNavigators.detailView(host, User.class)
+                .editEntity(user)
+                .withBackwardNavigation(true)
+                .withQueryParameters(QueryParameters.of("role", "teacher"))
+                .navigate();
+    }
+
+    private void toggleActive(StaffRow row) {
+        if (row == null || row.username().equals(access.username())) {
+            return;
+        }
+        provisioning.setActive(row.username(), !row.active());
+        reload();
     }
 
     private List<StaffRow> load() {

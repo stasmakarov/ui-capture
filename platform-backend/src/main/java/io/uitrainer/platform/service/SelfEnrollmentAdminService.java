@@ -136,15 +136,8 @@ public class SelfEnrollmentAdminService {
         if (student == null) {
             return "";
         }
-        String first = nvl(student.getFirstName()).trim();
-        String last = nvl(student.getLastName()).trim();
-        String name = (first + " " + last).trim();
-        String login = student.getEmail() != null && !student.getEmail().isBlank()
-                ? student.getEmail() : student.getUsername();
-        if (name.isEmpty()) {
-            return nvl(login);
-        }
-        return name + " · " + nvl(login);
+        String display = student.getDisplayName();
+        return display == null || display.isBlank() ? "—" : display;
     }
 
     @Nullable

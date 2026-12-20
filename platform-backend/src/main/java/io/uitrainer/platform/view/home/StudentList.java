@@ -7,6 +7,7 @@ import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.textfield.TextField;
+import com.vaadin.flow.router.QueryParameters;
 import io.jmix.core.DataManager;
 import io.jmix.core.entity.KeyValueEntity;
 import io.jmix.flowui.ViewNavigators;
@@ -15,6 +16,7 @@ import io.uitrainer.platform.entity.User;
 import io.uitrainer.platform.security.StudentRole;
 import io.uitrainer.platform.service.CurrentUserAccess;
 import io.uitrainer.platform.service.UserProvisioning;
+import io.uitrainer.platform.view.GridCheckboxes;
 import io.uitrainer.platform.view.user.TeacherDialogs;
 
 import java.util.ArrayList;
@@ -24,7 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** Студенты в кабинете платформы. */
+/** Студенты в кабинете «Платформа». */
 public class StudentList extends VerticalLayout {
 
     private final DataManager dataManager;
@@ -35,6 +37,8 @@ public class StudentList extends VerticalLayout {
     private final Grid<StudentRow> grid = new Grid<>();
     private final TextField search = new TextField();
     private final Span empty = new Span("Студентов пока нет.");
+    private final Button card = new Button("Карточка");
+    private final Button lock = new Button("Заблокировать");
     private List<StudentRow> all = List.of();
 
     public StudentList(DataManager dataManager, UserProvisioning provisioning, CurrentUserAccess access,
@@ -53,23 +57,37 @@ public class StudentList extends VerticalLayout {
         search.setWidth("24em");
         search.setClearButtonVisible(true);
         search.addValueChangeListener(e -> applyFilter());
-        Button create = new Button("Создать студента", e -> TeacherDialogs.createStudent(provisioning, this::reload));
+        Button create = new Button("Создать", e -> TeacherDialogs.createStudent(provisioning, this::reload));
         create.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         create.setId("createStudent");
+        card.setId("openStudentCard");
+        card.addClickListener(e -> openCard(grid.asSingleSelect().getValue()));
+        lock.setId("toggleStudentActive");
+        lock.addClickListener(e -> toggleActive(grid.asSingleSelect().getValue()));
         grid.setId("studentsGrid");
         grid.setWidthFull();
         grid.setMinHeight("12em");
+        grid.setSelectionMode(Grid.SelectionMode.SINGLE);
         grid.addColumn(StudentRow::name).setHeader("ФИО").setFlexGrow(2);
-        grid.addColumn(StudentRow::username).setHeader("Логин").setFlexGrow(1);
+        grid.addColumn(StudentRow::username).setHeader("Логин (email)").setFlexGrow(1);
         grid.addColumn(StudentRow::groups).setHeader("Группы").setFlexGrow(2);
-        grid.addColumn(row -> row.active() ? "да" : "нет").setHeader("Активен").setWidth("8em").setFlexGrow(0);
-        grid.addComponentColumn(this::actions).setHeader("").setAutoWidth(true).setFlexGrow(0);
-        add(new HorizontalLayout(create, search), empty, grid);
+        grid.addComponentColumn(row -> GridCheckboxes.readOnly(row.active()))
+                .setHeader("Активен").setWidth("8em").setFlexGrow(0);
+        grid.addSelectionListener(e -> refreshActions());
+        grid.addItemDoubleClickListener(e -> openCard(e.getItem()));
+        HorizontalLayout toolbar = new HorizontalLayout(create, card, lock, search);
+        toolbar.setId("studentButtons");
+        add(toolbar, empty, grid);
+        refreshActions();
     }
 
     public void reload() {
         all = load();
         applyFilter();
+    }
+
+    public Grid<StudentRow> grid() {
+        return grid;
     }
 
     private void applyFilter() {
@@ -80,26 +98,39 @@ public class StudentList extends VerticalLayout {
                 .toList();
         empty.setVisible(rows.isEmpty());
         grid.setItems(rows);
+        refreshActions();
     }
 
-    private HorizontalLayout actions(StudentRow row) {
-        Button card = new Button("Карточка", e -> {
-            User user = dataManager.load(User.class)
-                    .query("select u from User u where u.username = :u")
-                    .parameter("u", row.username())
-                    .one();
-            viewNavigators.detailView(host, User.class).editEntity(user).withBackwardNavigation(true).navigate();
-        });
-        boolean self = row.username().equals(access.username());
-        Button lock = new Button(row.active() ? "Заблокировать" : "Разблокировать", e -> {
-            if (self) {
-                return;
-            }
-            provisioning.setActive(row.username(), !row.active());
-            reload();
-        });
-        lock.setEnabled(!self);
-        return new HorizontalLayout(card, lock);
+    private void refreshActions() {
+        StudentRow selected = grid.asSingleSelect().getValue();
+        boolean has = selected != null;
+        card.setEnabled(has);
+        boolean self = has && selected.username().equals(access.username());
+        lock.setEnabled(has && !self);
+        lock.setText(has && !selected.active() ? "Разблокировать" : "Заблокировать");
+    }
+
+    private void openCard(StudentRow row) {
+        if (row == null) {
+            return;
+        }
+        User user = dataManager.load(User.class)
+                .query("select u from User u where u.username = :u")
+                .parameter("u", row.username())
+                .one();
+        viewNavigators.detailView(host, User.class)
+                .editEntity(user)
+                .withBackwardNavigation(true)
+                .withQueryParameters(QueryParameters.of("role", "student"))
+                .navigate();
+    }
+
+    private void toggleActive(StudentRow row) {
+        if (row == null || row.username().equals(access.username())) {
+            return;
+        }
+        provisioning.setActive(row.username(), !row.active());
+        reload();
     }
 
     private List<StudentRow> load() {

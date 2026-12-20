@@ -243,7 +243,7 @@ public class ReviewQueuePanel extends VerticalLayout {
     private static String person(User user) {
         if (user == null) return "—";
         String name = user.getDisplayName();
-        return name == null || name.isBlank() ? user.getUsername() : name;
+        return name == null || name.isBlank() ? "—" : name;
     }
 
     private OffsetDateTime startOfToday() {

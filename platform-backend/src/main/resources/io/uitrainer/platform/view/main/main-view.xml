@@ -14,7 +14,6 @@
                               themeNames="contrast"
                               ariaLabel="msg://drawerToggle.ariaLabel"/>
                 <h1 id="viewTitle" classNames="jmix-main-view-title"/>
-                <hbox id="headerPills" classNames="uic-header-pills" padding="false" spacing="false"/>
                 <userMenu id="userMenu" themeNames="tertiary" classNames="ms-auto me-m">
                     <items>
                         <actionItem id="changePasswordItem" ref="changePasswordAction" themeNames="non-checkable"/>

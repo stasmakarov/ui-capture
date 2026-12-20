@@ -56,6 +56,6 @@ public class CourseTeacherRow {
             return "";
         }
         String display = trainer.getDisplayName();
-        return display == null || display.isBlank() ? trainer.getUsername() : display;
+        return display == null || display.isBlank() ? "—" : display;
     }
 }

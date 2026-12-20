@@ -643,7 +643,7 @@ public class GroupRevisionMigrationService {
         String first = user.getFirstName() == null ? "" : user.getFirstName().trim();
         String last = user.getLastName() == null ? "" : user.getLastName().trim();
         String joined = (first + " " + last).trim();
-        return joined.isEmpty() ? user.getUsername() : joined;
+        return joined.isEmpty() ? "—" : joined;
     }
 
     public record StudentLessonKey(UUID studentId, UUID lessonId) {
