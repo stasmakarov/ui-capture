@@ -16,6 +16,7 @@ export type CourseSummary = {
   selfEnrolled?: boolean
   courseId: string
   title: string
+  code?: string | null
   description: string | null
   sortOrder: number | null
   accessible: boolean

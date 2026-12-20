@@ -353,9 +353,16 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
         <FreeCourseView
           course={publicCourse}
           enrollBusy={enrollBusyId === publicCourse.courseId}
+          me={authenticated ? me : null}
           onBack={() => navigate('/free')}
           onPlay={playPublicLesson}
           onEnroll={() => void enrollOnCourse(publicCourse.courseId)}
+          onLogin={() => {
+            if (authenticated) navigate('/')
+            else navigate('/')
+          }}
+          onLogout={authenticated ? logout : undefined}
+          onOpenCourses={() => navigate(authenticated ? '/' : '/')}
         />
       )
     }
@@ -366,12 +373,15 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
           loading={loading}
           error={publicError}
           enrollBusyId={enrollBusyId}
+          me={authenticated ? me : null}
           onOpenCourse={(item) => navigate(`/free/courses/${encodeURIComponent(item.courseId)}`)}
           onEnroll={(item) => void enrollOnCourse(item.courseId)}
           onLogin={() => {
             if (authenticated) navigate('/')
             else navigate('/')
           }}
+          onLogout={authenticated ? logout : undefined}
+          onOpenCourses={() => navigate('/')}
         />
       )
     }
@@ -406,6 +416,7 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
         onSubmit={(payload) => void submitRegister(payload)}
         onLogin={() => void startLogin()}
         onCancel={() => navigate(courseId ? `/free/courses/${encodeURIComponent(courseId)}` : '/')}
+        onOpenFree={() => navigate('/free')}
       />
     )
   }
@@ -452,7 +463,13 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
 
   return (
     <div className="portal">
-      <AppHeader me={me} progress={progress} onLogout={logout} />
+      <AppHeader
+        me={me}
+        section="courses"
+        onLogout={logout}
+        onOpenCourses={() => navigate('/')}
+        onOpenFree={() => navigate('/free')}
+      />
       {bootError && <p className="error-banner page" role="alert">{bootError}</p>}
       {loading && !course && route.name === 'dashboard' && <p className="loading page">Загрузка курсов…</p>}
       {route.name === 'course' && course && (

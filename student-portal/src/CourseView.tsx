@@ -29,6 +29,7 @@ export function CourseView({ course, onBack, onPlay }: CourseViewProps) {
         <div className="card-top">
           <div>
             <p className="lead" style={{ marginBottom: 6 }}>{course.groupName || (course.selfEnrolled ? 'Самозапись' : '')}</p>
+            {course.code && <p className="course-code">{course.code}</p>}
             <h1>Уроки курса</h1>
             <p className="lead">{course.title}</p>
             {course.courseRevisionNumber != null && (

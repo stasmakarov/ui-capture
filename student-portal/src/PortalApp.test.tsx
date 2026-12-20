@@ -190,7 +190,8 @@ describe('PortalApp', () => {
       storage: memoryStorage(),
     })
     render(<PortalApp auth={auth} api={mockApi(auth)} player={StubPlayer} />)
-    expect(screen.getByRole('heading', { name: 'Тренажёр' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Вход' })).toBeTruthy()
+    expect(screen.getAllByText('Тренажёр FinXXI').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'Войти' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Регистрация' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Открытые курсы без входа' })).toBeTruthy()
