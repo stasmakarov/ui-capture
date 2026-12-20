@@ -169,16 +169,17 @@ describe('студия ↔ платформа', () => {
     const home = path.join(root, 'device-link')
     const lessons = path.join(home, 'lessons')
     await mkdir(lessons, { recursive: true })
-    const before = seen.length
+    const exchanges = () => seen.filter((item) => item.url === '/api/studio/exchange')
+    const before = exchanges().length
     await exchangeTicket(lessons, server, 'uictk_good')
-    const first = JSON.parse(seen[before]!.body.toString()) as { ticket: string; deviceName?: string; existingToken?: string }
+    const first = JSON.parse(exchanges()[before]!.body.toString()) as { ticket: string; deviceName?: string; existingToken?: string }
     expect(first.ticket).toBe('uictk_good')
     expect(first.deviceName).toBe(hostname())
     expect(first.existingToken).toBeUndefined()
     expect(JSON.stringify(first)).not.toContain('secret-token')
 
     await exchangeTicket(lessons, `${server}/`, 'uictk_good')
-    const second = JSON.parse(seen[before + 1]!.body.toString()) as { ticket: string; deviceName?: string; existingToken?: string }
+    const second = JSON.parse(exchanges()[before + 1]!.body.toString()) as { ticket: string; deviceName?: string; existingToken?: string }
     expect(second.deviceName).toBe(hostname())
     expect(second.existingToken).toBe('uicst_secret-token')
     expect((await readPlatformLink(lessons))?.token).toBe('uicst_secret-token')
@@ -199,9 +200,9 @@ describe('студия ↔ платформа', () => {
       expiresAt: null,
       linkedAt: '2020-01-01T00:00:00.000Z',
     })
-    const before = seen.length
+    const before = seen.filter((item) => item.url === '/api/studio/exchange').length
     await exchangeTicket(lessons, server, 'uictk_good')
-    const body = JSON.parse(seen[before]!.body.toString()) as { deviceName?: string; existingToken?: string }
+    const body = JSON.parse(seen.filter((item) => item.url === '/api/studio/exchange')[before]!.body.toString()) as { deviceName?: string; existingToken?: string }
     expect(body.deviceName).toBe(hostname())
     expect(body.existingToken).toBeUndefined()
     expect(JSON.stringify(body)).not.toContain('uicst_other-server')

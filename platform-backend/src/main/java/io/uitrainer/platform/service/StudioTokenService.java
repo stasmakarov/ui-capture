@@ -219,7 +219,7 @@ public class StudioTokenService {
         return name.isEmpty() ? user.getUsername() : name;
     }
 
-    static @Nullable String sanitizeDeviceName(@Nullable String deviceName) {
+    public static @Nullable String sanitizeDeviceName(@Nullable String deviceName) {
         if (deviceName == null) return null;
         String cleaned = deviceName.replaceAll("\\p{Cntrl}", "").trim();
         if (cleaned.isEmpty()) return null;
@@ -227,11 +227,11 @@ public class StudioTokenService {
         return cleaned.isEmpty() ? null : cleaned;
     }
 
-    static String linkedTokenName(@Nullable String deviceName) {
+    public static String linkedTokenName(@Nullable String deviceName) {
         return deviceName == null || deviceName.isBlank() ? PLATFORM_LINK_TOKEN_NAME : "Студия (" + deviceName + ")";
     }
 
-    static boolean isGenericName(@Nullable String name) {
+    public static boolean isGenericName(@Nullable String name) {
         if (name == null || name.isBlank()) return true;
         String trimmed = name.trim();
         return GENERIC_TOKEN_NAME.equals(trimmed) || PLATFORM_LINK_TOKEN_NAME.equals(trimmed);
