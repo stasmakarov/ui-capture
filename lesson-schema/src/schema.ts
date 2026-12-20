@@ -112,6 +112,7 @@ const step = {
     errorText: { type: 'string' },
     audio: { type: 'string', description: 'Относительный путь к WAV, обычно audio/<stepId>.wav, либо data:' },
     narration: { type: 'string' },
+    weight: { type: 'number', description: 'Вес проверочного правила из legacy-тренажёра.' },
   },
 }
 
@@ -234,6 +235,18 @@ export const lessonJsonSchema = {
           properties: {
             op: { type: 'string', enum: ['split', 'merge'] },
             lessonIds: { type: 'array', minItems: 1, items: { type: 'string' } },
+          },
+        },
+        legacy: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['site', 'db', 'quizId', 'scenarioId'],
+          description: 'Происхождение урока из дампа legacy-тренажёра.',
+          properties: {
+            site: { type: 'string' },
+            db: { type: 'string' },
+            quizId: { anyOf: [{ type: 'integer' }, { type: 'string' }] },
+            scenarioId: { anyOf: [{ type: 'integer' }, { type: 'string' }, { type: 'null' }] },
           },
         },
       },
