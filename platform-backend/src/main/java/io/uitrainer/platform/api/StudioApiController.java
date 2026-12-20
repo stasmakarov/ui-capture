@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.lang.Nullable;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -111,14 +112,20 @@ public class StudioApiController {
         }
     }
 
-    public record ExchangeRequest(String ticket, Integer port) {
+    public record ExchangeRequest(String ticket, Integer port, String deviceName, String existingToken) {
     }
 
     @PostMapping("/studio/exchange")
-    public ResponseEntity<Map<String, Object>> exchange(@RequestBody ExchangeRequest body) {
+    public ResponseEntity<Map<String, Object>> exchange(@RequestBody(required = false) ExchangeRequest body,
+                                                        HttpServletRequest request) {
         try {
+            String existingToken = existingToken(body, request);
             StudioTokenService.Exchange exchange = systemAuthenticator.withSystem(() ->
-                    tokenService.exchangeTicket(body == null ? null : body.ticket(), body == null ? null : body.port()));
+                    tokenService.exchangeTicket(
+                            body == null ? null : body.ticket(),
+                            body == null ? null : body.port(),
+                            body == null ? null : body.deviceName(),
+                            existingToken));
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("token", exchange.token());
             out.put("username", exchange.username());
@@ -141,6 +148,13 @@ public class StudioApiController {
         out.put("username", identity.get().username());
         out.put("displayName", identity.get().displayName());
         return ResponseEntity.ok(out);
+    }
+
+    private static String existingToken(@Nullable ExchangeRequest body, HttpServletRequest request) {
+        if (body != null && body.existingToken() != null && !body.existingToken().isBlank()) {
+            return body.existingToken().trim();
+        }
+        return LessonImportGuardFilter.bearer(request);
     }
 
     private static UUID courseId(HttpServletRequest request) {

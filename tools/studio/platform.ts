@@ -1,5 +1,5 @@
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import path from 'node:path'
 import { buildPackageBytes, collectLessonFiles } from '../package/lessonPackage.ts'
 import { packHtml } from '../pack/packHtml.ts'
@@ -180,8 +180,15 @@ export async function exchangeTicket(
 ): Promise<PlatformLink> {
   const server = normalizeServer(serverValue)
   if (!ticket.trim()) throw new Error('Нет тикета')
-  const body: { ticket: string; port?: number } = { ticket: ticket.trim() }
+  const body: { ticket: string; port?: number; deviceName: string; existingToken?: string } = {
+    ticket: ticket.trim(),
+    deviceName: hostname(),
+  }
   if (studioPort != null) body.port = studioPort
+  const current = await readPlatformLink(lessonsDir)
+  if (current?.token && normalizeServer(current.server) === server) {
+    body.existingToken = current.token
+  }
   const response = await fetch(`${server}/api/studio/exchange`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

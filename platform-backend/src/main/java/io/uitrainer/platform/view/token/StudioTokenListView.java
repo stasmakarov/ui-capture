@@ -24,7 +24,6 @@ import io.uitrainer.platform.view.main.MainView;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.Duration;
-import java.time.OffsetDateTime;
 
 /** «Мои токены студии»: выпуск (токен показывается один раз) и отзыв. */
 @Route(value = "studio-tokens", layout = MainView.class)
@@ -70,7 +69,6 @@ public class StudioTokenListView extends StandardView {
         grid.addColumn(t -> StatusBadges.date(t.getCreatedDate())).setHeader("Выпущен").setFlexGrow(1);
         grid.addColumn(t -> t.getExpiresAt() == null ? "бессрочно" : StatusBadges.date(t.getExpiresAt())).setHeader("Действует до").setFlexGrow(1);
         grid.addColumn(t -> StatusBadges.date(t.getLastUsedAt())).setHeader("Последнее использование").setFlexGrow(1);
-        grid.addColumn(this::state).setHeader("Состояние").setFlexGrow(1);
         grid.addComponentColumn(t -> {
             Button revoke = new Button("Отозвать", e -> {
                 tokenService.revoke(t.getId());
@@ -78,7 +76,6 @@ public class StudioTokenListView extends StandardView {
                 reload();
             });
             revoke.addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_SMALL);
-            revoke.setEnabled(!Boolean.TRUE.equals(t.getRevoked()));
             return revoke;
         }).setFlexGrow(0).setWidth("9em");
         grid.setSizeFull();
@@ -88,12 +85,6 @@ public class StudioTokenListView extends StandardView {
                 + "Обычно он выпускается сам, когда вы нажимаете «Записать в студии». Здесь можно выпустить токен вручную "
                 + "(npx uitrainer platform-login) и отозвать потерянный."), toolbar, grid);
         reload();
-    }
-
-    private String state(StudioToken token) {
-        if (Boolean.TRUE.equals(token.getRevoked())) return "отозван";
-        if (token.getExpiresAt() != null && token.getExpiresAt().isBefore(OffsetDateTime.now())) return "истёк";
-        return "действует";
     }
 
     private void issue(String name, Integer days) {
@@ -116,6 +107,7 @@ public class StudioTokenListView extends StandardView {
     }
 
     private void reload() {
+        tokenService.purgeInactiveForCurrentUser();
         grid.setItems(dataManager.load(StudioToken.class)
                 .query("select t from uic_StudioToken t where t.owner.username = :u order by t.createdDate desc")
                 .parameter("u", access.username()).list());

@@ -1,10 +1,10 @@
 import { createServer, type IncomingMessage } from 'node:http'
 import { cp, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { hostname, tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { openPackage } from '../package/lessonPackage.ts'
-import { exchangeTicket, listPlatformCourses, parseContainsSensitiveData, parsePlatformCourse, parsePlatformCourses, publicLink, publishLesson, readPlatformLink } from './platform.ts'
+import { exchangeTicket, listPlatformCourses, parseContainsSensitiveData, parsePlatformCourse, parsePlatformCourses, publicLink, publishLesson, readPlatformLink, savePlatformLink } from './platform.ts'
 import { platformFile } from './platformFile.ts'
 
 type Seen = { url: string; headers: IncomingMessage['headers']; body: Buffer }
@@ -29,9 +29,10 @@ describe('студия ↔ платформа', () => {
         seen.push({ url: request.url ?? '', headers: request.headers, body })
         response.setHeader('Content-Type', 'application/json')
         if (request.url === '/api/studio/exchange') {
-          const ticket = (JSON.parse(body.toString()) as { ticket: string }).ticket
-          if (ticket !== 'uictk_good') { response.statusCode = 403; response.end(JSON.stringify({ error: 'Тикет уже использован' })); return }
-          response.end(JSON.stringify({ token: 'uicst_secret-token', username: 'trainer', displayName: 'Тренер Иванова', courseId: 'c-1', courseTitle: 'Демо', containsSensitiveData: true, expiresAt: null }))
+          const parsed = JSON.parse(body.toString()) as { ticket: string; existingToken?: string }
+          if (parsed.ticket !== 'uictk_good') { response.statusCode = 403; response.end(JSON.stringify({ error: 'Тикет уже использован' })); return }
+          const token = parsed.existingToken?.trim() || 'uicst_secret-token'
+          response.end(JSON.stringify({ token, username: 'trainer', displayName: 'Тренер Иванова', courseId: 'c-1', courseTitle: 'Демо', containsSensitiveData: true, expiresAt: null }))
           return
         }
         if (request.url === '/api/studio/courses') {
@@ -162,5 +163,48 @@ describe('студия ↔ платформа', () => {
     await writeFile(legacy, body('uicst_old'))
     expect((await readPlatformLink(lessons))?.token).toBe('uicst_new')
     await expect(stat(legacy)).rejects.toThrow()
+  })
+
+  it('при обмене тикета передаёт deviceName и existingToken того же сервера', async () => {
+    const home = path.join(root, 'device-link')
+    const lessons = path.join(home, 'lessons')
+    await mkdir(lessons, { recursive: true })
+    const exchanges = () => seen.filter((item) => item.url === '/api/studio/exchange')
+    const before = exchanges().length
+    await exchangeTicket(lessons, server, 'uictk_good')
+    const first = JSON.parse(exchanges()[before]!.body.toString()) as { ticket: string; deviceName?: string; existingToken?: string }
+    expect(first.ticket).toBe('uictk_good')
+    expect(first.deviceName).toBe(hostname())
+    expect(first.existingToken).toBeUndefined()
+    expect(JSON.stringify(first)).not.toContain('secret-token')
+
+    await exchangeTicket(lessons, `${server}/`, 'uictk_good')
+    const second = JSON.parse(exchanges()[before + 1]!.body.toString()) as { ticket: string; deviceName?: string; existingToken?: string }
+    expect(second.deviceName).toBe(hostname())
+    expect(second.existingToken).toBe('uicst_secret-token')
+    expect((await readPlatformLink(lessons))?.token).toBe('uicst_secret-token')
+  })
+
+  it('не передаёт existingToken, если сохранённая связь относится к другому серверу', async () => {
+    const home = path.join(root, 'other-server')
+    const lessons = path.join(home, 'lessons')
+    await mkdir(lessons, { recursive: true })
+    await savePlatformLink(lessons, {
+      server: 'http://127.0.0.1:9',
+      token: 'uicst_other-server',
+      username: 'trainer',
+      displayName: 'Тренер',
+      courseId: null,
+      courseTitle: null,
+      containsSensitiveData: null,
+      expiresAt: null,
+      linkedAt: '2020-01-01T00:00:00.000Z',
+    })
+    const before = seen.filter((item) => item.url === '/api/studio/exchange').length
+    await exchangeTicket(lessons, server, 'uictk_good')
+    const body = JSON.parse(seen.filter((item) => item.url === '/api/studio/exchange')[before]!.body.toString()) as { deviceName?: string; existingToken?: string }
+    expect(body.deviceName).toBe(hostname())
+    expect(body.existingToken).toBeUndefined()
+    expect(JSON.stringify(body)).not.toContain('uicst_other-server')
   })
 })
