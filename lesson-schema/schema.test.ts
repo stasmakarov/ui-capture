@@ -108,6 +108,28 @@ describe('JSON Schema урока', () => {
     expect(migrateLesson(legacy).anonymization).toBeUndefined()
   })
 
+  it('валидирует inputMatchMode и taskDescription', () => {
+    const withFields = screenshotLessonFixture()
+    ;(withFields as Record<string, unknown>).taskDescription = 'Полное задание'
+    ;(withFields.steps[0] as Record<string, unknown>).inputMatchMode = 'anyNonEmpty'
+    expect(validateLesson(withFields)).toBe(true)
+    expect(migrateLesson(withFields).taskDescription).toBe('Полное задание')
+    expect(migrateLesson(withFields).steps[0]?.inputMatchMode).toBe('anyNonEmpty')
+
+    const fileMode = screenshotLessonFixture()
+    ;(fileMode.steps[0] as Record<string, unknown>).inputMatchMode = 'anyFile'
+    expect(validateLesson(fileMode)).toBe(true)
+
+    const legacy = screenshotLessonFixture()
+    expect(validateLesson(legacy)).toBe(true)
+    expect(migrateLesson(legacy).steps[0]?.inputMatchMode).toBeUndefined()
+    expect(migrateLesson(legacy).taskDescription).toBeUndefined()
+
+    const badMode = screenshotLessonFixture()
+    ;(badMode.steps[0] as Record<string, unknown>).inputMatchMode = 'regex'
+    expect(validateLesson(badMode)).toBe(false)
+  })
+
   it('валидирует derivedFrom и containsSensitiveData', () => {
     const withMeta = screenshotLessonFixture()
     ;(withMeta.meta as Record<string, unknown>).containsSensitiveData = true

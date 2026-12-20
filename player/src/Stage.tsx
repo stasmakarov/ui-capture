@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, type CSSProperties } from 'react';
 import {
+  inputMatchModeOf,
   screenshotControlAttempt,
   type Attempt,
   type LessonScreen,
@@ -111,6 +112,8 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
     const field = step?.action === 'input'
       ? screen.hotspots.find((hotspot) => hotspot.id === step.hotspotId)
       : undefined;
+    const fileStep = !!step && step.action === 'input' && inputMatchModeOf(step) === 'anyFile';
+    const anyNonEmpty = !!step && step.action === 'input' && inputMatchModeOf(step) === 'anyNonEmpty';
     return (
       <div
         className="frame shot-frame"
@@ -157,14 +160,30 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
             />
           );
         })}
-        {field && step && (
+        {field && step && fileStep && (
+          <ScreenshotFilePick
+            key={`${step.id}:file`}
+            label={field.label}
+            style={boxStyle(field.box)}
+            demoValue={demoValue}
+            interactive={interactive}
+            onAttempt={(value) => onAttempt({
+              type: 'input',
+              hotspotId: field.id,
+              value,
+              confirm: 'input',
+            })}
+          />
+        )}
+        {field && step && !fileStep && (
           <ScreenshotField
             key={`${step.id}:${demoValue ?? ''}`}
             label={field.label}
             style={boxStyle(field.box)}
-            placeholder={field.placeholder}
+            placeholder={anyNonEmpty ? (field.placeholder || 'Любое значение') : field.placeholder}
             demoValue={demoValue}
             interactive={interactive}
+            confirmOnBlur={anyNonEmpty}
             onAttempt={(value, confirm) => onAttempt({
               type: 'input',
               hotspotId: field.id,
@@ -177,14 +196,34 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
     );
   }
 
+  const fileHotspot = step?.action === 'input' && inputMatchModeOf(step) === 'anyFile'
+    ? screen.hotspots.find((hotspot) => hotspot.id === step.hotspotId)
+    : undefined;
+
   return (
-    <iframe
-      ref={iframeRef}
-      className="frame"
-      title={screen.title}
-      sandbox="allow-same-origin"
-      {...(documentHtml ? { srcDoc: documentHtml } : { src: `/lessons/${lessonId}/${screen.html}` })}
-    />
+    <div className="frame-wrap" style={{ width: screen.viewport.width, height: screen.viewport.height }}>
+      <iframe
+        ref={iframeRef}
+        className="frame"
+        title={screen.title}
+        sandbox="allow-same-origin"
+        {...(documentHtml ? { srcDoc: documentHtml } : { src: `/lessons/${lessonId}/${screen.html}` })}
+      />
+      {fileHotspot && (
+        <button
+          type="button"
+          className="file-pick-overlay"
+          style={boxStyle(fileHotspot.box)}
+          title={fileHotspot.label || 'Выбрать файл'}
+          aria-label={`Выбрать файл: ${fileHotspot.label || 'поле файла'}`}
+          data-hotspot={fileHotspot.id}
+          disabled={!interactive}
+          onClick={() => onAttempt({ type: 'click', hotspotId: fileHotspot.id })}
+        >
+          {demoValue || 'Выбрать файл'}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -228,12 +267,57 @@ function ScreenshotSelect({
   );
 }
 
+function ScreenshotFilePick({
+  label,
+  style,
+  demoValue,
+  interactive,
+  onAttempt,
+}: {
+  label: string;
+  style: CSSProperties;
+  demoValue: string | null;
+  interactive: boolean;
+  onAttempt: (value: string) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <span className="shot-file" style={style}>
+      <button
+        type="button"
+        className="shot-input shot-file-btn"
+        aria-label={label}
+        disabled={!interactive && demoValue === null}
+        onClick={() => {
+          if (!interactive) return;
+          inputRef.current?.click();
+          onAttempt('файл');
+        }}
+      >
+        {demoValue || 'Выбрать файл'}
+      </button>
+      <input
+        ref={inputRef}
+        type="file"
+        hidden
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          if (file) onAttempt(file.name);
+        }}
+      />
+    </span>
+  );
+}
+
 function ScreenshotField({
   label,
   style,
   placeholder,
   demoValue,
   interactive,
+  confirmOnBlur = false,
   onAttempt,
 }: {
   label: string;
@@ -241,7 +325,8 @@ function ScreenshotField({
   placeholder?: string;
   demoValue: string | null;
   interactive: boolean;
-  onAttempt: (value: string, confirm: 'enter' | 'input') => void;
+  confirmOnBlur?: boolean;
+  onAttempt: (value: string, confirm: 'enter' | 'input' | 'blur') => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -270,6 +355,9 @@ function ScreenshotField({
       onKeyDown={(event) => {
         if (event.key === 'Enter') onAttempt(event.currentTarget.value, 'enter');
       }}
+      onBlur={(event) => {
+        if (confirmOnBlur) onAttempt(event.currentTarget.value, 'blur');
+      }}
     />
   );
 }
@@ -284,6 +372,7 @@ function paintDom(doc: Document, step: LessonStep | null, demoValue: string | nu
   node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (demoValue === null || (node.tagName !== 'INPUT' && node.tagName !== 'TEXTAREA')) return;
   const field = node as HTMLInputElement;
+  if (field.type === 'file') return;
   let index = 0;
   field.value = '';
   const timer = window.setInterval(() => {

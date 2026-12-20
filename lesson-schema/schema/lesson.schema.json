@@ -29,6 +29,10 @@
     "description": {
       "type": "string"
     },
+    "taskDescription": {
+      "type": "string",
+      "description": "Полный текст задания для панели «Моё задание». Нет поля — плеер показывает description."
+    },
     "sourceSite": {
       "type": "string"
     },
@@ -251,6 +255,15 @@
           "expectedText": {
             "type": "string",
             "description": "Для select — видимый текст опции. Поле необязательно: нет его — старый урок, сравнение по value с запасным путём по тексту."
+          },
+          "inputMatchMode": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "anyNonEmpty",
+              "anyFile"
+            ],
+            "description": "Как проверять ввод. Нет поля — exact: точное совпадение, как в старых уроках."
           },
           "confirm": {
             "anyOf": [

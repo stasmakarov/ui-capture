@@ -246,6 +246,27 @@ describe('screenshot lesson editing helpers', () => {
     expect(screenshotStepIssues(select, select.steps[1]!)).toContain('Не указано ожидаемое значение')
   })
 
+  it('не требует точного значения для любого непустого ввода и любого файла', () => {
+    const lesson = applyScreenshotAction(sampleLesson(), 0, 'input')
+    const withZone = {
+      ...lesson,
+      screens: lesson.screens.map((screen, index) => index === 0
+        ? { ...screen, hotspots: screen.hotspots.map((hotspot) => ({ ...hotspot, box: { x: 10, y: 10, width: 80, height: 24 } })) }
+        : screen),
+    }
+    expect(screenshotStepIssues(withZone, withZone.steps[0]!)).toContain('Не указано ожидаемое значение')
+    const flexible = {
+      ...withZone,
+      steps: withZone.steps.map((step, index) => index === 0 ? { ...step, inputMatchMode: 'anyNonEmpty' as const } : step),
+    }
+    expect(screenshotStepIssues(flexible, flexible.steps[0]!)).not.toContain('Не указано ожидаемое значение')
+    const fileStep = {
+      ...flexible,
+      steps: flexible.steps.map((step, index) => index === 0 ? { ...step, inputMatchMode: 'anyFile' as const } : step),
+    }
+    expect(screenshotStepIssues(fileStep, fileStep.steps[0]!)).not.toContain('Не указано ожидаемое значение')
+  })
+
   it('разбирает ответ создания с отчётом и без него', () => {
     const lesson = sampleLesson()
     expect(unwrapLessonPayload(lesson).report).toBeNull()
