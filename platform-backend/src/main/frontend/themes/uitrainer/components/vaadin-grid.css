@@ -20,6 +20,7 @@
     letter-spacing: 0.04em;
     text-transform: uppercase;
     border-bottom: 1px solid #DCE5E9;
+    white-space: nowrap;
 }
 
 [part~="cell"] {

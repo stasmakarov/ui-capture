@@ -159,7 +159,7 @@ public class StudyGroupListView extends StandardListView<StudyGroup> {
             return "";
         }
         String display = owner.getDisplayName();
-        return display == null || display.isBlank() ? owner.getUsername() : display;
+        return display == null || display.isBlank() ? "—" : display;
     }
 
     private long membersCount(StudyGroup group) {

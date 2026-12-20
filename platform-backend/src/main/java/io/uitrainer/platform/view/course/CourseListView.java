@@ -17,6 +17,7 @@ import io.uitrainer.platform.entity.Course;
 import io.uitrainer.platform.security.PlatformViews;
 import io.uitrainer.platform.service.CourseAccessService;
 import io.uitrainer.platform.service.CurrentUserAccess;
+import io.uitrainer.platform.view.GridCheckboxes;
 import io.uitrainer.platform.view.lesson.StatusBadges;
 import io.uitrainer.platform.view.main.MainView;
 import io.uitrainer.platform.view.studio.StudioLaunch;
@@ -70,6 +71,15 @@ public class CourseListView extends StandardListView<Course> {
                 .setHeader("Статус")
                 .setKey("statusBadge")
                 .setAutoWidth(true);
+        var publicAccess = coursesDataGrid.getColumnByKey("publicAccess");
+        if (publicAccess != null) {
+            coursesDataGrid.removeColumn(publicAccess);
+        }
+        coursesDataGrid.addComponentColumn(course -> GridCheckboxes.readOnly(course.getPublicAccess()))
+                .setHeader("Публичный доступ")
+                .setKey("publicAccessCheckbox")
+                .setAutoWidth(true)
+                .setFlexGrow(0);
         if (!editor && !readOnlyHintAdded) {
             readOnlyHintAdded = true;
             editButton.setText("Открыть");

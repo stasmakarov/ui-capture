@@ -60,7 +60,8 @@ class SelfEnrollmentListViewTest {
         Grid<SelfEnrollmentAdminService.Row> grid = view.grid();
         List<SelfEnrollmentAdminService.Row> rows = grid.getListDataView().getItems().toList();
         assertThat(rows).anyMatch(row -> row.course().equals(course.getTitle())
-                && row.student().contains("student"));
+                && row.student().equals("Ученик Сидоров")
+                && !row.student().contains("student"));
 
         SelfEnrollmentAdminService.Row match = rows.stream()
                 .filter(row -> row.course().equals(course.getTitle()))

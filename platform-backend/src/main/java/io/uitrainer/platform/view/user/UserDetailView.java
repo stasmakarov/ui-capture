@@ -1,6 +1,5 @@
 package io.uitrainer.platform.view.user;
 
-import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.notification.NotificationVariant;
 import com.vaadin.flow.component.textfield.PasswordField;
@@ -15,9 +14,7 @@ import io.uitrainer.platform.view.main.MainView;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-import java.util.List;
 import java.util.Objects;
-import java.util.TimeZone;
 
 @PrimaryDetailView(User.class)
 @Route(value = "users/:id", layout = MainView.class)
@@ -33,8 +30,6 @@ public class UserDetailView extends StandardDetailView<User> {
     @ViewComponent
     private PasswordField confirmPasswordField;
     @ViewComponent
-    private ComboBox<String> timeZoneField;
-    @ViewComponent
     private MessageBundle messageBundle;
     @Autowired
     private Notifications notifications;
@@ -44,10 +39,23 @@ public class UserDetailView extends StandardDetailView<User> {
     private PasswordEncoder passwordEncoder;
 
     private boolean newEntity;
+    private String customPageTitle;
 
     @Subscribe
-    public void onInit(final InitEvent event) {
-        timeZoneField.setItems(List.of(TimeZone.getAvailableIDs()));
+    public void onQueryParametersChange(final View.QueryParametersChangeEvent event) {
+        String role = event.getQueryParameters().getSingleParameter("role").orElse(null);
+        if ("teacher".equals(role)) {
+            customPageTitle = "Преподаватель";
+        } else if ("student".equals(role)) {
+            customPageTitle = "Ученик";
+        } else {
+            customPageTitle = null;
+        }
+    }
+
+    @Override
+    public String getPageTitle() {
+        return customPageTitle != null ? customPageTitle : super.getPageTitle();
     }
 
     @Subscribe
@@ -74,8 +82,13 @@ public class UserDetailView extends StandardDetailView<User> {
 
     @Subscribe
     public void onBeforeSave(final BeforeSaveEvent event) {
-        if (entityStates.isNew(getEditedEntity())) {
-            getEditedEntity().setPassword(passwordEncoder.encode(passwordField.getValue()));
+        User user = getEditedEntity();
+        String username = user.getUsername();
+        if (username != null && username.contains("@")) {
+            user.setEmail(username.trim().toLowerCase());
+        }
+        if (entityStates.isNew(user)) {
+            user.setPassword(passwordEncoder.encode(passwordField.getValue()));
             newEntity = true;
         }
     }

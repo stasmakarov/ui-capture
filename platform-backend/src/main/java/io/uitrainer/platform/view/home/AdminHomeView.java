@@ -45,7 +45,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Кабинет платформы: преподаватели и директора, студенты, студия. */
+/** Платформа: преподаватели, студенты, студия. */
 @Route(value = "cabinet/admin", layout = MainView.class)
 @ViewController(id = PlatformViews.ADMIN_HOME)
 public class AdminHomeView extends StandardView implements BeforeEnterObserver {
@@ -95,7 +95,7 @@ public class AdminHomeView extends StandardView implements BeforeEnterObserver {
 
     @Override
     public String getPageTitle() {
-        return "Кабинет платформы";
+        return "Платформа";
     }
 
     @Override
@@ -106,7 +106,7 @@ public class AdminHomeView extends StandardView implements BeforeEnterObserver {
 
     @io.jmix.flowui.view.Subscribe
     public void onInit(InitEvent event) {
-        H2 title = new H2("Кабинет платформы");
+        H2 title = new H2("Платформа");
         title.getStyle().set("margin", "0");
         Span lead = new Span("Пользователи кабинета и загрузка студии. Пароль и роли — в карточке пользователя.");
         lead.getStyle().set("color", "var(--lumo-secondary-text-color)");
@@ -118,7 +118,7 @@ public class AdminHomeView extends StandardView implements BeforeEnterObserver {
 
         tabs = new TabSheet();
         tabs.setWidthFull();
-        teachersTab = tabs.add("Преподаватели и директора", staff);
+        teachersTab = tabs.add("Преподаватели", staff);
         studentsTab = tabs.add("Студенты", students);
         studioTab = tabs.add("Студия", studioPane());
         tabs.addSelectedChangeListener(e -> {

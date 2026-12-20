@@ -28,7 +28,6 @@ import io.uitrainer.platform.service.UserProfileService;
 import io.uitrainer.platform.view.about.AboutView;
 import io.uitrainer.platform.view.home.HomeViews;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 
 @Route("")
 @ViewController(id = "MainView")
@@ -55,13 +54,9 @@ public class MainView extends StandardMainView {
     private DialogWindows dialogWindows;
     @Autowired
     private UserProfileService profiles;
-    @Value("${uitrainer.portal.url:}")
-    private String portalUrl;
 
     @ViewComponent
     private Anchor baseLink;
-    @ViewComponent
-    private HorizontalLayout headerPills;
     @ViewComponent
     private HorizontalLayout userCard;
     @ViewComponent
@@ -84,7 +79,6 @@ public class MainView extends StandardMainView {
     @Subscribe
     public void onInit(InitEvent event) {
         renderBrand();
-        renderHeaderPills();
         renderUserCard();
         menu.addClassName("uic-app-menu");
         menu.getElement().executeJs(
@@ -117,16 +111,6 @@ public class MainView extends StandardMainView {
         subtitle.addClassName("uic-brand-subtitle");
         copy.add(name, subtitle);
         baseLink.add(logo, copy);
-    }
-
-    private void renderHeaderPills() {
-        headerPills.removeAll();
-        String portal = normalizedUrl(portalUrl);
-        if (portal == null) {
-            return;
-        }
-        headerPills.add(pill(portal, "Портал ученика ↗"));
-        headerPills.add(pill(portal + "/free", "Открытые курсы ↗"));
     }
 
     private void renderUserCard() {
@@ -164,13 +148,6 @@ public class MainView extends StandardMainView {
         logout.getElement().setAttribute("title", "Выйти");
 
         userCard.add(avatar, meta, logout);
-    }
-
-    private static Anchor pill(String href, String text) {
-        Anchor link = new Anchor(href, text);
-        link.addClassName("uic-header-pill");
-        link.setTarget("_blank");
-        return link;
     }
 
     public static String normalizedUrl(String value) {

@@ -414,11 +414,27 @@ vaadin-app-layout::part(content) {
     --_lumo-item-gap: 12px;
 }
 
+vaadin-form-layout {
+    --vaadin-form-layout-column-spacing: 1.25rem;
+    --vaadin-form-layout-row-spacing: 0.75rem;
+    padding-top: 4px;
+}
+
+.uic-compact-form {
+    gap: 10px;
+    --_lumo-item-gap: 10px;
+}
+
+.jmix-main-view vaadin-form-layout,
+.jmix-main-view .uic-compact-form {
+    width: 100%;
+}
+
 vaadin-grid {
     background: var(--uic-surface);
     border: 1px solid var(--uic-border);
     border-radius: 12px;
-    overflow: hidden;
+    overflow: auto;
     outline: none;
 }
 

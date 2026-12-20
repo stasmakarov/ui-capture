@@ -32,11 +32,13 @@ public class TeacherList extends VerticalLayout {
         grid.setId("teachersGrid");
         grid.setWidthFull();
         grid.setMinHeight("12em");
+        grid.setSelectionMode(Grid.SelectionMode.SINGLE);
         grid.addColumn(TeacherRow::name).setHeader("Преподаватель").setFlexGrow(2);
-        grid.addColumn(TeacherRow::username).setHeader("Логин").setFlexGrow(1);
-        grid.addColumn(TeacherRow::courses).setHeader("Курсы").setWidth("8em").setFlexGrow(0);
-        grid.addColumn(TeacherRow::activeGroups).setHeader("Группы").setWidth("8em").setFlexGrow(0);
+        grid.addColumn(TeacherRow::username).setHeader("Логин (email)").setFlexGrow(1);
+        grid.addColumn(TeacherRow::courses).setHeader("Курсы").setAutoWidth(true).setFlexGrow(0);
+        grid.addColumn(TeacherRow::activeGroups).setHeader("Группы").setAutoWidth(true).setFlexGrow(0);
         grid.addItemClickListener(event -> onOpen.accept(event.getItem()));
+        grid.addItemDoubleClickListener(event -> onOpen.accept(event.getItem()));
         add(empty, grid);
     }
 

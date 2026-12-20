@@ -33,13 +33,36 @@ class UserViewsTest {
     }
 
     @Test
-    void userDetailHasPhoneNextToEmail() throws Exception {
+    void userDetailHasTwoColumnProfileWithoutEmailOrTimeZone() throws Exception {
         byte[] xml = getClass().getResourceAsStream("/io/uitrainer/platform/view/user/user-detail-view.xml")
                 .readAllBytes();
         String text = new String(xml, StandardCharsets.UTF_8);
-        int email = text.indexOf("property=\"email\"");
+        assertThat(text).contains("property=\"lastName\"");
+        assertThat(text).contains("property=\"firstName\"");
+        assertThat(text).contains("property=\"username\"");
+        assertThat(text).contains("property=\"phone\"");
+        assertThat(text).contains("property=\"active\"");
+        assertThat(text).contains("columns=\"2\"");
+        assertThat(text).doesNotContain("property=\"email\"");
+        assertThat(text).doesNotContain("timeZoneField");
+        assertThat(text).doesNotContain("property=\"timeZoneId\"");
+        int lastName = text.indexOf("property=\"lastName\"");
+        int username = text.indexOf("property=\"username\"");
+        int firstName = text.indexOf("property=\"firstName\"");
         int phone = text.indexOf("property=\"phone\"");
-        assertThat(email).isGreaterThanOrEqualTo(0);
-        assertThat(phone).isGreaterThan(email);
+        assertThat(lastName).isGreaterThanOrEqualTo(0);
+        assertThat(username).isGreaterThan(lastName);
+        assertThat(firstName).isGreaterThan(username);
+        assertThat(phone).isGreaterThan(firstName);
+    }
+
+    @Test
+    void mainViewHeaderHasNoPortalPills() throws Exception {
+        byte[] xml = getClass().getResourceAsStream("/io/uitrainer/platform/view/main/main-view.xml")
+                .readAllBytes();
+        String text = new String(xml, StandardCharsets.UTF_8);
+        assertThat(text).doesNotContain("headerPills");
+        assertThat(text).doesNotContain("Портал ученика");
+        assertThat(text).doesNotContain("Открытые курсы");
     }
 }
