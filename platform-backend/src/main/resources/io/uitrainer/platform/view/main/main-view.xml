@@ -36,7 +36,6 @@
                 <nav id="navigation" classNames="jmix-main-view-navigation" ariaLabel="msg://navigation.ariaLabel">
                     <listMenu id="menu" classNames="uic-app-menu"/>
                 </nav>
-                <hbox id="userCard" classNames="uic-user-card" padding="false" spacing="false"/>
             </section>
         </drawerLayout>
         <initialLayout>

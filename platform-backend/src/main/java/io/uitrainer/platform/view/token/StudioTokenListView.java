@@ -25,7 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.Duration;
 
-/** «Мои токены студии»: выпуск (токен показывается один раз) и отзыв. */
+/** Токены студии: выпуск (токен показывается один раз) и отзыв; администратор видит токены всех пользователей. */
 @Route(value = "studio-tokens", layout = MainView.class)
 @ViewController(id = PlatformViews.STUDIO_TOKENS)
 public class StudioTokenListView extends StandardView {
@@ -46,7 +46,7 @@ public class StudioTokenListView extends StandardView {
 
     @Override
     public String getPageTitle() {
-        return "Мои токены студии";
+        return "Токены студии";
     }
 
     @io.jmix.flowui.view.Subscribe
@@ -64,6 +64,10 @@ public class StudioTokenListView extends StandardView {
         HorizontalLayout toolbar = new HorizontalLayout(name, days, issue);
         toolbar.setDefaultVerticalComponentAlignment(FlexComponent.Alignment.END);
 
+        boolean admin = access.isAdmin();
+        if (admin) {
+            grid.addColumn(t -> StudioTokenService.personName(t.getOwner())).setHeader("Владелец").setFlexGrow(1);
+        }
         grid.addColumn(StudioToken::getName).setHeader("Название").setFlexGrow(2);
         grid.addColumn(t -> t.getPrefix() + "…").setHeader("Начало токена").setFlexGrow(1);
         grid.addColumn(t -> StatusBadges.date(t.getCreatedDate())).setHeader("Выпущен").setFlexGrow(1);
@@ -107,9 +111,17 @@ public class StudioTokenListView extends StandardView {
     }
 
     private void reload() {
-        tokenService.purgeInactiveForCurrentUser();
-        grid.setItems(dataManager.load(StudioToken.class)
-                .query("select t from uic_StudioToken t where t.owner.username = :u order by t.createdDate desc")
-                .parameter("u", access.username()).list());
+        if (access.isAdmin()) {
+            tokenService.purgeInactiveAll();
+            grid.setItems(dataManager.unconstrained().load(StudioToken.class)
+                    .query("select t from uic_StudioToken t order by t.createdDate desc")
+                    .fetchPlan(fp -> fp.addFetchPlan("_base").add("owner", "_base"))
+                    .list());
+        } else {
+            tokenService.purgeInactiveForCurrentUser();
+            grid.setItems(dataManager.load(StudioToken.class)
+                    .query("select t from uic_StudioToken t where t.owner.username = :u order by t.createdDate desc")
+                    .parameter("u", access.username()).list());
+        }
     }
 }

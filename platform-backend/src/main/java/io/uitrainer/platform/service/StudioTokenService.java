@@ -109,6 +109,18 @@ public class StudioTokenService {
         purgeInactiveFor(currentUser());
     }
 
+    /** Удаляет отозванные и просроченные токены всех владельцев (для админского списка). */
+    @Transactional
+    public void purgeInactiveAll() {
+        List<StudioToken> inactive = dataManager.unconstrained().load(StudioToken.class)
+                .query("select t from uic_StudioToken t where t.revoked = true or (t.expiresAt is not null and t.expiresAt < :now)")
+                .parameter("now", now())
+                .list();
+        if (!inactive.isEmpty()) {
+            dataManager.unconstrained().remove(inactive.toArray());
+        }
+    }
+
     /** Проверка Bearer-токена: имя владельца или пусто. Вызывается без аутентификации. */
     @Transactional
     public Optional<String> authenticate(@Nullable String plain) {
@@ -212,7 +224,7 @@ public class StudioTokenService {
                 expiresAt);
     }
 
-    static String personName(User user) {
+    public static String personName(User user) {
         String first = user.getFirstName() == null ? "" : user.getFirstName().trim();
         String last = user.getLastName() == null ? "" : user.getLastName().trim();
         String name = (first + " " + last).trim();
