@@ -32,6 +32,7 @@ import io.uitrainer.platform.service.ConflictException;
 import io.uitrainer.platform.service.CurrentUserAccess;
 import io.uitrainer.platform.service.GroupLifecycleService;
 import io.uitrainer.platform.service.GroupRevisionMigrationService;
+import io.uitrainer.platform.service.GroupStudentImportService;
 import io.uitrainer.platform.service.SortOrders;
 import io.uitrainer.platform.view.main.MainView;
 import io.uitrainer.platform.view.report.TrainerReportView;
@@ -58,6 +59,8 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
     private ViewNavigators viewNavigators;
     @Autowired
     private GroupRevisionMigrationService migrations;
+    @Autowired
+    private GroupStudentImportService studentImport;
 
     @ViewComponent
     private JmixButton activateButton;
@@ -67,6 +70,8 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
     private JmixButton reportButton;
     @ViewComponent
     private JmixButton migrateRevisionButton;
+    @ViewComponent
+    private JmixButton importMembersButton;
     @ViewComponent
     private JmixButton saveAndCloseButton;
     @ViewComponent
@@ -94,6 +99,7 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
         closeGroupButton.addClickListener(e -> changeStatus(false));
         reportButton.addClickListener(e -> openReport());
         migrateRevisionButton.addClickListener(e -> openMigration());
+        importMembersButton.addClickListener(e -> openImport());
         moveUpButton.addClickListener(e -> moveCourse(-1));
         moveDownButton.addClickListener(e -> moveCourse(1));
         coursesDataGrid.addSelectionListener(e -> {
@@ -132,6 +138,7 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
         refreshLifecycleButtons();
         refreshMoveButtons();
         refreshMigrationButton();
+        refreshImportButton();
         reportButton.setVisible((editor || access.isDirector()) && !entityStates.isNew(getEditedEntity()));
         migrateRevisionButton.setVisible((editor || access.isDirector()) && !entityStates.isNew(getEditedEntity()));
     }
@@ -228,6 +235,26 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
         closeGroupButton.setVisible(false);
         moveUpButton.setVisible(false);
         moveDownButton.setVisible(false);
+        importMembersButton.setVisible(false);
+    }
+
+    private void refreshImportButton() {
+        boolean editor = access.isAdmin() || access.isTrainer();
+        boolean saved = !entityStates.isNew(getEditedEntity());
+        importMembersButton.setVisible(editor && saved);
+        importMembersButton.setEnabled(editor && saved && studentImport.canImport(getEditedEntity()));
+    }
+
+    private void openImport() {
+        StudyGroup group = getEditedEntity();
+        if (entityStates.isNew(group) || group.getId() == null) {
+            Notification.show("Сначала сохраните группу", 4000, Notification.Position.MIDDLE);
+            return;
+        }
+        GroupStudentImportDialog.open(group, studentImport, () -> {
+            getViewData().loadAll();
+            membersDataGrid.getDataProvider().refreshAll();
+        });
     }
 
     private void moveCourse(int delta) {

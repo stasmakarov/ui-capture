@@ -74,6 +74,7 @@ class TrainerHomeViewTest {
         assertThat(find(view, "profileFirstName")).isInstanceOf(TextField.class);
         assertThat(find(view, "profileLastName")).isInstanceOf(TextField.class);
         assertThat(find(view, "profileEmail")).isNotNull();
+        assertThat(((com.vaadin.flow.component.textfield.EmailField) find(view, "profileEmail")).isReadOnly()).isTrue();
         assertThat(find(view, "profilePhone")).isInstanceOf(TextField.class);
         assertThat(find(view, "saveProfile")).isNotNull();
         assertThat(find(view, "currentPassword")).isNotNull();

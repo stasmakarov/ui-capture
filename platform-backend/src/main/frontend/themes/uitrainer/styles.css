@@ -15,3 +15,15 @@
     background: var(--lumo-contrast-5pct);
     min-width: 18em;
 }
+.import-status-new {
+    background: var(--lumo-success-color-10pct);
+}
+.import-status-existing {
+    background: var(--lumo-primary-color-10pct);
+}
+.import-status-already {
+    background: var(--lumo-contrast-10pct);
+}
+.import-status-error {
+    background: var(--lumo-error-color-10pct);
+}
