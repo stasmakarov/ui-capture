@@ -82,12 +82,11 @@ class UserProvisioningEmailLoginTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Пользователь с таким email уже есть");
 
+        String legacyLogin = "legacy-" + suffix;
+        String legacyEmail = "legacy." + suffix + "@example.com";
         auth.withSystem(() -> {
-            User legacy = dataManager.load(User.class)
-                    .query("select u from User u where u.username = :u")
-                    .parameter("u", "student")
-                    .one();
-            legacy.setEmail("legacy." + suffix + "@example.com");
+            User legacy = provisioning.createUser(legacyLogin, "Олег", "Сидоров", legacyLogin, StudentRole.CODE);
+            legacy.setEmail(legacyEmail);
             dataManager.save(legacy);
             return null;
         });
@@ -95,6 +94,7 @@ class UserProvisioningEmailLoginTest {
                 "LEGACY." + suffix + "@EXAMPLE.COM", "Олег", "Сидоров", "secret", StudentRole.CODE)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Пользователь с таким email уже есть");
+        assertThat(load("student").getEmail()).isNull();
     }
 
     @Test
