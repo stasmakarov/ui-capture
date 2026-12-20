@@ -81,7 +81,7 @@ public final class LessonBuckets {
     static void withCourseAndAuthor(io.jmix.core.FetchPlanBuilder builder) {
         builder.addFetchPlan("_base")
                 .add("author", "_instance_name")
-                .add("course", "_instance_name")
+                .add("course", "_base")
                 .add("currentVersion", "_base")
                 .add("publishedVersion", "_base");
     }

@@ -1,7 +1,6 @@
 package io.uitrainer.platform.view.course;
 
 import com.vaadin.flow.component.html.Span;
-import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.router.Route;
 import io.jmix.flowui.component.grid.DataGrid;
 import io.jmix.flowui.kit.action.Action;
@@ -20,7 +19,6 @@ import io.uitrainer.platform.service.CurrentUserAccess;
 import io.uitrainer.platform.view.GridCheckboxes;
 import io.uitrainer.platform.view.lesson.StatusBadges;
 import io.uitrainer.platform.view.main.MainView;
-import io.uitrainer.platform.view.studio.StudioLaunch;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.Set;
@@ -32,8 +30,6 @@ import java.util.Set;
 @DialogMode(width = "64em")
 public class CourseListView extends StandardListView<Course> {
 
-    @Autowired
-    private StudioLaunch studioLaunch;
     @Autowired
     private CurrentUserAccess access;
     @Autowired
@@ -47,20 +43,12 @@ public class CourseListView extends StandardListView<Course> {
     private JmixButton editButton;
     @ViewComponent
     private JmixButton removeButton;
-    @ViewComponent
-    private JmixButton recordInStudio;
-    @ViewComponent
-    private JmixButton recordInStudioLocal;
 
     private boolean readOnlyHintAdded;
 
     @Subscribe
     public void onInit(InitEvent event) {
         boolean editor = access.isTrainer() || access.isAdmin();
-        recordInStudio.setVisible(editor);
-        recordInStudioLocal.setVisible(editor);
-        recordInStudio.addClickListener(e -> record(false));
-        recordInStudioLocal.addClickListener(e -> record(true));
         createButton.setVisible(editor);
         removeButton.setVisible(editor);
         Action create = coursesDataGrid.getAction("createAction");
@@ -96,33 +84,11 @@ public class CourseListView extends StandardListView<Course> {
         Set<Course> selected = coursesDataGrid.getSelectedItems();
         boolean one = selected.size() == 1;
         Course course = one ? selected.iterator().next() : null;
-        boolean edit = course != null && courseAccess.canEdit(course)
-                && course.getStatus() != io.uitrainer.platform.entity.CourseStatus.ARCHIVED;
         boolean manage = course != null && courseAccess.canManageAccess(course);
-        recordInStudio.setVisible((access.isTrainer() || access.isAdmin()) && edit);
-        recordInStudioLocal.setVisible((access.isTrainer() || access.isAdmin()) && edit);
         removeButton.setEnabled(manage);
         Action remove = coursesDataGrid.getAction("removeAction");
         if (remove != null) {
             remove.setEnabled(manage);
         }
-    }
-
-    private void record(boolean forceFallback) {
-        Set<Course> selected = coursesDataGrid.getSelectedItems();
-        if (selected.size() != 1) {
-            Notification.show("Выберите курс, для которого записывается урок", 4000, Notification.Position.MIDDLE);
-            return;
-        }
-        Course course = selected.iterator().next();
-        if (!courseAccess.canEdit(course)) {
-            Notification.show("Курс недоступен для записи", 4000, Notification.Position.MIDDLE);
-            return;
-        }
-        if (course.getStatus() == io.uitrainer.platform.entity.CourseStatus.ARCHIVED) {
-            Notification.show("Архивный курс доступен только для чтения", 4000, Notification.Position.MIDDLE);
-            return;
-        }
-        studioLaunch.launch(this, forceFallback, course.getId());
     }
 }

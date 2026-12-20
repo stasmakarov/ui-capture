@@ -1,5 +1,6 @@
 package io.uitrainer.platform.view.course;
 
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.notification.Notification;
@@ -130,6 +131,8 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private JmixButton addTeacherButton;
     @ViewComponent
     private JmixButton removeTeacherButton;
+    @ViewComponent
+    private JmixButton assignOwnerButton;
 
     private boolean rearrangingLessons;
     private boolean applyingTeachers;
@@ -189,6 +192,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
                 "Курс восстановлен в черновик"));
         addTeacherButton.addClickListener(e -> addTeacher());
         removeTeacherButton.addClickListener(e -> removeTeacher());
+        assignOwnerButton.addClickListener(e -> assignOrChangeOwner());
         teachersDataGrid.addSelectionListener(e -> refreshTeacherButtons());
         teachersDataGrid.addColumn(CourseTeacherRow::trainerLabel)
                 .setHeader("Преподаватель")
@@ -442,7 +446,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
         statusBadge.removeAll();
         statusBadge.add(StatusBadges.courseBadge(status));
         statusHint.setText(switch (status) {
-            case DRAFT -> "Черновик не виден в /free и его нельзя назначить новой группе.";
+            case DRAFT -> "Черновик не виден в открытом каталоге и его нельзя назначить новой группе.";
             case PUBLISHED -> "Уроки можно править — действующие группы учатся по своей редакции.";
             case ARCHIVED -> "Архивный курс только для чтения. Существующие группы и отчёты остаются доступны.";
         });
@@ -464,7 +468,10 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private void reloadTeachers() {
         applyingTeachers = true;
         try {
-            teachersDc.setItems(teacherAccess.rowsOf(getEditedEntity()));
+            List<CourseTeacherRow> rows = teacherAccess.rowsOf(getEditedEntity()).stream()
+                    .filter(row -> row.getTrainer() != null && row.getTrainer().getId() != null)
+                    .toList();
+            teachersDc.setItems(rows);
             availableToAllTeachersField.setValue(getEditedEntity().getSharing() == CourseSharing.ALL_TEACHERS);
         } finally {
             applyingTeachers = false;
@@ -490,8 +497,11 @@ public class CourseDetailView extends StandardDetailView<Course> {
         return box;
     }
 
-    private Checkbox coauthorCheckbox(CourseTeacherRow row) {
-        Checkbox box = new Checkbox(Boolean.TRUE.equals(row.getCoauthor()) || Boolean.TRUE.equals(row.getOwner()));
+    private Component coauthorCheckbox(CourseTeacherRow row) {
+        if (Boolean.TRUE.equals(row.getOwner())) {
+            return new Span();
+        }
+        Checkbox box = new Checkbox(Boolean.TRUE.equals(row.getCoauthor()));
         box.setReadOnly(!canManageTeachers() || Boolean.TRUE.equals(row.getOwner()));
         box.addValueChangeListener(e -> {
             if (applyingTeachers) {
@@ -551,16 +561,69 @@ public class CourseDetailView extends StandardDetailView<Course> {
         refreshTeacherButtons();
     }
 
+    private void assignOrChangeOwner() {
+        if (!access.isAdmin() || !canManageTeachers()) {
+            return;
+        }
+        DialogWindow<CourseTeacherPickerView> dialog = dialogWindows.view(this, CourseTeacherPickerView.class).build();
+        dialog.getView().setExcluded(Set.of());
+        dialog.addAfterCloseListener(e -> {
+            if (!e.closedWith(StandardOutcome.SAVE) || dialog.getView().getSelected() == null) {
+                return;
+            }
+            User selected = dialog.getView().getSelected();
+            applyingTeachers = true;
+            try {
+                for (CourseTeacherRow row : new ArrayList<>(teachersDc.getItems())) {
+                    if (Boolean.TRUE.equals(row.getOwner())) {
+                        row.setOwner(false);
+                        if (row.getTrainer() != null && !courseAccess.sameUser(row.getTrainer(), selected)) {
+                            row.setCoauthor(true);
+                        }
+                    }
+                }
+                CourseTeacherRow match = teachersDc.getItems().stream()
+                        .filter(row -> courseAccess.sameUser(row.getTrainer(), selected))
+                        .findFirst()
+                        .orElse(null);
+                if (match != null) {
+                    match.setOwner(true);
+                    match.setCoauthor(false);
+                } else {
+                    CourseTeacherRow row = dataManager.create(CourseTeacherRow.class);
+                    row.setTrainer(selected);
+                    row.setOwner(true);
+                    row.setCoauthor(false);
+                    teachersDc.getMutableItems().add(row);
+                }
+                getEditedEntity().setOwner(selected);
+                teachersDc.setItems(new ArrayList<>(teachersDc.getItems()));
+            } finally {
+                applyingTeachers = false;
+            }
+            teachersDataGrid.getDataProvider().refreshAll();
+            refreshTeacherButtons();
+        });
+        dialog.open();
+    }
+
     private void refreshTeacherButtons() {
         CourseTeacherRow selected = teachersDataGrid.getSingleSelectedItem();
         boolean manage = canManageTeachers();
         addTeacherButton.setEnabled(manage);
         removeTeacherButton.setEnabled(manage && selected != null && !Boolean.TRUE.equals(selected.getOwner()));
+        boolean admin = access.isAdmin();
+        assignOwnerButton.setVisible(admin && manage);
+        assignOwnerButton.setEnabled(admin && manage);
+        assignOwnerButton.setText(getEditedEntity().getOwner() == null || getEditedEntity().getOwner().getId() == null
+                ? "Назначить владельца"
+                : "Сменить владельца");
     }
 
     private void hideTeacherMutations() {
         addTeacherButton.setVisible(false);
         removeTeacherButton.setVisible(false);
+        assignOwnerButton.setVisible(false);
         availableToAllTeachersField.setReadOnly(true);
     }
 
