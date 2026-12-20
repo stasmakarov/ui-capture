@@ -13,6 +13,7 @@ import io.uitrainer.platform.entity.Lesson;
 import io.uitrainer.platform.entity.LessonAttempt;
 import io.uitrainer.platform.entity.LessonCompletion;
 import io.uitrainer.platform.entity.LessonVersion;
+import io.uitrainer.platform.entity.SelfEnrollment;
 import io.uitrainer.platform.entity.StepResult;
 import io.uitrainer.platform.entity.StudyGroup;
 
@@ -58,17 +59,23 @@ public interface StudentPublishedRole {
 
     @JpqlRowLevelPolicy(entityClass = Course.class,
             where = "{E}.id in (select gc.course.id from uic_GroupCourse gc, uic_GroupMember m "
-                    + "where gc.group = m.group and m.student.username = :current_user_username and gc.group.status = 'ACTIVE')")
+                    + "where gc.group = m.group and m.student.username = :current_user_username and gc.group.status = 'ACTIVE')"
+                    + " or {E}.id in (select se.course.id from uic_SelfEnrollment se where se.student.username = :current_user_username)")
     void course();
 
     @JpqlRowLevelPolicy(entityClass = CourseRevision.class,
-            where = "{E}.status = 'PUBLISHED' and {E}.course.id in (select gc.course.id from uic_GroupCourse gc, uic_GroupMember m "
-                    + "where gc.group = m.group and m.student.username = :current_user_username and gc.group.status = 'ACTIVE')")
+            where = "{E}.status = 'PUBLISHED' and ({E}.course.id in (select gc.course.id from uic_GroupCourse gc, uic_GroupMember m "
+                    + "where gc.group = m.group and m.student.username = :current_user_username and gc.group.status = 'ACTIVE')"
+                    + " or {E}.course.id in (select se.course.id from uic_SelfEnrollment se where se.student.username = :current_user_username))")
     void courseRevision();
 
     @JpqlRowLevelPolicy(entityClass = CourseRevisionLesson.class,
-            where = "{E}.courseRevision.status = 'PUBLISHED' and {E}.courseRevision.course.id in "
+            where = "{E}.courseRevision.status = 'PUBLISHED' and ({E}.courseRevision.course.id in "
                     + "(select gc.course.id from uic_GroupCourse gc, uic_GroupMember m "
-                    + "where gc.group = m.group and m.student.username = :current_user_username and gc.group.status = 'ACTIVE')")
+                    + "where gc.group = m.group and m.student.username = :current_user_username and gc.group.status = 'ACTIVE')"
+                    + " or {E}.courseRevision.course.id in (select se.course.id from uic_SelfEnrollment se where se.student.username = :current_user_username))")
     void courseRevisionLesson();
+
+    @JpqlRowLevelPolicy(entityClass = SelfEnrollment.class, where = "{E}.student.username = :current_user_username")
+    void selfEnrollment();
 }

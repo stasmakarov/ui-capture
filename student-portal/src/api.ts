@@ -46,9 +46,29 @@ export class PortalApi {
     return this.getJson<CourseSummary[]>('/api/v1/me/courses')
   }
 
-  course(courseId: string, groupId: string): Promise<CourseDetail> {
+  course(courseId: string, groupId?: string | null): Promise<CourseDetail> {
+    const path = `/api/v1/me/courses/${encodeURIComponent(courseId)}`
+    if (!groupId) return this.getJson<CourseDetail>(path)
     const query = new URLSearchParams({ groupId })
-    return this.getJson<CourseDetail>(`/api/v1/me/courses/${encodeURIComponent(courseId)}?${query}`)
+    return this.getJson<CourseDetail>(`${path}?${query}`)
+  }
+
+  selfEnroll(courseId: string): Promise<{ courseId: string; created: boolean }> {
+    return this.postJson<{ courseId: string; created: boolean }>(
+      `/api/v1/me/self-enrollments/${encodeURIComponent(courseId)}`,
+      {},
+    )
+  }
+
+  register(body: {
+    firstName: string
+    lastName: string
+    email: string
+    phone?: string
+    password: string
+    courseId?: string
+  }): Promise<{ id: string; username: string; email: string; enrolled: boolean; courseId?: string }> {
+    return this.postPublicJson('/api/v1/public/register', body)
   }
 
   progress(): Promise<ProgressSummary> {
@@ -81,6 +101,31 @@ export class PortalApi {
 
   private async getPublicJson<T>(path: string): Promise<T> {
     const response = await this.fetchImpl(joinUrl(this.apiBaseUrl, path))
+    if (!response.ok) throw await readApiError(response)
+    return await response.json() as T
+  }
+
+  private async postPublicJson<T>(path: string, body: unknown): Promise<T> {
+    const response = await this.fetchImpl(joinUrl(this.apiBaseUrl, path), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (!response.ok) throw await readApiError(response)
+    return await response.json() as T
+  }
+
+  private async postJson<T>(path: string, body: unknown, retried = false): Promise<T> {
+    const token = await this.auth.getAccessToken()
+    const response = await this.fetchImpl(joinUrl(this.apiBaseUrl, path), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (response.status === 401 && !retried) {
+      await this.auth.refresh()
+      return this.postJson(path, body, true)
+    }
     if (!response.ok) throw await readApiError(response)
     return await response.json() as T
   }

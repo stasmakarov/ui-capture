@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.0.xsd">
+  <changeSet id="1" author="ui-capture">
+    <comment>Самозапись ученика на открытый курс без учебной группы.</comment>
+    <createTable tableName="UIC_SELF_ENROLLMENT">
+      <column name="ID" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="VERSION" type="INT"><constraints nullable="false"/></column>
+      <column name="STUDENT_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="COURSE_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="ENROLLED_AT" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+    </createTable>
+  </changeSet>
+  <changeSet id="2" author="ui-capture">
+    <addForeignKeyConstraint baseTableName="UIC_SELF_ENROLLMENT" baseColumnNames="STUDENT_ID" constraintName="FK_UIC_SELF_ENROLLMENT_STUDENT" referencedTableName="UIC_USER" referencedColumnNames="ID"/>
+    <addForeignKeyConstraint baseTableName="UIC_SELF_ENROLLMENT" baseColumnNames="COURSE_ID" constraintName="FK_UIC_SELF_ENROLLMENT_COURSE" referencedTableName="UIC_COURSE" referencedColumnNames="ID"/>
+    <createIndex tableName="UIC_SELF_ENROLLMENT" indexName="IDX_UIC_SELF_ENROLLMENT_STUDENT"><column name="STUDENT_ID"/></createIndex>
+    <createIndex tableName="UIC_SELF_ENROLLMENT" indexName="IDX_UIC_SELF_ENROLLMENT_COURSE"><column name="COURSE_ID"/></createIndex>
+    <addUniqueConstraint tableName="UIC_SELF_ENROLLMENT" columnNames="STUDENT_ID, COURSE_ID" constraintName="UQ_UIC_SELF_ENROLLMENT_STUDENT_COURSE"/>
+  </changeSet>
+</databaseChangeLog>

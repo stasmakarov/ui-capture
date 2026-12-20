@@ -10,6 +10,7 @@ import { FreeCatalog } from './FreeCatalog.tsx'
 import { FreeCourseView } from './FreeCourseView.tsx'
 import { LessonPlayView, type PlayerComponent } from './LessonPlayView.tsx'
 import { LoginScreen } from './LoginScreen.tsx'
+import { RegisterForm, type RegisterPayload } from './RegisterForm.tsx'
 import { PublicLessonSource } from './publicLessonSource.ts'
 import { isUpcoming } from './format.ts'
 import type {
@@ -34,6 +35,7 @@ export type PortalAppProps = {
 
 type Route =
   | { name: 'login' }
+  | { name: 'register'; courseId?: string }
   | { name: 'callback' }
   | { name: 'dashboard' }
   | { name: 'course'; courseId: string; groupId: string }
@@ -59,6 +61,10 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
   const [publicCourses, setPublicCourses] = useState<PublicCourseSummary[]>([])
   const [publicCourse, setPublicCourse] = useState<PublicCourseDetail | null>(null)
   const [publicError, setPublicError] = useState<string | null>(null)
+  const [enrollBusyId, setEnrollBusyId] = useState<string | null>(null)
+  const [registerBusy, setRegisterBusy] = useState(false)
+  const [registerError, setRegisterError] = useState<string | null>(null)
+  const [registerSuccess, setRegisterSuccess] = useState<string | null>(null)
   const callbackStarted = useRef(false)
 
   const navigate = useCallback((to: string) => {
@@ -112,7 +118,7 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
   }, [auth, loadDashboard, route.name])
 
   useEffect(() => {
-    if (!authenticated || route.name === 'callback' || isFreeRoute(route)) return
+    if (!authenticated || route.name === 'callback' || isFreeRoute(route) || route.name === 'register') return
     void loadDashboard()
   }, [authenticated, loadDashboard, route])
 
@@ -227,9 +233,51 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
     setRoute({ name: 'login' })
   }
 
+  function coursePath(courseId: string, groupId?: string | null) {
+    if (groupId) return `/courses/${courseId}?groupId=${encodeURIComponent(groupId)}`
+    return `/courses/${courseId}`
+  }
+
   function openCourse(item: CourseSummary) {
     if (!item.accessible) return
-    navigate(`/courses/${item.courseId}?groupId=${encodeURIComponent(item.groupId)}`)
+    navigate(coursePath(item.courseId, item.groupId))
+  }
+
+  async function enrollOnCourse(courseId: string) {
+    if (!authenticated) {
+      setRegisterError(null)
+      setRegisterSuccess(null)
+      navigate(courseId ? `/register?courseId=${encodeURIComponent(courseId)}` : '/register')
+      return
+    }
+    setEnrollBusyId(courseId)
+    setPublicError(null)
+    setBootError(null)
+    try {
+      await api.selfEnroll(courseId)
+      navigate(coursePath(courseId, null))
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Не удалось записаться на курс'
+      if (isFreeRoute(route)) setPublicError(message)
+      else setBootError(message)
+    } finally {
+      setEnrollBusyId(null)
+    }
+  }
+
+  async function submitRegister(payload: RegisterPayload) {
+    setRegisterBusy(true)
+    setRegisterError(null)
+    try {
+      await api.register(payload)
+      setRegisterSuccess(payload.courseId
+        ? 'Регистрация прошла успешно. Войдите в аккаунт — запись на курс уже сохранена.'
+        : 'Регистрация прошла успешно. Войдите в аккаунт, чтобы начать обучение.')
+    } catch (cause) {
+      setRegisterError(cause instanceof Error ? cause.message : 'Не удалось зарегистрироваться')
+    } finally {
+      setRegisterBusy(false)
+    }
   }
 
   function playLesson(lesson: CourseLesson, mode: LessonMode) {
@@ -246,7 +294,8 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
     setSession(next)
     setAttemptResult(null)
     setPlayKey((value) => value + 1)
-    navigate(`/play?courseId=${encodeURIComponent(course.courseId)}&groupId=${encodeURIComponent(course.groupId)}&lessonId=${encodeURIComponent(lesson.lessonId)}`)
+    const groupQuery = course.groupId ? `&groupId=${encodeURIComponent(course.groupId)}` : ''
+    navigate(`/play?courseId=${encodeURIComponent(course.courseId)}${groupQuery}&lessonId=${encodeURIComponent(lesson.lessonId)}`)
   }
 
   function playPublicLesson(lesson: PublicCourseLesson, mode: LessonMode) {
@@ -272,7 +321,7 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
     const groupId = session?.groupId ?? (route.name === 'course' ? route.groupId : '')
     setAttemptResult(null)
     setSession(null)
-    if (courseId && groupId) navigate(`/courses/${courseId}?groupId=${encodeURIComponent(groupId)}`)
+    if (courseId) navigate(coursePath(courseId, groupId))
     else navigate('/')
   }
 
@@ -300,7 +349,15 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
       )
     }
     if (route.name === 'free-course' && publicCourse) {
-      return <FreeCourseView course={publicCourse} onBack={() => navigate('/free')} onPlay={playPublicLesson} />
+      return (
+        <FreeCourseView
+          course={publicCourse}
+          enrollBusy={enrollBusyId === publicCourse.courseId}
+          onBack={() => navigate('/free')}
+          onPlay={playPublicLesson}
+          onEnroll={() => void enrollOnCourse(publicCourse.courseId)}
+        />
+      )
     }
     if (route.name === 'free') {
       return (
@@ -308,7 +365,9 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
           courses={publicCourses}
           loading={loading}
           error={publicError}
+          enrollBusyId={enrollBusyId}
           onOpenCourse={(item) => navigate(`/free/courses/${encodeURIComponent(item.courseId)}`)}
+          onEnroll={(item) => void enrollOnCourse(item.courseId)}
           onLogin={() => {
             if (authenticated) navigate('/')
             else navigate('/')
@@ -334,6 +393,23 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
     }
   }
 
+  if (route.name === 'register' && !authenticated) {
+    const courseId = route.courseId
+    const title = publicCourse && publicCourse.courseId === courseId ? publicCourse.title : undefined
+    return (
+      <RegisterForm
+        courseId={courseId}
+        courseTitle={title}
+        busy={registerBusy}
+        error={registerError}
+        success={registerSuccess}
+        onSubmit={(payload) => void submitRegister(payload)}
+        onLogin={() => void startLogin()}
+        onCancel={() => navigate(courseId ? `/free/courses/${encodeURIComponent(courseId)}` : '/')}
+      />
+    )
+  }
+
   if (!authenticated) {
     return (
       <LoginScreen
@@ -341,6 +417,11 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
         busy={loginBusy}
         onLogin={() => void startLogin()}
         onOpenFree={() => navigate('/free')}
+        onRegister={() => {
+          setRegisterError(null)
+          setRegisterSuccess(null)
+          navigate('/register')
+        }}
       />
     )
   }
@@ -394,6 +475,10 @@ function readRoute(): Route {
   const params = new URLSearchParams(window.location.search)
   if (path === '/callback') return { name: 'callback' }
   if (path === '/play') return { name: 'play' }
+  if (path === '/register' || path === '/register/') {
+    const courseId = params.get('courseId')
+    return courseId ? { name: 'register', courseId } : { name: 'register' }
+  }
   if (path === '/free' || path === '/free/') return { name: 'free' }
   const freeCourse = /^\/free\/courses\/([^/]+)$/.exec(path)
   if (freeCourse) {
@@ -408,7 +493,7 @@ function readRoute(): Route {
       mode: mode === 'show' || mode === 'try' || mode === 'test' ? mode : 'try',
     }
   }
-  const courseMatch = /^\/courses\/([^/]+)$/.exec(path)
+  const courseMatch = /^\/courses\/([^/]+)$/.exec(path) ?? /^\/course\/([^/]+)$/.exec(path)
   if (courseMatch) {
     return {
       name: 'course',
