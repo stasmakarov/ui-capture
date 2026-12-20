@@ -4,6 +4,12 @@
     border-radius: 12px;
     overflow: hidden;
     font-family: var(--lumo-font-family);
+    outline: none;
+}
+
+:host([focused]) {
+    outline: none;
+    box-shadow: none;
 }
 
 [part~="header-cell"] {

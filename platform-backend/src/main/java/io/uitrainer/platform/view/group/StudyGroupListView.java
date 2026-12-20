@@ -25,6 +25,7 @@ import io.uitrainer.platform.security.PlatformViews;
 import io.uitrainer.platform.security.TrainerRole;
 import io.uitrainer.platform.service.CurrentUserAccess;
 import io.uitrainer.platform.service.GroupProgressService;
+import io.uitrainer.platform.view.lesson.StatusBadges;
 import io.uitrainer.platform.view.main.MainView;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -101,6 +102,14 @@ public class StudyGroupListView extends StandardListView<StudyGroup> {
                 .setHeader(messageBundle.getMessage("progress"))
                 .setKey("progress");
         groupsDataGrid.setColumnPosition(groupsDataGrid.getColumnByKey("ownerLabel"), 1);
+        var statusColumn = groupsDataGrid.getColumnByKey("status");
+        if (statusColumn != null) {
+            groupsDataGrid.removeColumn(statusColumn);
+        }
+        groupsDataGrid.addComponentColumn(group -> StatusBadges.groupBadge(group.getStatus()))
+                .setHeader("Статус")
+                .setKey("statusBadge")
+                .setAutoWidth(true);
         nameField.addValueChangeListener(e -> applyFilter());
         includeClosedField.addValueChangeListener(e -> applyFilter());
         ownerField.addValueChangeListener(e -> applyFilter());

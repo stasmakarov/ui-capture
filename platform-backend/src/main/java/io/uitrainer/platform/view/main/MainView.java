@@ -11,10 +11,10 @@ import com.vaadin.flow.component.orderedlayout.FlexComponent;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.router.BeforeEnterEvent;
 import com.vaadin.flow.router.Route;
-import com.vaadin.flow.spring.security.AuthenticationContext;
 import io.jmix.flowui.DialogWindows;
 import io.jmix.flowui.app.main.StandardMainView;
 import io.jmix.flowui.component.main.JmixListMenu;
+import io.jmix.flowui.kit.action.Action;
 import io.jmix.flowui.kit.action.ActionPerformedEvent;
 import io.jmix.flowui.view.DialogWindow;
 import io.jmix.flowui.view.Subscribe;
@@ -55,8 +55,6 @@ public class MainView extends StandardMainView {
     private DialogWindows dialogWindows;
     @Autowired
     private UserProfileService profiles;
-    @Autowired
-    private AuthenticationContext authenticationContext;
     @Value("${uitrainer.portal.url:}")
     private String portalUrl;
 
@@ -68,6 +66,8 @@ public class MainView extends StandardMainView {
     private HorizontalLayout userCard;
     @ViewComponent
     private JmixListMenu menu;
+    @ViewComponent
+    private Action logoutAction;
 
     @Override
     public void beforeEnter(BeforeEnterEvent event) {
@@ -157,7 +157,7 @@ public class MainView extends StandardMainView {
         login.addClassName("uic-user-login");
         meta.add(name, login);
 
-        Button logout = new Button(VaadinIcon.SIGN_OUT.create(), e -> authenticationContext.logout());
+        Button logout = new Button(VaadinIcon.SIGN_OUT.create(), e -> logoutAction.actionPerform(e.getSource()));
         logout.addThemeVariants(ButtonVariant.LUMO_TERTIARY_INLINE);
         logout.addClassName("uic-user-logout");
         logout.setAriaLabel("Выйти");

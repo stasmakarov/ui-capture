@@ -106,6 +106,7 @@ html, body {
 
 vaadin-app-layout {
     background: var(--uic-canvas);
+    --vaadin-app-layout-drawer-width: 280px;
 }
 
 vaadin-app-layout::part(navbar) {
@@ -307,11 +308,13 @@ vaadin-app-layout::part(content) {
 .jmix-list-menu.uic-app-menu .jmix-menubar-item > vaadin-details-summary {
     font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--menu-group-item-color);
     padding: 8px 10px 4px;
     min-height: auto;
+    white-space: nowrap;
+    overflow: visible;
 }
 
 .jmix-list-menu.uic-app-menu .jmix-menubar-item > vaadin-details-summary:hover {
@@ -416,6 +419,13 @@ vaadin-grid {
     border: 1px solid var(--uic-border);
     border-radius: 12px;
     overflow: hidden;
+    outline: none;
+}
+
+vaadin-grid[focused],
+vaadin-grid:focus {
+    outline: none;
+    box-shadow: none;
 }
 
 vaadin-tabs {

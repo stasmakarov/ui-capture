@@ -3,7 +3,7 @@
 }
 
 [part="input-field"] {
-    background: #FFFFFF;
+    background: #FFFFFF !important;
     border: 1px solid #DCE5E9;
     border-radius: 10px;
     box-shadow: none;
