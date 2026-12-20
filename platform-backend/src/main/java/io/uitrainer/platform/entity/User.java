@@ -57,6 +57,9 @@ public class User implements JmixUserDetails, HasTimeZone {
     @Column(name = "EMAIL")
     protected String email;
 
+    @Column(name = "PHONE", length = 64)
+    protected String phone;
+
     @Column(name = "ACTIVE")
     protected Boolean active = true;
 
@@ -189,6 +192,14 @@ public class User implements JmixUserDetails, HasTimeZone {
 
     public void setEmail(final String email) {
         this.email = email;
+    }
+
+    public String getPhone() {
+        return phone;
+    }
+
+    public void setPhone(final String phone) {
+        this.phone = phone;
     }
 
     public String getFirstName() {

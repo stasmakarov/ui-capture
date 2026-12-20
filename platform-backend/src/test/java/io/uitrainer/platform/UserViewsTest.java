@@ -31,4 +31,15 @@ class UserViewsTest {
                 .readAllBytes();
         assertThat(new String(xml, StandardCharsets.UTF_8)).contains("type=\"sec_showUserSubstitutions\"");
     }
+
+    @Test
+    void userDetailHasPhoneNextToEmail() throws Exception {
+        byte[] xml = getClass().getResourceAsStream("/io/uitrainer/platform/view/user/user-detail-view.xml")
+                .readAllBytes();
+        String text = new String(xml, StandardCharsets.UTF_8);
+        int email = text.indexOf("property=\"email\"");
+        int phone = text.indexOf("property=\"phone\"");
+        assertThat(email).isGreaterThanOrEqualTo(0);
+        assertThat(phone).isGreaterThan(email);
+    }
 }
