@@ -90,13 +90,13 @@ public class GroupCourseDetailView extends StandardDetailView<GroupCourse> {
         migrationsDataGrid.addColumn(row -> row.getFromRevision() == null
                         ? "без закрепления"
                         : row.getFromRevision().getInstanceName())
-                .setHeader("С ревизии")
+                .setHeader("С редакции")
                 .setKey("fromRevisionLabel")
                 .setAutoWidth(true);
         migrationsDataGrid.addColumn(row -> row.getToRevision() == null
                         ? ""
                         : row.getToRevision().getInstanceName())
-                .setHeader("На ревизию")
+                .setHeader("На редакцию")
                 .setKey("toRevisionLabel")
                 .setAutoWidth(true);
     }

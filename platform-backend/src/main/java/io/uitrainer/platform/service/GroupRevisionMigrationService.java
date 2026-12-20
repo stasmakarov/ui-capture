@@ -419,26 +419,26 @@ public class GroupRevisionMigrationService {
 
     private CourseRevision requireTarget(GroupCourse line, CourseRevision targetRevision, boolean forWrite) {
         if (targetRevision == null || targetRevision.getId() == null) {
-            throw new ValidationException("Не задана целевая ревизия");
+            throw new ValidationException("Не задана целевая редакция");
         }
         CourseRevision target = dataManager.unconstrained().load(CourseRevision.class)
                 .id(targetRevision.getId())
                 .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE).add("course", FetchPlan.BASE))
                 .optional()
-                .orElseThrow(() -> new ValidationException("Ревизия не найдена"));
+                .orElseThrow(() -> new ValidationException("Редакция не найдена"));
         if (target.getCourse() == null || line.getCourse() == null
                 || !target.getCourse().getId().equals(line.getCourse().getId())) {
-            throw new ValidationException("Ревизия принадлежит другому курсу");
+            throw new ValidationException("Редакция принадлежит другому курсу");
         }
         if (forWrite && target.getStatus() != CourseRevisionStatus.PUBLISHED) {
-            throw new ConflictException("Перевести группу можно только на опубликованную ревизию");
+            throw new ConflictException("Перевести группу можно только на опубликованную редакцию");
         }
         if (!forWrite && target.getStatus() != CourseRevisionStatus.PUBLISHED
                 && target.getStatus() != CourseRevisionStatus.ARCHIVED) {
-            throw new ValidationException("Сравнивать можно с опубликованной ревизией");
+            throw new ValidationException("Сравнивать можно с опубликованной редакцией");
         }
         if (line.getCourseRevision() != null && target.getId().equals(line.getCourseRevision().getId())) {
-            throw new ValidationException("Группа уже закреплена за этой ревизией");
+            throw new ValidationException("Группа уже закреплена за этой редакцией");
         }
         return target;
     }
@@ -460,7 +460,7 @@ public class GroupRevisionMigrationService {
 
     private void requireWriter() {
         if (!access.isAdmin() && !access.isTrainer()) {
-            throw new AccessException("Перевести группу на новую ревизию может преподаватель");
+            throw new AccessException("Перевести группу на новую редакцию может преподаватель");
         }
     }
 
@@ -477,7 +477,7 @@ public class GroupRevisionMigrationService {
             throw new AccessException("Нет доступа к группе");
         }
         if (write && !access.isTrainer() && !access.isAdmin()) {
-            throw new AccessException("Недостаточно прав для миграции ревизии");
+            throw new AccessException("Недостаточно прав для миграции редакции");
         }
     }
 

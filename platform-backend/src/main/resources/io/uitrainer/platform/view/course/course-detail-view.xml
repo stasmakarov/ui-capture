@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <view xmlns="http://jmix.io/schema/flowui/view"
       title="msg://courseDetailView.title"
-      focusComponent="form">
+      focusComponent="titleField">
     <data>
         <instance id="courseDc"
                   class="io.uitrainer.platform.entity.Course">
@@ -32,17 +32,10 @@
                 </query>
             </loader>
         </collection>
-        <collection id="usersDc" class="io.uitrainer.platform.entity.User">
-            <fetchPlan extends="_instance_name">
-                <property name="username"/>
-                <property name="firstName"/>
-                <property name="lastName"/>
+        <collection id="teachersDc" class="io.uitrainer.platform.view.course.CourseTeacherRow">
+            <fetchPlan extends="_base">
+                <property name="trainer" fetchPlan="_instance_name"/>
             </fetchPlan>
-            <loader id="usersDl">
-                <query>
-                    <![CDATA[select u from User u order by u.username]]>
-                </query>
-            </loader>
         </collection>
     </data>
     <facets>
@@ -53,103 +46,105 @@
         <action id="closeAction" type="detail_close"/>
     </actions>
     <layout>
-        <formLayout id="form" dataContainer="courseDc">
-            <responsiveSteps>
-                <responsiveStep minWidth="0" columns="1"/>
-                <responsiveStep minWidth="40em" columns="2"/>
-            </responsiveSteps>
-            <textField id="titleField" property="title"/>
-            <textField id="codeField" property="code"/>
-            <textArea id="descriptionField" height="9.5em" property="description"/>
-            <entityComboBox id="ownerField" property="owner" itemsContainer="usersDc"/>
-            <radioButtonGroup id="containsSensitiveDataField" property="containsSensitiveData" dataContainer="courseDc"
-                              required="true" colspan="2"/>
-            <radioButtonGroup id="sharingField" property="sharing" dataContainer="courseDc" colspan="2"/>
-            <checkbox id="publicAccessField" property="publicAccess"/>
-        </formLayout>
-        <h4 id="authorsTitle" text="msg://authors"/>
-        <hbox id="coauthorsButtonsPanel" classNames="buttons-panel">
-            <button id="createCoauthorButton" action="coauthorsDataGrid.createAction"/>
-            <button id="removeCoauthorButton" action="coauthorsDataGrid.removeAction"/>
-        </hbox>
-        <dataGrid id="coauthorsDataGrid" dataContainer="coauthorsDc" width="100%" minHeight="8em">
-            <actions>
-                <action id="createAction" type="list_create">
-                    <properties>
-                        <property name="openMode" value="DIALOG"/>
-                    </properties>
-                </action>
-                <action id="removeAction" type="list_remove"/>
-            </actions>
-            <columns>
-                <column property="trainer"/>
-            </columns>
-        </dataGrid>
-        <hbox id="sharedWithButtonsPanel" classNames="buttons-panel">
-            <button id="createSharedButton" action="sharedWithDataGrid.createAction"/>
-            <button id="removeSharedButton" action="sharedWithDataGrid.removeAction"/>
-        </hbox>
-        <dataGrid id="sharedWithDataGrid" dataContainer="sharedWithDc" width="100%" minHeight="8em">
-            <actions>
-                <action id="createAction" type="list_create">
-                    <properties>
-                        <property name="openMode" value="DIALOG"/>
-                    </properties>
-                </action>
-                <action id="removeAction" type="list_remove"/>
-            </actions>
-            <columns>
-                <column property="trainer"/>
-            </columns>
-        </dataGrid>
-        <h4 text="msg://io.uitrainer.platform.entity/Course.lessons"/>
-        <hbox id="lessonsButtonsPanel" classNames="buttons-panel">
-            <button id="recordInStudio" text="msg://recordInStudio" icon="CIRCLE" themeNames="primary"/>
-            <button id="recordInStudioLocal" text="msg://recordInStudioLocal" themeNames="tertiary"/>
-            <button action="lessonsDataGrid.createAction"/>
-            <button action="lessonsDataGrid.editAction"/>
-            <button action="lessonsDataGrid.removeAction"/>
-            <button id="moveUpButton" text="msg://io.uitrainer.platform.view.group/moveUp"/>
-            <button id="moveDownButton" text="msg://io.uitrainer.platform.view.group/moveDown"/>
-        </hbox>
-        <dataGrid id="lessonsDataGrid" dataContainer="lessonsDc" width="100%" minHeight="20em">
-            <actions>
-                <action id="createAction" type="list_create">
-                    <properties>
-                        <property name="openMode" value="DIALOG"/>
-                        <property name="viewId" value="uic_Lesson.edit"/>
-                    </properties>
-                </action>
-                <action id="editAction" type="list_edit">
-                    <properties>
-                        <property name="openMode" value="DIALOG"/>
-                        <property name="viewId" value="uic_Lesson.edit"/>
-                    </properties>
-                </action>
-                <action id="removeAction" type="list_remove"/>
-            </actions>
-            <columns>
-                <column property="sortOrder"/>
-                <column property="title"/>
-                <column property="externalId"/>
-                <column property="sourceSite"/>
-                <column property="status"/>
-                <column property="currentVersion"/>
-            </columns>
-        </dataGrid>
-        <h4 text="msg://revisions"/>
-        <hbox id="revisionsButtonsPanel" classNames="buttons-panel">
-            <button id="createRevisionDraftButton" text="msg://createRevisionDraft" themeNames="primary"/>
-            <button id="publishRevisionButton" text="msg://publishRevision"/>
-            <button id="archiveRevisionButton" text="msg://archiveRevision"/>
-        </hbox>
-        <dataGrid id="revisionsDataGrid" dataContainer="revisionsDc" width="100%" minHeight="12em">
-            <columns>
-                <column property="revisionNumber"/>
-                <column property="publishedAt"/>
-                <column property="notes"/>
-            </columns>
-        </dataGrid>
+        <tabSheet id="courseTabs" width="100%">
+            <tab id="infoTab" label="msg://infoTab">
+                <hbox id="infoColumns" width="100%" spacing="true">
+                    <vbox id="infoLeft" width="100%" padding="false">
+                        <formLayout id="form" dataContainer="courseDc" width="100%">
+                            <responsiveSteps>
+                                <responsiveStep minWidth="0" columns="1"/>
+                            </responsiveSteps>
+                            <textField id="titleField" property="title"/>
+                            <hbox id="codeStatusRow" width="100%" spacing="true" alignItems="END">
+                                <textField id="codeField" property="code" label="msg://io.uitrainer.platform.entity/Course.code" width="100%"/>
+                                <span id="statusBadge"/>
+                            </hbox>
+                            <textArea id="descriptionField" property="description" height="4.5em" minHeight="4.5em"/>
+                            <radioButtonGroup id="containsSensitiveDataField" property="containsSensitiveData"
+                                              dataContainer="courseDc" required="true"
+                                              label="Персональные данные"/>
+                            <checkbox id="publicAccessField" property="publicAccess" required="false"/>
+                        </formLayout>
+                    </vbox>
+                    <vbox id="actionsCard" classNames="uic-course-actions" padding="true" spacing="true" width="22em">
+                        <h4 id="actionsTitle" text="msg://actionsTitle"/>
+                        <button id="publishCourseButton" text="msg://publishCourse" themeNames="primary"/>
+                        <button id="publishUpdateButton" text="msg://publishCourseUpdate" themeNames="primary"/>
+                        <button id="unpublishCourseButton" text="msg://unpublishCourse"/>
+                        <button id="archiveCourseButton" text="msg://archiveCourse" themeNames="error tertiary"/>
+                        <button id="restoreCourseButton" text="msg://restoreCourse" themeNames="primary"/>
+                        <span id="statusHint"/>
+                    </vbox>
+                </hbox>
+            </tab>
+            <tab id="lessonsTab" label="msg://io.uitrainer.platform.entity/Course.lessons">
+                <vbox id="lessonsTabContent" padding="false" width="100%">
+                    <hbox id="lessonsButtonsPanel" classNames="buttons-panel">
+                        <button id="recordInStudio" text="msg://recordInStudio" icon="CIRCLE" themeNames="primary"/>
+                        <button id="recordInStudioLocal" text="msg://recordInStudioLocal" themeNames="tertiary"/>
+                        <button action="lessonsDataGrid.createAction"/>
+                        <button action="lessonsDataGrid.editAction"/>
+                        <button action="lessonsDataGrid.removeAction"/>
+                        <button id="moveUpButton" text="msg://io.uitrainer.platform.view.group/moveUp"/>
+                        <button id="moveDownButton" text="msg://io.uitrainer.platform.view.group/moveDown"/>
+                    </hbox>
+                    <dataGrid id="lessonsDataGrid" dataContainer="lessonsDc" width="100%" minHeight="20em">
+                        <actions>
+                            <action id="createAction" type="list_create">
+                                <properties>
+                                    <property name="openMode" value="DIALOG"/>
+                                    <property name="viewId" value="uic_Lesson.edit"/>
+                                </properties>
+                            </action>
+                            <action id="editAction" type="list_edit">
+                                <properties>
+                                    <property name="openMode" value="DIALOG"/>
+                                    <property name="viewId" value="uic_Lesson.edit"/>
+                                </properties>
+                            </action>
+                            <action id="removeAction" type="list_remove"/>
+                        </actions>
+                        <columns>
+                            <column property="sortOrder"/>
+                            <column property="title"/>
+                            <column property="externalId"/>
+                            <column property="sourceSite"/>
+                            <column property="status"/>
+                            <column property="currentVersion"/>
+                        </columns>
+                    </dataGrid>
+                </vbox>
+            </tab>
+            <tab id="revisionsTab" label="msg://revisions">
+                <vbox id="revisionsTabContent" padding="false" width="100%">
+                    <hbox id="revisionsButtonsPanel" classNames="buttons-panel">
+                        <button id="createRevisionDraftButton" text="msg://createRevisionDraft" themeNames="primary"/>
+                        <button id="editRevisionDraftButton" text="msg://editRevisionDraft"/>
+                        <button id="publishRevisionButton" text="msg://publishRevision"/>
+                        <button id="archiveRevisionButton" text="msg://archiveRevision"/>
+                    </hbox>
+                    <dataGrid id="revisionsDataGrid" dataContainer="revisionsDc" width="100%" minHeight="12em">
+                        <columns>
+                            <column property="revisionNumber"/>
+                            <column property="publishedAt"/>
+                            <column property="notes"/>
+                        </columns>
+                    </dataGrid>
+                </vbox>
+            </tab>
+            <tab id="teachersTab" label="msg://teachersTab">
+                <vbox id="teachersTabContent" padding="false" width="100%">
+                    <checkbox id="availableToAllTeachersField" label="msg://availableToAllTeachers"/>
+                    <hbox id="teachersButtonsPanel" classNames="buttons-panel">
+                        <button id="addTeacherButton" text="msg://addTeacher" themeNames="primary"/>
+                        <button id="removeTeacherButton" text="msg://removeTeacher"/>
+                    </hbox>
+                    <dataGrid id="teachersDataGrid" dataContainer="teachersDc" width="100%" minHeight="16em">
+                        <columns/>
+                    </dataGrid>
+                </vbox>
+            </tab>
+        </tabSheet>
         <hbox id="detailActions">
             <button id="saveAndCloseButton" action="saveCloseAction"/>
             <button id="closeButton" action="closeAction"/>

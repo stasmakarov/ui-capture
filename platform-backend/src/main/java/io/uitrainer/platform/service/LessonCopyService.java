@@ -131,13 +131,19 @@ public class LessonCopyService {
     }
 
     private void assertCanCopy(Lesson lesson) {
+        Course course = lesson.getCourse();
+        if (course != null && course.getStatus() == io.uitrainer.platform.entity.CourseStatus.ARCHIVED) {
+            throw new AccessException(CourseLifecycleService.ARCHIVED_READ_ONLY);
+        }
         if (access.isAdmin()) {
             return;
         }
-        Course course = lesson.getCourse();
         if (course != null) {
             if (!courseAccess.canEdit(course)) {
                 throw new AccessException("Недостаточно прав, чтобы дублировать урок этого курса");
+            }
+            if (course.getStatus() == io.uitrainer.platform.entity.CourseStatus.ARCHIVED) {
+                throw new AccessException(CourseLifecycleService.ARCHIVED_READ_ONLY);
             }
             return;
         }

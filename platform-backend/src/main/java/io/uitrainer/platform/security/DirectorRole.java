@@ -103,7 +103,7 @@ public interface DirectorRole {
     @EntityAttributePolicy(entityClass = GroupRevisionMigration.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void groupRevisionMigration();
 
-    @ViewPolicy(viewIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.TEACHER_COURSES, PlatformViews.COURSE_DETAIL, PlatformViews.COURSE_COAUTHOR_DETAIL, PlatformViews.COURSE_SHARED_WITH_DETAIL, PlatformViews.GROUP_LIST, PlatformViews.GROUP_DETAIL, PlatformViews.GROUP_COURSE_DETAIL, PlatformViews.GROUP_MEMBER_DETAIL, PlatformViews.TRAINER_REPORT, PlatformViews.GROUP_REVISION_MIGRATION})
+    @ViewPolicy(viewIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.TEACHER_COURSES, PlatformViews.COURSE_DETAIL, PlatformViews.COURSE_COAUTHOR_DETAIL, PlatformViews.COURSE_SHARED_WITH_DETAIL, PlatformViews.COURSE_REVISION_DETAIL, PlatformViews.GROUP_LIST, PlatformViews.GROUP_DETAIL, PlatformViews.GROUP_COURSE_DETAIL, PlatformViews.GROUP_MEMBER_DETAIL, PlatformViews.TRAINER_REPORT, PlatformViews.GROUP_REVISION_MIGRATION})
     @MenuPolicy(menuIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.GROUP_LIST, PlatformViews.TRAINER_REPORT})
     void views();
 }

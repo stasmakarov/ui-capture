@@ -156,6 +156,7 @@ class AvailableFromApiTest {
             course.setCode(TestPackages.uniqueId("avl"));
             course.setTitle(title);
             course.setOwner(user("trainer"));
+            course.setStatus(io.uitrainer.platform.entity.CourseStatus.PUBLISHED);
             return dataManager.save(course);
         });
     }

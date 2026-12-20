@@ -78,6 +78,10 @@ public class LessonLifecycleService {
         if (!isAllowedEdge(from, to)) {
             throw new IllegalStateException("Переход " + from + " → " + to + " не предусмотрен жизненным циклом урока");
         }
+        if (lesson.getCourse() != null
+                && lesson.getCourse().getStatus() == io.uitrainer.platform.entity.CourseStatus.ARCHIVED) {
+            throw new AccessException(CourseLifecycleService.ARCHIVED_READ_ONLY);
+        }
         String reason = denialReason(lesson, to);
         if (reason != null) throw new AccessException(reason);
         String text = comment == null ? null : comment.trim();

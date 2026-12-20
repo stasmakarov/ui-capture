@@ -88,6 +88,9 @@ public class LessonImportService {
             if (!courseAccess.canEdit(course)) {
                 throw new AccessException("Курс «" + course.getTitle() + "» недоступен для записи");
             }
+            if (course.getStatus() == io.uitrainer.platform.entity.CourseStatus.ARCHIVED) {
+                throw new AccessException(CourseLifecycleService.ARCHIVED_READ_ONLY);
+            }
             lesson.setCourse(course);
         }
         if (newLesson) {

@@ -2,6 +2,7 @@ package io.uitrainer.platform.view.lesson;
 
 import com.vaadin.flow.component.html.Span;
 import io.uitrainer.platform.entity.CourseRevisionStatus;
+import io.uitrainer.platform.entity.CourseStatus;
 import io.uitrainer.platform.entity.LessonStatus;
 
 import java.time.OffsetDateTime;
@@ -60,6 +61,30 @@ public final class StatusBadges {
             case ARCHIVED -> "badge error";
         };
         span.getElement().setAttribute("theme", theme);
+        return span;
+    }
+
+    public static String courseLabel(CourseStatus status) {
+        if (status == null) {
+            return "Черновик";
+        }
+        return switch (status) {
+            case DRAFT -> "Черновик";
+            case PUBLISHED -> "Опубликован";
+            case ARCHIVED -> "Архив";
+        };
+    }
+
+    public static Span courseBadge(CourseStatus status) {
+        CourseStatus current = status == null ? CourseStatus.DRAFT : status;
+        Span span = new Span(courseLabel(current));
+        String theme = switch (current) {
+            case DRAFT -> "badge";
+            case PUBLISHED -> "badge success";
+            case ARCHIVED -> "badge error";
+        };
+        span.getElement().setAttribute("theme", theme);
+        span.addClassName("uic-status-" + current.getId().toLowerCase());
         return span;
     }
 

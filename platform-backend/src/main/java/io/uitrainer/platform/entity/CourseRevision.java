@@ -159,7 +159,7 @@ public class CourseRevision {
     @InstanceName
     @DependsOnProperties({"revisionNumber", "status"})
     public String getInstanceName() {
-        String label = revisionNumber == null ? "Ревизия" : "v" + revisionNumber;
+        String label = revisionNumber == null ? "Редакция" : "v" + revisionNumber;
         CourseRevisionStatus current = getStatus();
         if (current == CourseRevisionStatus.DRAFT) {
             return label + " · черновик";

@@ -59,6 +59,10 @@ public class LessonEditView extends StandardDetailView<Lesson> {
         if (!courseAccess.canEdit(getEditedEntity().getCourse()) && !entityStates.isNew(getEditedEntity())) {
             setReadOnly(true);
         }
+        if (getEditedEntity().getCourse() != null
+                && getEditedEntity().getCourse().getStatus() == io.uitrainer.platform.entity.CourseStatus.ARCHIVED) {
+            setReadOnly(true);
+        }
     }
 
     private User currentUser() {

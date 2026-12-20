@@ -323,6 +323,7 @@ class PortalRevisionMigrationApiTest {
             course.setTitle(title);
             course.setOwner(user("trainer"));
             course.setContainsSensitiveData(false);
+            course.setStatus(io.uitrainer.platform.entity.CourseStatus.PUBLISHED);
             return dataManager.save(course);
         });
     }

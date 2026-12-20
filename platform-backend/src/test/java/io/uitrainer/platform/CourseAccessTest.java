@@ -609,6 +609,7 @@ class CourseAccessTest {
         course.setTitle(title);
         course.setOwner(owner);
         course.setSharing(CourseSharing.NONE);
+        course.setStatus(io.uitrainer.platform.entity.CourseStatus.PUBLISHED);
         return dataManager.save(course);
     }
 

@@ -46,7 +46,7 @@ public class CourseRevisionImmutability {
                 || !java.util.Objects.equals(stored.getNotes(), revision.getNotes())
                 || !java.util.Objects.equals(stored.getRevisionNumber(), revision.getRevisionNumber())
                 || !java.util.Objects.equals(stored.getPublishedAt(), revision.getPublishedAt())) {
-            throw new ConflictException("Опубликованная ревизия неизменяема");
+            throw new ConflictException("Опубликованная редакция неизменяема");
         }
     }
 
@@ -55,7 +55,7 @@ public class CourseRevisionImmutability {
         CourseRevisionLesson lesson = event.getEntity();
         CourseRevision revision = revisionOf(lesson);
         if (revision != null && revision.getStatus() != CourseRevisionStatus.DRAFT) {
-            throw new ConflictException("Состав ревизии можно менять только в черновике");
+            throw new ConflictException("Состав редакции можно менять только в черновике");
         }
     }
 
@@ -73,7 +73,7 @@ public class CourseRevisionImmutability {
                 .optional()
                 .orElse(null);
         if (revision != null && revision.getStatus() != CourseRevisionStatus.DRAFT) {
-            throw new ConflictException("Состав ревизии можно менять только в черновике");
+            throw new ConflictException("Состав редакции можно менять только в черновике");
         }
     }
 

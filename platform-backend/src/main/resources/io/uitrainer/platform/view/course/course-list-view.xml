@@ -59,7 +59,6 @@
             <columns resizable="true">
                 <column property="title"/>
                 <column property="code"/>
-                <column property="description"/>
                 <column property="owner"/>
                 <column property="publicAccess"/>
             </columns>

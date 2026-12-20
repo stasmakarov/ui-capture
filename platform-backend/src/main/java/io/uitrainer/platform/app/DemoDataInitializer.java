@@ -7,6 +7,7 @@ import io.jmix.securitydata.entity.RoleAssignmentEntity;
 import io.uitrainer.platform.entity.Course;
 import io.uitrainer.platform.entity.CourseCoauthor;
 import io.uitrainer.platform.entity.CourseSharing;
+import io.uitrainer.platform.entity.CourseStatus;
 import io.uitrainer.platform.entity.GroupAccessMode;
 import io.uitrainer.platform.entity.GroupCourse;
 import io.uitrainer.platform.entity.GroupMember;
@@ -84,6 +85,8 @@ public class DemoDataInitializer {
             seedCabinetLessons(trainer, course);
             Course course2 = course(DEMO_COURSE_2_CODE, "Демо-курс 2: следующий в группе", trainer);
             createLessonIfAbsent(trainer, course2, "demo2-published", "Демо: урок второго курса", LessonStatus.PUBLISHED);
+            course = markPublished(course);
+            course2 = markPublished(course2);
             ensureSharing(course, CourseSharing.ALL_TEACHERS);
             ensureCoauthor(course2, trainer2);
             seedDemoGroup(trainer, student, course, course2);
@@ -108,6 +111,20 @@ public class DemoDataInitializer {
                     journal(lesson, LessonStatus.REVIEW, LessonStatus.DRAFT, trainer.getUsername(),
                             "Демо: поправьте формулировку шага", now);
                 });
+    }
+
+    private Course markPublished(Course course) {
+        Course loaded = dataManager.load(Course.class).id(course.getId())
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE).add("owner", FetchPlan.INSTANCE_NAME))
+                .one();
+        if (loaded.getStatus() == CourseStatus.PUBLISHED) {
+            return loaded;
+        }
+        loaded.setStatus(CourseStatus.PUBLISHED);
+        dataManager.save(loaded);
+        return dataManager.load(Course.class).id(course.getId())
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE).add("owner", FetchPlan.INSTANCE_NAME))
+                .one();
     }
 
     private void ensureSharing(Course course, CourseSharing sharing) {

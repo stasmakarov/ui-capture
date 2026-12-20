@@ -67,6 +67,9 @@ public class Course {
     @Column(name = "PUBLIC_ACCESS", nullable = false)
     private Boolean publicAccess = false;
 
+    @Column(name = "STATUS", nullable = false, length = 20)
+    private String status = CourseStatus.DRAFT.getId();
+
     @Composition
     @OnDelete(DeletePolicy.CASCADE)
     @OneToMany(mappedBy = "course")
@@ -100,6 +103,8 @@ public class Course {
     public void setContainsSensitiveData(Boolean containsSensitiveData) { this.containsSensitiveData = containsSensitiveData; }
     public Boolean getPublicAccess() { return publicAccess; }
     public void setPublicAccess(Boolean publicAccess) { this.publicAccess = Boolean.TRUE.equals(publicAccess); }
+    public CourseStatus getStatus() { return status == null ? null : CourseStatus.fromId(status); }
+    public void setStatus(CourseStatus status) { this.status = status == null ? null : status.getId(); }
     public List<CourseCoauthor> getCoauthors() { return coauthors; }
     public void setCoauthors(List<CourseCoauthor> coauthors) { this.coauthors = coauthors; }
     public List<CourseSharedWith> getSharedWith() { return sharedWith; }

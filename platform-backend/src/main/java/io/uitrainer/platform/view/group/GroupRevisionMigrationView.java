@@ -36,7 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Мастер перевода группы на другую опубликованную ревизию курса. */
+/** Мастер перевода группы на другую опубликованную редакцию курса. */
 @Route(value = "group-revision-migration", layout = MainView.class)
 @ViewController(id = PlatformViews.GROUP_REVISION_MIGRATION)
 public class GroupRevisionMigrationView extends StandardView implements BeforeEnterObserver {
@@ -49,7 +49,7 @@ public class GroupRevisionMigrationView extends StandardView implements BeforeEn
     private CurrentUserAccess access;
 
     private final Span currentRevisionLabel = new Span();
-    private final ComboBox<CourseRevision> targetField = new ComboBox<>("Целевая опубликованная ревизия");
+    private final ComboBox<CourseRevision> targetField = new ComboBox<>("Целевая опубликованная редакция");
     private final Grid<LessonRow> lessonGrid = new Grid<>();
     private final ComboBox<LessonRow> updatedLessonField = new ComboBox<>("Обновлённый урок");
     private final Grid<StudentRow> studentGrid = new Grid<>();
@@ -73,7 +73,7 @@ public class GroupRevisionMigrationView extends StandardView implements BeforeEn
 
     @Override
     public String getPageTitle() {
-        return "Перевод на новую ревизию";
+        return "Перевод на новую редакцию";
     }
 
     @Override
@@ -96,9 +96,9 @@ public class GroupRevisionMigrationView extends StandardView implements BeforeEn
     }
 
     private void buildLayout() {
-        H2 title = new H2("Перевод группы на новую ревизию");
+        H2 title = new H2("Перевод группы на новую редакцию");
         title.getStyle().set("margin", "0");
-        Span lead = new Span("Сравните текущий состав с опубликованной ревизией, выберите зачёт или пересдачу "
+        Span lead = new Span("Сравните текущий состав с опубликованной редакцией, выберите зачёт или пересдачу "
                 + "по обновлённым урокам и при необходимости задайте исключения для отдельных учеников.");
         lead.getStyle().set("color", "var(--lumo-secondary-text-color)");
 
@@ -107,7 +107,7 @@ public class GroupRevisionMigrationView extends StandardView implements BeforeEn
         targetField.setItemLabelGenerator(this::revisionLabel);
         targetField.addValueChangeListener(e -> reloadDiff());
 
-        H3 step1 = new H3("1. Выбор ревизии");
+        H3 step1 = new H3("1. Выбор редакции");
         H3 step2 = new H3("2. Решения по урокам");
         H3 step3 = new H3("3. Исключения по ученикам");
 
@@ -169,14 +169,14 @@ public class GroupRevisionMigrationView extends StandardView implements BeforeEn
                     .one();
             CourseRevision pinned = line.getCourseRevision();
             currentRevisionLabel.setText(pinned == null
-                    ? "Сейчас: без закрепления (живая ревизия курса)"
+                    ? "Сейчас: без закрепления (живая редакция курса)"
                     : "Сейчас: " + revisionLabel(pinned));
             List<CourseRevision> targets = migrations.publishedTargets(line);
             targetField.setItems(targets);
             if (!targets.isEmpty()) {
                 targetField.setValue(targets.get(0));
             } else {
-                previewLabel.setText("Нет другой опубликованной ревизии для перевода.");
+                previewLabel.setText("Нет другой опубликованной редакции для перевода.");
                 applyButton.setEnabled(false);
             }
         } catch (RuntimeException ex) {
@@ -313,7 +313,7 @@ public class GroupRevisionMigrationView extends StandardView implements BeforeEn
         if (revision == null) {
             return "—";
         }
-        String label = revision.getRevisionNumber() == null ? "Ревизия" : "v" + revision.getRevisionNumber();
+        String label = revision.getRevisionNumber() == null ? "Редакция" : "v" + revision.getRevisionNumber();
         if (revision.getStatus() != null) {
             label += " · " + switch (revision.getStatus()) {
                 case DRAFT -> "черновик";

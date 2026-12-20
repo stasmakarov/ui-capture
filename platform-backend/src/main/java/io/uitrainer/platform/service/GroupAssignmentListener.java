@@ -6,6 +6,8 @@ import io.jmix.core.FetchPlan;
 import io.jmix.core.event.EntityChangedEvent;
 import io.jmix.core.event.EntitySavingEvent;
 import io.jmix.securitydata.entity.RoleAssignmentEntity;
+import io.uitrainer.platform.entity.Course;
+import io.uitrainer.platform.entity.CourseStatus;
 import io.uitrainer.platform.entity.GroupCourse;
 import io.uitrainer.platform.entity.GroupMember;
 import io.uitrainer.platform.entity.StudyGroup;
@@ -47,6 +49,9 @@ public class GroupAssignmentListener {
         if (!courseAccess.canAssignToGroup(line.getCourse(), group)) {
             throw new ConflictException(courseAccess.unavailableForGroupMessage(line.getCourse()));
         }
+        if (entityStates.isNew(line)) {
+            assertAssignableCourse(line.getCourse());
+        }
         assertOwner(group);
         if (line.getPassScoreOverride() != null
                 && (line.getPassScoreOverride() < 0 || line.getPassScoreOverride() > 100)) {
@@ -65,11 +70,11 @@ public class GroupAssignmentListener {
                     .orElse(line.getCourseRevision());
             if (revision.getCourse() != null && revision.getCourse().getId() != null
                     && !revision.getCourse().getId().equals(line.getCourse().getId())) {
-                throw new ValidationException("Ревизия принадлежит другому курсу");
+                throw new ValidationException("Редакция принадлежит другому курсу");
             }
             if (revision.getStatus() != io.uitrainer.platform.entity.CourseRevisionStatus.PUBLISHED
                     && revision.getStatus() != io.uitrainer.platform.entity.CourseRevisionStatus.ARCHIVED) {
-                throw new ValidationException("Группе можно назначить только опубликованную ревизию");
+                throw new ValidationException("Группе можно назначить только опубликованную редакцию");
             }
         }
     }
@@ -165,6 +170,23 @@ public class GroupAssignmentListener {
                             .add("student", FetchPlan.BASE))
                     .one();
             groupProgress.recalculateStudentInGroup(member.getGroup(), member.getStudent());
+        }
+    }
+
+    private void assertAssignableCourse(Course course) {
+        if (course == null || course.getId() == null) {
+            return;
+        }
+        Course stored = dataManager.unconstrained().load(Course.class)
+                .id(course.getId())
+                .fetchPlan(io.jmix.core.FetchPlan.BASE)
+                .optional()
+                .orElse(course);
+        if (stored.getStatus() == CourseStatus.ARCHIVED) {
+            throw new ConflictException("Архивный курс нельзя назначить группе");
+        }
+        if (stored.getStatus() != CourseStatus.PUBLISHED) {
+            throw new ConflictException("Группе можно назначить только опубликованный курс");
         }
     }
 

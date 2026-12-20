@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.0.xsd">
+  <changeSet id="1" author="ui-capture">
+    <comment>Жизненный цикл курса: DRAFT, PUBLISHED, ARCHIVED. Новые курсы — черновики.</comment>
+    <addColumn tableName="UIC_COURSE">
+      <column name="STATUS" type="VARCHAR(20)" defaultValue="DRAFT">
+        <constraints nullable="false"/>
+      </column>
+    </addColumn>
+  </changeSet>
+  <changeSet id="2" author="ui-capture">
+    <comment>Курсы с хотя бы одной опубликованной редакцией считаются опубликованными.</comment>
+    <sql>
+      UPDATE UIC_COURSE SET STATUS = 'PUBLISHED'
+      WHERE ID IN (SELECT DISTINCT COURSE_ID FROM UIC_COURSE_REVISION WHERE STATUS = 'PUBLISHED')
+    </sql>
+  </changeSet>
+</databaseChangeLog>
