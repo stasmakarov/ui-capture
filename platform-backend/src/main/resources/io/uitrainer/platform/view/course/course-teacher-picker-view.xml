@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<view xmlns="http://jmix.io/schema/flowui/view"
+      title="msg://courseTeacherPickerView.title"
+      focusComponent="trainerField">
+    <data>
+        <collection id="trainersDc" class="io.uitrainer.platform.entity.User">
+            <fetchPlan extends="_instance_name">
+                <property name="username"/>
+                <property name="firstName"/>
+                <property name="lastName"/>
+            </fetchPlan>
+        </collection>
+    </data>
+    <layout>
+        <formLayout id="form">
+            <entityComboBox id="trainerField" itemsContainer="trainersDc" label="msg://teacherColumn" required="true"/>
+        </formLayout>
+        <hbox id="detailActions">
+            <button id="selectButton" text="msg://addTeacher" themeNames="primary"/>
+            <button id="closeButton" text="Закрыть"/>
+        </hbox>
+    </layout>
+</view>

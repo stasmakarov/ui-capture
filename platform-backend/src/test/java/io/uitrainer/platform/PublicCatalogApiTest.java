@@ -111,7 +111,7 @@ class PublicCatalogApiTest {
     }
 
     private Fixture publishedCourse(String prefix, boolean publicAccess, boolean sensitive) {
-        Course course = course(prefix, publicAccess, sensitive);
+        Course course = course(prefix, publicAccess, sensitive, true);
         UUID lessonId = auth.withUser("trainer", () -> {
             String id = TestPackages.uniqueId(prefix);
             UUID created = importService.importPackage(TestPackages.validZip(id, prefix), course.getId(), "test")
@@ -123,13 +123,13 @@ class PublicCatalogApiTest {
     }
 
     private Fixture draftCourse(String prefix, boolean publicAccess) {
-        Course course = course(prefix, publicAccess, false);
+        Course course = course(prefix, publicAccess, false, false);
         UUID lessonId = auth.withUser("trainer", () -> importService.importPackage(
                 TestPackages.validZip(TestPackages.uniqueId(prefix), prefix), course.getId(), "test").lesson().getId());
         return new Fixture(course, lessonId, null);
     }
 
-    private Course course(String prefix, boolean publicAccess, boolean sensitive) {
+    private Course course(String prefix, boolean publicAccess, boolean sensitive, boolean published) {
         return auth.withUser("trainer", () -> {
             Course course = dataManager.create(Course.class);
             course.setCode(TestPackages.uniqueId("pub"));
@@ -137,6 +137,9 @@ class PublicCatalogApiTest {
             course.setOwner(user("trainer"));
             course.setPublicAccess(publicAccess);
             course.setContainsSensitiveData(sensitive);
+            if (published) {
+                course.setStatus(io.uitrainer.platform.entity.CourseStatus.PUBLISHED);
+            }
             return dataManager.save(course);
         });
     }

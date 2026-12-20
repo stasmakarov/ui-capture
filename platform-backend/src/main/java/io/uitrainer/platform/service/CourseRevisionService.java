@@ -134,7 +134,7 @@ public class CourseRevisionService {
         assertCanEdit(draft.getCourse());
         List<CourseRevisionLesson> lessons = lessonsOf(draft.getId());
         if (lessons.isEmpty()) {
-            throw new ValidationException("Нельзя опубликовать ревизию без уроков");
+            throw new ValidationException("Нельзя опубликовать редакцию без уроков");
         }
         if (notes != null) {
             draft.setNotes(notes);
@@ -155,11 +155,11 @@ public class CourseRevisionService {
         CourseRevision loaded = loadRevision(revision.getId());
         assertCanEdit(loaded.getCourse());
         if (loaded.getStatus() != CourseRevisionStatus.PUBLISHED) {
-            throw new ConflictException("Архивировать можно только опубликованную ревизию");
+            throw new ConflictException("Архивировать можно только опубликованную редакцию");
         }
         long pinned = pinnedGroupCount(loaded.getId());
         if (pinned > 0) {
-            throw new ConflictException("Нельзя архивировать ревизию, пока она закреплена за группами");
+            throw new ConflictException("Нельзя архивировать редакцию, пока она закреплена за группами");
         }
         loaded.setStatus(CourseRevisionStatus.ARCHIVED);
         dataManager.save(loaded);
@@ -386,7 +386,7 @@ public class CourseRevisionService {
     private CourseRevision requireDraft(CourseRevision revision) {
         CourseRevision loaded = loadRevision(revision.getId());
         if (loaded.getStatus() != CourseRevisionStatus.DRAFT) {
-            throw new ConflictException("Состав ревизии можно менять только в черновике");
+            throw new ConflictException("Состав редакции можно менять только в черновике");
         }
         return loaded;
     }
@@ -451,11 +451,21 @@ public class CourseRevisionService {
     }
 
     private void assertCanEdit(Course course) {
+        if (course != null && course.getId() != null) {
+            Course stored = dataManager.unconstrained().load(Course.class)
+                    .id(course.getId())
+                    .fetchPlan(FetchPlan.BASE)
+                    .optional()
+                    .orElse(course);
+            if (stored.getStatus() == io.uitrainer.platform.entity.CourseStatus.ARCHIVED) {
+                throw new ConflictException(CourseLifecycleService.ARCHIVED_READ_ONLY);
+            }
+        }
         if (access.isAdmin() || "system".equals(access.username())) {
             return;
         }
         if (!courseAccess.canEdit(course)) {
-            throw new AccessException("Недостаточно прав для изменения ревизии курса");
+            throw new AccessException("Недостаточно прав для изменения редакции курса");
         }
     }
 

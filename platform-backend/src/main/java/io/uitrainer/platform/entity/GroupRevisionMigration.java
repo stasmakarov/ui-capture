@@ -129,6 +129,6 @@ public class GroupRevisionMigration {
     @DependsOnProperties({"migratedAt", "migratedBy"})
     public String getInstanceName() {
         String actor = migratedBy == null ? "" : migratedBy;
-        return actor.isEmpty() ? "Миграция ревизии" : "Миграция · " + actor;
+        return actor.isEmpty() ? "Миграция редакции" : "Миграция · " + actor;
     }
 }

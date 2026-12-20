@@ -80,6 +80,9 @@ public class CourseCatalogService {
     public Map<String, Object> update(UUID id, CourseWrite body) {
         CourseConfidentiality.requireChosen(body == null ? null : body.containsSensitiveData());
         Course course = loadEditable(id);
+        if (course.getStatus() == io.uitrainer.platform.entity.CourseStatus.ARCHIVED) {
+            throw new ConflictException(CourseLifecycleService.ARCHIVED_READ_ONLY);
+        }
         if (body.title() != null) {
             course.setTitle(requiredText(body.title(), "Укажите название курса"));
         }

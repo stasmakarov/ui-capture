@@ -91,7 +91,7 @@
             <button id="removeCourseButton" action="coursesDataGrid.removeAction"/>
             <button id="moveUpButton" text="msg://moveUp"/>
             <button id="moveDownButton" text="msg://moveDown"/>
-            <button id="migrateRevisionButton" text="Перевести на новую ревизию…"/>
+            <button id="migrateRevisionButton" text="Перевести на новую редакцию…"/>
         </hbox>
         <dataGrid id="coursesDataGrid" dataContainer="coursesDc" width="100%" minHeight="10em">
             <actions>

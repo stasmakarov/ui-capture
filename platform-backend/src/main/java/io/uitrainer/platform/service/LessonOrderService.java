@@ -93,6 +93,9 @@ public class LessonOrderService {
         if (!courseAccess.canEdit(course)) {
             throw new AccessDeniedException("entity", "uic_Lesson", "update");
         }
+        if (course.getStatus() == io.uitrainer.platform.entity.CourseStatus.ARCHIVED) {
+            throw new io.uitrainer.platform.service.ConflictException(CourseLifecycleService.ARCHIVED_READ_ONLY);
+        }
     }
 
     private Lesson selectedById(List<Lesson> ordered, Lesson selected) {

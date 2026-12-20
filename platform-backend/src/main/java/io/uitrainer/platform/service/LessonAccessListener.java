@@ -7,6 +7,7 @@ import io.jmix.core.event.EntitySavingEvent;
 import io.jmix.core.security.AccessDeniedException;
 import io.jmix.data.listener.BeforeDeleteEntityListener;
 import io.uitrainer.platform.entity.Course;
+import io.uitrainer.platform.entity.CourseStatus;
 import io.uitrainer.platform.entity.Lesson;
 import io.uitrainer.platform.entity.LessonStatus;
 import io.uitrainer.platform.entity.LessonVersion;
@@ -83,6 +84,8 @@ public class LessonAccessListener implements BeforeDeleteEntityListener<Lesson> 
 
     @Override
     public void onBeforeDelete(Lesson lesson) {
+        Course loadedCourse = courseOf(lesson);
+        assertCourseWritable(loadedCourse);
         if (access.isAdmin()) {
             return;
         }
@@ -117,6 +120,7 @@ public class LessonAccessListener implements BeforeDeleteEntityListener<Lesson> 
         if (!courseAccess.canEdit(course)) {
             throw new AccessDeniedException("entity", "uic_Lesson", "delete");
         }
+        assertCourseWritable(course);
     }
 
     private Lesson storedLesson(UUID lessonId) {
@@ -162,6 +166,7 @@ public class LessonAccessListener implements BeforeDeleteEntityListener<Lesson> 
     }
 
     private void assertCanSave(Lesson lesson, Course course, boolean isNew) {
+        assertCourseWritable(course);
         if (access.isAdmin()) {
             return;
         }
@@ -169,6 +174,20 @@ public class LessonAccessListener implements BeforeDeleteEntityListener<Lesson> 
             return;
         }
         assertCanMutate(lesson, course, isNew);
+    }
+
+    private void assertCourseWritable(Course course) {
+        if (course == null || course.getId() == null) {
+            return;
+        }
+        Course stored = dataManager.unconstrained().load(Course.class)
+                .id(course.getId())
+                .fetchPlan(FetchPlan.BASE)
+                .optional()
+                .orElse(course);
+        if (stored.getStatus() == CourseStatus.ARCHIVED) {
+            throw new ConflictException(CourseLifecycleService.ARCHIVED_READ_ONLY);
+        }
     }
 
     private void assertCanMutate(Lesson lesson, Course course, boolean isNew) {

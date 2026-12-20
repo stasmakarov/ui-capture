@@ -175,6 +175,7 @@ class GroupProgressDeadlineTest {
             course.setCode(TestPackages.uniqueId("due"));
             course.setTitle(title);
             course.setOwner(user("trainer"));
+            course.setStatus(io.uitrainer.platform.entity.CourseStatus.PUBLISHED);
             return dataManager.save(course);
         });
     }

@@ -8,6 +8,7 @@ import io.jmix.core.security.AccessDeniedException;
 import io.uitrainer.platform.entity.Course;
 import io.uitrainer.platform.entity.CourseCoauthor;
 import io.uitrainer.platform.entity.CourseSharedWith;
+import io.uitrainer.platform.entity.CourseStatus;
 import io.uitrainer.platform.entity.User;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -21,11 +22,14 @@ public class CourseAccessListener {
     private final DataManager dataManager;
     private final EntityStates entityStates;
     private final CourseAccessService courseAccess;
+    private final CurrentUserAccess access;
 
-    public CourseAccessListener(DataManager dataManager, EntityStates entityStates, CourseAccessService courseAccess) {
+    public CourseAccessListener(DataManager dataManager, EntityStates entityStates,
+                                CourseAccessService courseAccess, CurrentUserAccess access) {
         this.dataManager = dataManager;
         this.entityStates = entityStates;
         this.courseAccess = courseAccess;
+        this.access = access;
     }
 
     @EventListener
@@ -44,6 +48,13 @@ public class CourseAccessListener {
                 .orElse(null);
         if (stored == null) {
             return;
+        }
+        boolean statusChanged = stored.getStatus() != course.getStatus();
+        if (statusChanged && !CourseLifecycleService.isLifecycleSave() && !"system".equals(access.username())) {
+            throw new ConflictException("Статус курса можно менять только через жизненный цикл");
+        }
+        if (stored.getStatus() == CourseStatus.ARCHIVED && !CourseLifecycleService.isLifecycleSave()) {
+            throw new ConflictException(CourseLifecycleService.ARCHIVED_READ_ONLY);
         }
         boolean sharingChanged = !Objects.equals(stored.getSharing(), course.getSharing());
         boolean ownerChanged = entityStates.isLoaded(course, "owner")
@@ -90,6 +101,16 @@ public class CourseAccessListener {
     private void assertManage(Course course) {
         if (!courseAccess.canManageAccess(course)) {
             throw new AccessDeniedException("entity", "uic_Course", "update");
+        }
+        if (course != null && course.getId() != null) {
+            Course stored = dataManager.unconstrained().load(Course.class)
+                    .id(course.getId())
+                    .fetchPlan(FetchPlan.BASE)
+                    .optional()
+                    .orElse(course);
+            if (stored.getStatus() == CourseStatus.ARCHIVED) {
+                throw new ConflictException(CourseLifecycleService.ARCHIVED_READ_ONLY);
+            }
         }
     }
 

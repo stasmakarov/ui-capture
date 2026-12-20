@@ -7,6 +7,7 @@ import io.jmix.core.FetchPlan;
 import io.jmix.core.FileStorageLocator;
 import io.uitrainer.platform.entity.Course;
 import io.uitrainer.platform.entity.CourseRevision;
+import io.uitrainer.platform.entity.CourseStatus;
 import io.uitrainer.platform.entity.CourseRevisionLesson;
 import io.uitrainer.platform.entity.Lesson;
 import io.uitrainer.platform.entity.LessonAsset;
@@ -48,7 +49,8 @@ public class PublicCatalogService {
 
     public List<Map<String, Object>> listCourses() {
         List<Course> courses = dataManager.unconstrained().load(Course.class)
-                .query("select c from uic_Course c where c.publicAccess = true order by c.title")
+                .query("select c from uic_Course c where c.publicAccess = true and c.status = :st order by c.title")
+                .parameter("st", CourseStatus.PUBLISHED.getId())
                 .fetchPlan(FetchPlan.BASE)
                 .list();
         List<Map<String, Object>> result = new ArrayList<>();
@@ -153,7 +155,8 @@ public class PublicCatalogService {
                 .optional()
                 .orElseThrow(() -> new AccessException("Курс не найден"));
         if (!Boolean.TRUE.equals(course.getPublicAccess())
-                || Boolean.TRUE.equals(course.getContainsSensitiveData())) {
+                || Boolean.TRUE.equals(course.getContainsSensitiveData())
+                || course.getStatus() != CourseStatus.PUBLISHED) {
             throw new AccessException("Курс не найден");
         }
         return course;

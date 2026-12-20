@@ -9,3 +9,9 @@
     border-radius: var(--lumo-border-radius-m);
     background: white;
 }
+.uic-course-actions {
+    border: 1px solid var(--lumo-contrast-20pct);
+    border-radius: var(--lumo-border-radius-m);
+    background: var(--lumo-contrast-5pct);
+    min-width: 18em;
+}

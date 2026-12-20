@@ -146,6 +146,7 @@ class RowLevelSecurityTest {
         course.setCode(TestPackages.uniqueId("course"));
         course.setTitle(title);
         course.setOwner(owner);
+        course.setStatus(io.uitrainer.platform.entity.CourseStatus.PUBLISHED);
         return dataManager.save(course);
     }
 

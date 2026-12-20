@@ -6,12 +6,10 @@ import com.vaadin.flow.router.Route;
 import io.jmix.flowui.component.grid.DataGrid;
 import io.jmix.flowui.kit.action.Action;
 import io.jmix.flowui.kit.component.button.JmixButton;
-import io.jmix.flowui.model.CollectionContainer;
 import io.jmix.flowui.view.DialogMode;
 import io.jmix.flowui.view.LookupComponent;
 import io.jmix.flowui.view.StandardListView;
 import io.jmix.flowui.view.Subscribe;
-import io.jmix.flowui.view.Target;
 import io.jmix.flowui.view.ViewComponent;
 import io.jmix.flowui.view.ViewController;
 import io.jmix.flowui.view.ViewDescriptor;
@@ -19,14 +17,12 @@ import io.uitrainer.platform.entity.Course;
 import io.uitrainer.platform.security.PlatformViews;
 import io.uitrainer.platform.service.CourseAccessService;
 import io.uitrainer.platform.service.CurrentUserAccess;
+import io.uitrainer.platform.view.lesson.StatusBadges;
 import io.uitrainer.platform.view.main.MainView;
 import io.uitrainer.platform.view.studio.StudioLaunch;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 @Route(value = "courses", layout = MainView.class)
 @ViewController(id = PlatformViews.COURSE_LIST)
@@ -43,8 +39,6 @@ public class CourseListView extends StandardListView<Course> {
     private CourseAccessService courseAccess;
 
     @ViewComponent
-    private CollectionContainer<Course> coursesDc;
-    @ViewComponent
     private DataGrid<Course> coursesDataGrid;
     @ViewComponent
     private JmixButton createButton;
@@ -58,7 +52,6 @@ public class CourseListView extends StandardListView<Course> {
     private JmixButton recordInStudioLocal;
 
     private boolean readOnlyHintAdded;
-    private Map<UUID, String> roleByCourse = new HashMap<>();
 
     @Subscribe
     public void onInit(InitEvent event) {
@@ -73,8 +66,10 @@ public class CourseListView extends StandardListView<Course> {
         Action remove = coursesDataGrid.getAction("removeAction");
         if (create != null) create.setVisible(editor);
         if (remove != null) remove.setVisible(editor);
-        refreshRoles();
-        coursesDataGrid.addColumn(c -> roleByCourse.getOrDefault(c.getId(), "")).setHeader("Роль").setKey("accessRole");
+        coursesDataGrid.addComponentColumn(course -> StatusBadges.courseBadge(course.getStatus()))
+                .setHeader("Статус")
+                .setKey("statusBadge")
+                .setAutoWidth(true);
         if (!editor && !readOnlyHintAdded) {
             readOnlyHintAdded = true;
             editButton.setText("Открыть");
@@ -91,7 +86,8 @@ public class CourseListView extends StandardListView<Course> {
         Set<Course> selected = coursesDataGrid.getSelectedItems();
         boolean one = selected.size() == 1;
         Course course = one ? selected.iterator().next() : null;
-        boolean edit = course != null && courseAccess.canEdit(course);
+        boolean edit = course != null && courseAccess.canEdit(course)
+                && course.getStatus() != io.uitrainer.platform.entity.CourseStatus.ARCHIVED;
         boolean manage = course != null && courseAccess.canManageAccess(course);
         recordInStudio.setVisible((access.isTrainer() || access.isAdmin()) && edit);
         recordInStudioLocal.setVisible((access.isTrainer() || access.isAdmin()) && edit);
@@ -113,15 +109,10 @@ public class CourseListView extends StandardListView<Course> {
             Notification.show("Курс недоступен для записи", 4000, Notification.Position.MIDDLE);
             return;
         }
+        if (course.getStatus() == io.uitrainer.platform.entity.CourseStatus.ARCHIVED) {
+            Notification.show("Архивный курс доступен только для чтения", 4000, Notification.Position.MIDDLE);
+            return;
+        }
         studioLaunch.launch(this, forceFallback, course.getId());
-    }
-
-    @Subscribe(id = "coursesDc", target = Target.DATA_CONTAINER)
-    public void onCoursesDcCollectionChange(CollectionContainer.CollectionChangeEvent<Course> event) {
-        refreshRoles();
-    }
-
-    private void refreshRoles() {
-        roleByCourse = courseAccess.roleLabels(coursesDc.getItems());
     }
 }

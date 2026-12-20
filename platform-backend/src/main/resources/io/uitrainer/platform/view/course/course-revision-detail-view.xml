@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<view xmlns="http://jmix.io/schema/flowui/view"
+      title="msg://courseRevisionDetailView.title"
+      focusComponent="notesField">
+    <data>
+        <instance id="revisionDc" class="io.uitrainer.platform.entity.CourseRevision">
+            <fetchPlan extends="_base">
+                <property name="course" fetchPlan="_base"/>
+                <property name="lessons" fetchPlan="_base">
+                    <property name="lessonVersion" fetchPlan="_base">
+                        <property name="lesson" fetchPlan="_base"/>
+                    </property>
+                </property>
+            </fetchPlan>
+            <loader id="revisionDl"/>
+            <collection id="revisionLessonsDc" property="lessons"/>
+        </instance>
+        <collection id="publishedLessonsDc" class="io.uitrainer.platform.entity.Lesson">
+            <fetchPlan extends="_base">
+                <property name="publishedVersion" fetchPlan="_base"/>
+            </fetchPlan>
+            <loader id="publishedLessonsDl">
+                <query>
+                    <![CDATA[select l from uic_Lesson l where l.course.id = :courseId and l.status = 'PUBLISHED' order by l.sortOrder]]>
+                </query>
+            </loader>
+        </collection>
+    </data>
+    <facets>
+        <dataLoadCoordinator auto="true"/>
+    </facets>
+    <actions>
+        <action id="saveCloseAction" type="detail_saveClose"/>
+        <action id="closeAction" type="detail_close"/>
+    </actions>
+    <layout>
+        <formLayout id="form" dataContainer="revisionDc">
+            <textField id="revisionNumberField" property="revisionNumber" readOnly="true"/>
+            <textField id="statusField" property="status" readOnly="true"/>
+            <textArea id="notesField" property="notes" height="4.5em"/>
+        </formLayout>
+        <hbox id="revisionLessonButtons" classNames="buttons-panel">
+            <comboBox id="lessonToAddField" width="24em"/>
+            <button id="addLessonButton" text="msg://addRevisionLesson" themeNames="primary"/>
+            <button id="removeLessonButton" text="msg://removeRevisionLesson"/>
+        </hbox>
+        <dataGrid id="revisionLessonsDataGrid" dataContainer="revisionLessonsDc" width="100%" minHeight="16em">
+            <columns>
+                <column property="sortOrder" editable="true"/>
+                <column property="lessonVersion"/>
+                <column property="required" editable="true"/>
+                <column property="passScoreOverride" editable="true"/>
+            </columns>
+        </dataGrid>
+        <hbox id="detailActions">
+            <button id="saveAndCloseButton" action="saveCloseAction"/>
+            <button id="closeButton" action="closeAction"/>
+        </hbox>
+    </layout>
+</view>
