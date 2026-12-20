@@ -1,20 +1,94 @@
-.jmix-login-main-layout {
-    background: var(--lumo-contrast-5pct);
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap");
+
+html {
+    --uic-petrol-900: #182931;
+    --uic-petrol-800: #1E414F;
+    --uic-petrol-950: #132229;
+    --uic-accent: #00A59C;
+    --uic-accent-hover: #008982;
+    --uic-accent-soft: #E6F7F6;
+    --uic-danger: #E5483A;
+    --uic-canvas: #F4F7F8;
+    --uic-surface: #FFFFFF;
+    --uic-border: #DCE5E9;
+    --uic-muted: #5A707A;
+    --uic-header-height: 60px;
+    --uic-focus-ring: 0 0 0 3px rgba(0, 165, 156, 0.14);
+
+    --lumo-primary-color: #00A59C;
+    --lumo-primary-color-50pct: rgba(0, 165, 156, 0.5);
+    --lumo-primary-color-10pct: #E6F7F6;
+    --lumo-primary-text-color: #008982;
+    --lumo-error-color: #E5483A;
+    --lumo-error-color-50pct: rgba(229, 72, 58, 0.5);
+    --lumo-error-color-10pct: rgba(229, 72, 58, 0.1);
+    --lumo-error-text-color: #C5362A;
+    --lumo-success-color: #00A59C;
+    --lumo-success-text-color: #008982;
+    --lumo-success-color-10pct: #E6F7F6;
+    --lumo-base-color: #FFFFFF;
+    --lumo-body-text-color: #182931;
+    --lumo-header-text-color: #182931;
+    --lumo-secondary-text-color: #5A707A;
+    --lumo-tertiary-text-color: #7A9099;
+    --lumo-disabled-text-color: #8AA0A8;
+    --lumo-contrast-5pct: #F4F7F8;
+    --lumo-contrast-10pct: #DCE5E9;
+    --lumo-contrast-20pct: #C5D3D9;
+    --lumo-contrast-30pct: #A8BCC4;
+    --lumo-contrast-40pct: #8AA0A8;
+    --lumo-contrast-50pct: #5A707A;
+    --lumo-contrast-60pct: #4A606A;
+    --lumo-contrast-70pct: #334850;
+    --lumo-contrast-80pct: #243840;
+    --lumo-contrast-90pct: #182931;
+    --lumo-font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --lumo-font-family-monospace: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --lumo-border-radius-s: 8px;
+    --lumo-border-radius-m: 10px;
+    --lumo-border-radius-l: 12px;
+    --lumo-box-shadow-xs: 0 1px 2px rgba(24, 41, 49, 0.04);
+    --lumo-box-shadow-s: 0 1px 2px rgba(24, 41, 49, 0.05), 0 8px 24px rgba(24, 41, 49, 0.04);
+    --lumo-box-shadow-m: 0 8px 28px rgba(24, 41, 49, 0.08);
+    --lumo-box-shadow-l: 0 16px 40px rgba(24, 41, 49, 0.12);
+
+    --menu-item-active-bg-color: rgba(0, 165, 156, 0.16);
+    --menu-item-active-color: #FFFFFF;
+    --menu-item-hover-bg-color: rgba(255, 255, 255, 0.08);
+    --menu-item-hover-color: #FFFFFF;
+    --menu-group-item-color: #7ED9D3;
+    --active-menu-item-border-color: #00A59C;
+    --menu-subitems-guide-line-color: rgba(255, 255, 255, 0.16);
+    --side-menu-bg-color: #1E414F;
+    --side-menu-bg-gradient-top-color: #182931;
+    --side-menu-bg-gradient-bottom-color: #1E414F;
 }
-.uic-token-plain {
-    font-family: var(--lumo-font-family-monospace, monospace);
+
+html, body {
+    background: var(--uic-canvas);
+    color: var(--lumo-body-text-color);
+    font-family: var(--lumo-font-family);
 }
+
+.uic-token-plain,
+.uic-mono {
+    font-family: var(--lumo-font-family-monospace);
+}
+
 .uic-preview-frame {
-    border: 1px solid var(--lumo-contrast-20pct);
-    border-radius: var(--lumo-border-radius-m);
+    border: 1px solid var(--uic-border);
+    border-radius: 12px;
     background: white;
 }
+
 .uic-course-actions {
-    border: 1px solid var(--lumo-contrast-20pct);
-    border-radius: var(--lumo-border-radius-m);
-    background: var(--lumo-contrast-5pct);
+    border: 1px solid var(--uic-border);
+    border-radius: 12px;
+    background: var(--uic-surface);
     min-width: 18em;
+    box-shadow: var(--lumo-box-shadow-xs);
 }
+
 .import-status-new {
     background: var(--lumo-success-color-10pct);
 }
@@ -26,4 +100,603 @@
 }
 .import-status-error {
     background: var(--lumo-error-color-10pct);
+}
+
+/* ---------- MainView / AppLayout ---------- */
+
+vaadin-app-layout {
+    background: var(--uic-canvas);
+}
+
+vaadin-app-layout::part(navbar) {
+    background: var(--uic-surface);
+    border-bottom: 1px solid var(--uic-border);
+    box-shadow: none;
+    min-height: var(--uic-header-height);
+}
+
+vaadin-app-layout::part(drawer) {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 12px 0 12px 12px;
+}
+
+vaadin-app-layout::part(content) {
+    background: var(--uic-canvas);
+}
+
+.jmix-main-view-header {
+    box-sizing: border-box;
+    display: flex;
+    height: var(--uic-header-height);
+    align-items: center;
+    width: 100%;
+    gap: 8px;
+    padding: 0 16px 0 8px;
+    background: var(--uic-surface);
+}
+
+.jmix-main-view-drawer-toggle {
+    color: var(--uic-muted);
+}
+
+.jmix-main-view-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--uic-petrol-900);
+    letter-spacing: -0.01em;
+}
+
+.uic-header-pills {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.uic-header-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--uic-border);
+    background: var(--uic-canvas);
+    color: var(--uic-petrol-900);
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.uic-header-pill:hover {
+    border-color: var(--uic-accent);
+    color: var(--uic-accent-hover);
+    background: var(--uic-accent-soft);
+    text-decoration: none;
+}
+
+.jmix-main-view-header jmix-user-menu,
+.jmix-main-view-header [class*="user-menu"] {
+    margin-left: 4px;
+}
+
+.jmix-main-view-section {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    max-height: 100%;
+    min-height: 100%;
+    background-color: var(--side-menu-bg-color);
+    background-image: linear-gradient(
+            180deg,
+            var(--side-menu-bg-gradient-top-color) 0%,
+            var(--side-menu-bg-gradient-bottom-color) 100%);
+    border-radius: 20px;
+    border: none;
+    overflow: hidden;
+    --lumo-header-text-color: #fff;
+    --lumo-body-text-color: #fff;
+    --lumo-secondary-text-color: rgba(255, 255, 255, 0.72);
+    --lumo-primary-contrast-color: #fff;
+}
+
+.jmix-main-view-application-title {
+    display: flex;
+    align-items: center;
+    min-height: 72px;
+    margin: 0;
+    padding: 16px 16px 8px;
+    font-size: 15px;
+}
+
+.uic-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    color: #fff;
+    text-decoration: none;
+}
+
+.uic-brand:hover {
+    text-decoration: none;
+    color: #fff;
+}
+
+.uic-brand-logo {
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    display: block;
+}
+
+.uic-brand-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.2;
+}
+
+.uic-brand-name {
+    color: #fff;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.uic-brand-subtitle {
+    color: rgba(255, 255, 255, 0.68);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.jmix-main-view-application-title-base-link {
+    color: #fff;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    text-decoration: none;
+}
+
+.jmix-main-view-application-title-base-link:hover {
+    text-decoration: none;
+}
+
+.jmix-main-view-navigation {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    overflow: auto;
+    padding: 4px 10px 12px;
+}
+
+.uic-app-menu,
+.jmix-list-menu.uic-app-menu {
+    width: 100%;
+}
+
+.jmix-list-menu.uic-app-menu .jmix-menu-item,
+.jmix-list-menu.uic-app-menu .jmix-menubar-item > vaadin-details-summary {
+    color: rgba(255, 255, 255, 0.88);
+}
+
+.jmix-list-menu.uic-app-menu .jmix-menu-item {
+    padding: 0.42em 0.7em;
+    border-radius: 10px;
+    margin: 1px 0;
+}
+
+.jmix-list-menu.uic-app-menu .jmix-menu-item:hover {
+    background-color: var(--menu-item-hover-bg-color);
+    color: var(--menu-item-hover-color);
+}
+
+.jmix-list-menu.uic-app-menu .jmix-menubar-item {
+    padding: 0;
+    margin-top: 10px;
+}
+
+.jmix-list-menu.uic-app-menu .jmix-menubar-item::part(content) {
+    padding: 0;
+}
+
+.jmix-list-menu.uic-app-menu .jmix-menubar-item > vaadin-details-summary {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--menu-group-item-color);
+    padding: 8px 10px 4px;
+    min-height: auto;
+}
+
+.jmix-list-menu.uic-app-menu .jmix-menubar-item > vaadin-details-summary:hover {
+    background: transparent;
+    color: #A8EBE6;
+}
+
+.jmix-list-menu.uic-app-menu .jmix-menubar-item > vaadin-details-summary::part(toggle) {
+    color: var(--menu-group-item-color);
+}
+
+.jmix-list-menu.uic-app-menu .jmix-menubar-item .menubar-list {
+    margin-inline-start: 8px;
+    padding-inline-start: 8px;
+    border-inline-start: 1px solid var(--menu-subitems-guide-line-color);
+}
+
+.jmix-list-menu.uic-app-menu a.jmix-menu-item[highlight] {
+    background-color: var(--menu-item-active-bg-color);
+    color: var(--menu-item-active-color);
+    box-shadow: inset 3px 0 0 var(--active-menu-item-border-color);
+}
+
+.jmix-list-menu.uic-app-menu a.jmix-menu-item[highlight] .link-text {
+    font-weight: 600;
+}
+
+.jmix-list-menu.uic-app-menu a.jmix-menu-item[highlight] .prefix-component,
+.jmix-list-menu.uic-app-menu a.jmix-menu-item[highlight] vaadin-icon {
+    color: var(--active-menu-item-border-color);
+}
+
+.jmix-list-menu.uic-app-menu a.jmix-menu-item .link-text,
+.jmix-list-menu.uic-app-menu .jmix-menubar-item .menubar-summary {
+    font-weight: 500;
+}
+
+.uic-user-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 12px 14px;
+    padding: 10px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    min-width: 0;
+}
+
+.uic-user-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: #00A59C;
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    flex: 0 0 36px;
+}
+
+.uic-user-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.uic-user-name {
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.uic-user-login {
+    color: rgba(255, 255, 255, 0.66);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.uic-user-logout {
+    color: rgba(255, 255, 255, 0.82) !important;
+    min-width: 32px;
+}
+
+/* ---------- Work surfaces ---------- */
+
+.jmix-main-view vaadin-vertical-layout,
+.jmix-main-view vaadin-horizontal-layout {
+    --_lumo-item-gap: 12px;
+}
+
+vaadin-grid {
+    background: var(--uic-surface);
+    border: 1px solid var(--uic-border);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+vaadin-tabs {
+    box-shadow: inset 0 -1px 0 var(--uic-border);
+}
+
+.uic-status-badge,
+[theme~="badge"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 999px;
+    padding: 0.15em 0.7em 0.15em 0.55em;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.uic-status-badge::before,
+[theme~="badge"]::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    flex: 0 0 7px;
+}
+
+.uic-status-draft,
+.uic-status-created,
+.uic-status-pending,
+.uic-status-none {
+    background: #EEF2F4 !important;
+    color: #5A707A !important;
+}
+
+.uic-status-review,
+.uic-status-started {
+    background: #FFF4E5 !important;
+    color: #B86E00 !important;
+}
+
+.uic-status-published,
+.uic-status-active,
+.uic-status-approved,
+.uic-status-completed {
+    background: #E6F7F6 !important;
+    color: #008982 !important;
+}
+
+.uic-status-archived,
+.uic-status-closed,
+.uic-status-overdue {
+    background: #FDECEA !important;
+    color: #C5362A !important;
+}
+
+/* ---------- Login split screen ---------- */
+
+.uic-login-page,
+.jmix-login-main-layout {
+    background: #FFFFFF;
+    min-height: 100vh;
+    width: 100%;
+    padding: 0 !important;
+}
+
+.uic-login-shell {
+    width: 100%;
+    min-height: 100vh;
+    display: flex;
+    align-items: stretch;
+    background: #FFFFFF;
+}
+
+.uic-login-art {
+    box-sizing: border-box;
+    width: 54%;
+    min-height: calc(100vh - 32px);
+    margin: 16px 0 16px 16px;
+    border-radius: 20px;
+    padding: 28px 32px;
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background-color: #132229;
+    background-image:
+            linear-gradient(180deg, rgba(19, 34, 41, 0.78) 0%, rgba(19, 34, 41, 0.18) 28%, rgba(19, 34, 41, 0.12) 58%, rgba(19, 34, 41, 0.82) 100%),
+            url("./images/login-hero-artwork.jpg"),
+            linear-gradient(160deg, #132229 0%, #1E414F 100%);
+    background-size: cover;
+    background-position: center;
+    overflow: hidden;
+}
+
+.uic-login-art-top {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.uic-login-art-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.uic-login-art-brand .uic-brand-name,
+.uic-login-art-brand .uic-brand-subtitle {
+    color: #fff;
+}
+
+.uic-login-glass-pill {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(10px);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.uic-login-art-bottom {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 34em;
+}
+
+.uic-login-art-title {
+    margin: 0;
+    color: #fff;
+    font-size: 32px;
+    line-height: 1.2;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.uic-login-art-lead {
+    margin: 0;
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 15px;
+    line-height: 1.5;
+}
+
+.uic-login-art-points {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.uic-login-art-point {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-size: 13px;
+}
+
+.uic-login-art-point::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #00A59C;
+}
+
+.uic-login-panel {
+    width: 46%;
+    min-height: 100vh;
+    background: #FFFFFF;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 32px 20px;
+    box-sizing: border-box;
+}
+
+.uic-login-panel-top {
+    width: 100%;
+    display: flex;
+    justify-content: flex-end;
+}
+
+.uic-login-open-courses {
+    display: inline-flex;
+    align-items: center;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 999px !important;
+    border: 1px solid var(--uic-border);
+    color: var(--uic-petrol-900) !important;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+    background: #fff !important;
+}
+
+.uic-login-open-courses:hover {
+    border-color: var(--uic-accent);
+    color: var(--uic-accent-hover);
+    background: var(--uic-accent-soft);
+    text-decoration: none;
+}
+
+.uic-login-form-wrap {
+    width: min(100%, 380px);
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+}
+
+.uic-login-form-wrap jmix-login-form,
+.uic-login-form-wrap vaadin-login-form {
+    width: 100%;
+}
+
+.uic-login-courses-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    width: 100%;
+    height: auto;
+    padding: 14px 16px;
+    border: 1px solid var(--uic-border) !important;
+    border-radius: 12px !important;
+    background: var(--uic-canvas) !important;
+    text-decoration: none;
+    color: var(--uic-petrol-900) !important;
+    white-space: normal;
+    text-align: left;
+}
+
+.uic-login-courses-card:hover {
+    border-color: var(--uic-accent);
+    background: var(--uic-accent-soft);
+    text-decoration: none;
+}
+
+.uic-login-courses-card-title {
+    font-weight: 600;
+    color: var(--uic-petrol-900);
+}
+
+.uic-login-courses-card-text {
+    color: var(--uic-muted);
+    font-size: 13px;
+}
+
+.uic-login-footer {
+    color: var(--uic-muted);
+    font-size: 12px;
+    margin-top: auto;
+    padding-top: 16px;
+}
+
+.uic-login-demo-hint {
+    color: var(--uic-muted);
+    font-size: 13px;
+    text-align: center;
+}
+
+@media (max-width: 960px) {
+    .uic-login-art {
+        display: none;
+    }
+
+    .uic-login-panel {
+        width: 100%;
+        padding: 20px 16px;
+    }
 }

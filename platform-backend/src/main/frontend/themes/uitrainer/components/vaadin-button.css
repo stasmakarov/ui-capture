@@ -1,0 +1,26 @@
+:host {
+    border-radius: 10px;
+    font-weight: 600;
+    font-family: var(--lumo-font-family);
+}
+
+:host([theme~="primary"]) {
+    background-color: #00A59C;
+    color: #FFFFFF;
+}
+
+:host([theme~="primary"]:hover:not([disabled])) {
+    background-color: #008982;
+}
+
+:host([theme~="primary"]:focus-visible) {
+    box-shadow: 0 0 0 3px rgba(0, 165, 156, 0.14);
+}
+
+:host([theme~="error"][theme~="primary"]) {
+    background-color: #E5483A;
+}
+
+:host([theme~="tertiary"]) {
+    color: #008982;
+}

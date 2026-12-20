@@ -1,0 +1,13 @@
+:host {
+    font-family: var(--lumo-font-family);
+    color: #182931;
+}
+
+:host([checked]) [part="checkbox"] {
+    background: #00A59C;
+    border-color: #00A59C;
+}
+
+:host([focus-ring]) [part="checkbox"] {
+    box-shadow: 0 0 0 3px rgba(0, 165, 156, 0.14);
+}

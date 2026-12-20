@@ -1,0 +1,17 @@
+[part="form"] {
+    width: 100%;
+    padding: 0;
+    box-shadow: none;
+    background: transparent;
+}
+
+[part="form-title"] {
+    color: #182931;
+    font-size: 24px;
+    font-weight: 700;
+    text-align: left;
+}
+
+[part="footer"] {
+    display: none;
+}

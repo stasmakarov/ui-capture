@@ -14,6 +14,7 @@
                               themeNames="contrast"
                               ariaLabel="msg://drawerToggle.ariaLabel"/>
                 <h1 id="viewTitle" classNames="jmix-main-view-title"/>
+                <hbox id="headerPills" classNames="uic-header-pills" padding="false" spacing="false"/>
                 <userMenu id="userMenu" themeNames="tertiary" classNames="ms-auto me-m">
                     <items>
                         <actionItem id="changePasswordItem" ref="changePasswordAction" themeNames="non-checkable"/>
@@ -31,17 +32,17 @@
         <drawerLayout>
             <section id="section" classNames="jmix-main-view-section">
                 <h2 id="applicationTitle" classNames="jmix-main-view-application-title">
-                    <anchor id="baseLink" href="." text="msg://applicationTitle.text"
-                            classNames="jmix-main-view-application-title-base-link"/>
+                    <anchor id="baseLink" href="." classNames="jmix-main-view-application-title-base-link uic-brand"/>
                 </h2>
                 <nav id="navigation" classNames="jmix-main-view-navigation" ariaLabel="msg://navigation.ariaLabel">
-                    <listMenu id="menu"/>
+                    <listMenu id="menu" classNames="uic-app-menu"/>
                 </nav>
+                <hbox id="userCard" classNames="uic-user-card" padding="false" spacing="false"/>
             </section>
         </drawerLayout>
         <initialLayout>
             <vbox padding="true">
-                <h3 text="uitrainer"/>
+                <h3 text="Тренажёр FinXXI"/>
                 <span text="Кабинет открывается после входа. Если роль не назначена, попросите администратора её выдать."/>
             </vbox>
         </initialLayout>

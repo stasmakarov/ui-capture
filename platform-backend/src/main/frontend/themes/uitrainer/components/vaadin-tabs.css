@@ -1,0 +1,7 @@
+:host {
+    font-family: var(--lumo-font-family);
+}
+
+:host::before {
+    background-color: #DCE5E9;
+}

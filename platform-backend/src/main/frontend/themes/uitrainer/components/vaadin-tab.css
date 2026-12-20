@@ -1,0 +1,21 @@
+:host {
+    font-family: var(--lumo-font-family);
+    color: #5A707A;
+    font-weight: 500;
+}
+
+:host([selected]) {
+    color: #008982;
+    font-weight: 600;
+}
+
+:host::before,
+:host::after {
+    background-color: #00A59C;
+}
+
+:host([selected])::before,
+:host([selected])::after {
+    background-color: #00A59C;
+    height: 2px;
+}
