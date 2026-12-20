@@ -32,7 +32,7 @@ public interface DirectorRole {
     String CODE = "director";
 
     @EntityPolicy(entityClass = User.class, actions = EntityPolicyAction.READ)
-    @EntityAttributePolicy(entityClass = User.class, attributes = {"id", "version", "username", "firstName", "lastName", "email", "active", "timeZoneId"}, action = EntityAttributePolicyAction.VIEW)
+    @EntityAttributePolicy(entityClass = User.class, attributes = {"id", "version", "username", "firstName", "lastName", "email", "phone", "active", "timeZoneId"}, action = EntityAttributePolicyAction.VIEW)
     void user();
 
     @EntityPolicy(entityClass = RoleAssignmentEntity.class, actions = EntityPolicyAction.READ)
