@@ -2,24 +2,58 @@
 <view xmlns="http://jmix.io/schema/flowui/view"
       focusComponent="login"
       title="msg://LoginView.title">
-    <layout justifyContent="CENTER" alignItems="CENTER" classNames="jmix-login-main-layout">
-        <loginForm id="login"
-                   rememberMeVisible="true"
-                   forgotPasswordButtonVisible="false">
-            <form title="msg://loginForm.headerTitle"
-                  username="msg://loginForm.username"
-                  password="msg://loginForm.password"
-                  rememberMe="msg://loginForm.rememberMe"
-                  submit="msg://loginForm.submit"
-                  forgotPassword="msg://loginForm.forgotPassword"/>
-            <errorMessage title="msg://loginForm.errorTitle"
-                          message="msg://loginForm.badCredentials"
-                          username="msg://loginForm.errorUsername"
-                          password="msg://loginForm.errorPassword"/>
-        </loginForm>
-        <span id="demoHint"
-              text="Демо: admin, reviewer, trainer, student (пароль = логин)"
-              classNames="text-secondary"
-              visible="false"/>
+    <layout classNames="jmix-login-main-layout uic-login-page" padding="false" spacing="false">
+        <hbox id="loginShell" classNames="uic-login-shell" width="100%" padding="false" spacing="false">
+            <vbox id="loginArt" classNames="uic-login-art" padding="false" spacing="false">
+                <vbox id="loginArtTop" classNames="uic-login-art-top" padding="false" spacing="false">
+                    <hbox id="loginArtBrand" classNames="uic-login-art-brand uic-brand" padding="false" spacing="false">
+                        <span id="loginArtLogo"/>
+                        <vbox classNames="uic-brand-copy" padding="false" spacing="false">
+                            <span classNames="uic-brand-name" text="Тренажёр FinXXI"/>
+                            <span classNames="uic-brand-subtitle" text="Платформа обучения"/>
+                        </vbox>
+                    </hbox>
+                    <span classNames="uic-login-glass-pill" text="Интерактивная практика"/>
+                </vbox>
+                <vbox id="loginArtBottom" classNames="uic-login-art-bottom" padding="false" spacing="false">
+                    <h2 classNames="uic-login-art-title" text="Осваивайте реальные интерфейсы на практике и без риска"/>
+                    <span classNames="uic-login-art-lead"
+                          text="Записывайте рабочие экраны, собирайте сценарии и проверяйте шаги автоматически — без доступа к боевой системе."/>
+                    <hbox classNames="uic-login-art-points" padding="false" spacing="false">
+                        <span classNames="uic-login-art-point" text="Пошаговые сценарии"/>
+                        <span classNames="uic-login-art-point" text="Автопроверка шагов"/>
+                        <span classNames="uic-login-art-point" text="Курсы и группы"/>
+                    </hbox>
+                </vbox>
+            </vbox>
+            <vbox id="loginPanel" classNames="uic-login-panel" padding="false" spacing="false">
+                <hbox id="loginPanelTop" classNames="uic-login-panel-top" padding="false" spacing="false">
+                    <button id="openCoursesLink" classNames="uic-login-open-courses" text="Открытые курсы ↗" themeNames="tertiary" visible="false"/>
+                </hbox>
+                <vbox id="loginFormWrap" classNames="uic-login-form-wrap" padding="false" spacing="false">
+                    <loginForm id="login"
+                               rememberMeVisible="true"
+                               forgotPasswordButtonVisible="false">
+                        <form title="msg://loginForm.headerTitle"
+                              username="msg://loginForm.username"
+                              password="msg://loginForm.password"
+                              rememberMe="msg://loginForm.rememberMe"
+                              submit="msg://loginForm.submit"
+                              forgotPassword="msg://loginForm.forgotPassword"/>
+                        <errorMessage title="msg://loginForm.errorTitle"
+                                      message="msg://loginForm.badCredentials"
+                                      username="msg://loginForm.errorUsername"
+                                      password="msg://loginForm.errorPassword"/>
+                    </loginForm>
+                    <span id="demoHint"
+                          text="Демо: admin, reviewer, trainer, student (пароль = логин)"
+                          classNames="text-secondary uic-login-demo-hint"
+                          visible="false"/>
+                    <button id="openCoursesCard" classNames="uic-login-courses-card" themeNames="tertiary" visible="false"
+                            text="Открытые курсы"/>
+                </vbox>
+                <span id="loginFooter" classNames="uic-login-footer" text="© 2026 FinXXI"/>
+            </vbox>
+        </hbox>
     </layout>
 </view>

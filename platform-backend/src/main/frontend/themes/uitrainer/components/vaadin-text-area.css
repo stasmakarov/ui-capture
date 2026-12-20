@@ -1,0 +1,20 @@
+:host {
+    font-family: var(--lumo-font-family);
+}
+
+[part="input-field"] {
+    background: #FFFFFF !important;
+    border: 1px solid #DCE5E9;
+    border-radius: 10px;
+    box-shadow: none;
+}
+
+:host([focused]) [part="input-field"] {
+    border-color: #00A59C;
+    box-shadow: 0 0 0 3px rgba(0, 165, 156, 0.14);
+}
+
+[part="label"] {
+    color: #5A707A;
+    font-weight: 500;
+}

@@ -1,0 +1,15 @@
+[part="overlay"] {
+    border-radius: 12px;
+    border: 1px solid #DCE5E9;
+    box-shadow: 0 16px 40px rgba(24, 41, 49, 0.12);
+    background: #FFFFFF;
+}
+
+[part="header"] {
+    color: #182931;
+    font-weight: 600;
+}
+
+[part="backdrop"] {
+    background: rgba(24, 41, 49, 0.36);
+}

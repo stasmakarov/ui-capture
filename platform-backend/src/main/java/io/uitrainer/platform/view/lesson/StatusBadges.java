@@ -44,6 +44,7 @@ public final class StatusBadges {
             case ARCHIVED -> "badge error";
         };
         span.getElement().setAttribute("theme", theme);
+        span.addClassName("uic-status-badge");
         span.addClassName("uic-status-" + (status == null ? "none" : status.getId().toLowerCase()));
         return span;
     }
@@ -61,6 +62,8 @@ public final class StatusBadges {
             case ARCHIVED -> "badge error";
         };
         span.getElement().setAttribute("theme", theme);
+        span.addClassName("uic-status-badge");
+        span.addClassName("uic-status-" + (status == null ? "draft" : status.getId().toLowerCase()));
         return span;
     }
 
@@ -84,6 +87,27 @@ public final class StatusBadges {
             case ARCHIVED -> "badge error";
         };
         span.getElement().setAttribute("theme", theme);
+        span.addClassName("uic-status-badge");
+        span.addClassName("uic-status-" + current.getId().toLowerCase());
+        return span;
+    }
+
+    public static Span groupBadge(io.uitrainer.platform.entity.GroupStatus status) {
+        io.uitrainer.platform.entity.GroupStatus current = status == null
+                ? io.uitrainer.platform.entity.GroupStatus.CREATED : status;
+        String label = switch (current) {
+            case CREATED -> "Создана";
+            case ACTIVE -> "Активна";
+            case CLOSED -> "Закрыта";
+        };
+        Span span = new Span(label);
+        String theme = switch (current) {
+            case CREATED -> "badge";
+            case ACTIVE -> "badge success";
+            case CLOSED -> "badge error";
+        };
+        span.getElement().setAttribute("theme", theme);
+        span.addClassName("uic-status-badge");
         span.addClassName("uic-status-" + current.getId().toLowerCase());
         return span;
     }

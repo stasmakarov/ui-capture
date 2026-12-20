@@ -352,7 +352,7 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
         groups.setWidthFull();
         groups.setMinHeight("12em");
         groups.addColumn(row -> row.group().getName()).setHeader("Группа").setFlexGrow(2);
-        groups.addColumn(row -> row.group().getStatus() == null ? "" : statusLabel(row.group().getStatus())).setHeader("Статус").setFlexGrow(1);
+        groups.addComponentColumn(row -> StatusBadges.groupBadge(row.group().getStatus())).setHeader("Статус").setFlexGrow(1);
         groups.addColumn(GroupProgressService.GroupSummary::members).setHeader("Ученики").setWidth("8em").setFlexGrow(0);
         groups.addColumn(GroupProgressService.GroupSummary::progressLabel).setHeader("Прогресс").setFlexGrow(1);
         groups.addItemClickListener(e -> viewNavigators.detailView(this, StudyGroup.class)
@@ -472,14 +472,6 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
 
     List<StudioToken> visibleTokens() {
         return tokens.getListDataView().getItems().toList();
-    }
-
-    private static String statusLabel(GroupStatus status) {
-        return switch (status) {
-            case CREATED -> "Создана";
-            case ACTIVE -> "Активна";
-            case CLOSED -> "Закрыта";
-        };
     }
 
     private static String nullToEmpty(String value) {

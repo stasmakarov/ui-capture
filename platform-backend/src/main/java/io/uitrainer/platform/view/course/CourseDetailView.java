@@ -143,6 +143,14 @@ public class CourseDetailView extends StandardDetailView<Course> {
         moveUpButton.addClickListener(e -> moveLesson(-1));
         moveDownButton.addClickListener(e -> moveLesson(1));
         lessonsDataGrid.addSelectionListener(e -> refreshMoveButtons());
+        var lessonStatusColumn = lessonsDataGrid.getColumnByKey("status");
+        if (lessonStatusColumn != null) {
+            lessonsDataGrid.removeColumn(lessonStatusColumn);
+        }
+        lessonsDataGrid.addComponentColumn(lesson -> StatusBadges.badge(lesson.getStatus()))
+                .setHeader("Статус")
+                .setKey("statusBadge")
+                .setAutoWidth(true);
         containsSensitiveDataField.setItems(List.of(Boolean.TRUE, Boolean.FALSE));
         containsSensitiveDataField.setItemLabelGenerator(value -> Boolean.TRUE.equals(value) ? "Да" : "Нет");
         revisionsDl.setParameter("courseId", new UUID(0L, 0L));
