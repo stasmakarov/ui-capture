@@ -106,7 +106,7 @@ describe('портал ученика', () => {
 
     try {
       await page.goto(origin + '/')
-      await page.getByRole('heading', { name: 'Тренажёр' }).waitFor()
+      await page.getByRole('heading', { name: 'Вход' }).waitFor()
       await page.getByRole('button', { name: 'Войти' }).click()
       await page.getByRole('heading', { name: 'Мои курсы' }).waitFor()
       await page.screenshot({ path: path.join(shots, 'dashboard.png') })

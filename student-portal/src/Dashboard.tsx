@@ -71,15 +71,14 @@ function CourseCard({ course, onOpen }: { course: CourseSummary; onOpen: (course
   const percent = progressPercent(course.completedLessons, course.totalLessons)
   const due = formatDueDate(course.dueDate)
   const tone = dueTone(course.dueDate, course.status)
+  const cta = courseCta(course)
   return (
-    <button
-      type="button"
-      className="course-card"
-      disabled={!course.accessible}
-      onClick={() => onOpen(course)}
-    >
+    <article className={course.accessible ? 'course-card' : 'course-card is-locked'}>
       <div className="card-top">
-        <h3>{course.title}</h3>
+        <div>
+          {course.code && <p className="course-code">{course.code}</p>}
+          <h3>{course.title}</h3>
+        </div>
         <span className={`badge ${badge.tone}`}>{course.selfEnrolled ? 'Самозапись' : badge.label}</span>
       </div>
       <p>{course.description || 'Описание курса появится позже.'}</p>
@@ -88,14 +87,33 @@ function CourseCard({ course, onOpen }: { course: CourseSummary; onOpen: (course
       </div>
       <div className="progress-meta">
         <span>{course.completedLessons} из {plural(course.totalLessons, 'урока', 'уроков', 'уроков')}</span>
-        <span>{percent}%</span>
+        <span className="metric">{percent}%</span>
       </div>
       {due && <p className={`due ${tone ?? 'normal'}`}>Срок: {due}</p>}
       {course.accessible && isUpcoming(course.availableFrom) && formatOpenDate(course.availableFrom) && (
         <p className="due soon">Откроется {formatOpenDate(course.availableFrom)}</p>
       )}
-    </button>
+      <div className="course-card-actions">
+        <button
+          type="button"
+          className="primary"
+          disabled={!course.accessible}
+          aria-label={`${cta}: ${course.title}`}
+          onClick={() => onOpen(course)}
+        >
+          {cta}
+        </button>
+      </div>
+    </article>
   )
+}
+
+function courseCta(course: CourseSummary): string {
+  if (!course.accessible) return 'Недоступен'
+  if (course.status === 'IN_PROGRESS' || course.status === 'OVERDUE' || course.status === 'COMPLETED') {
+    return 'Продолжить'
+  }
+  return 'Начать курс'
 }
 
 function matchesFilter(course: CourseSummary, filter: FilterId): boolean {

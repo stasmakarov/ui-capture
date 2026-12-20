@@ -1,12 +1,17 @@
 import { plural } from './format.ts'
-import type { LessonMode, PublicCourseDetail, PublicCourseLesson } from './types.ts'
+import type { LessonMode, Me, PublicCourseDetail, PublicCourseLesson } from './types.ts'
+import { AppHeader } from './AppHeader.tsx'
 
 type FreeCourseViewProps = {
   course: PublicCourseDetail
   enrollBusy?: boolean
+  me?: Me | null
   onBack: () => void
   onPlay: (lesson: PublicCourseLesson, mode: LessonMode) => void
   onEnroll: () => void
+  onLogin?: () => void
+  onLogout?: () => void
+  onOpenCourses?: () => void
 }
 
 const MODES: { id: LessonMode; label: string }[] = [
@@ -15,16 +20,35 @@ const MODES: { id: LessonMode; label: string }[] = [
   { id: 'test', label: 'Проверь' },
 ]
 
-export function FreeCourseView({ course, enrollBusy, onBack, onPlay, onEnroll }: FreeCourseViewProps) {
+export function FreeCourseView({
+  course,
+  enrollBusy,
+  me = null,
+  onBack,
+  onPlay,
+  onEnroll,
+  onLogin,
+  onLogout,
+  onOpenCourses,
+}: FreeCourseViewProps) {
   const lessons = [...course.lessons].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
   return (
     <div className="portal">
+      <AppHeader
+        me={me}
+        section="free"
+        onLogin={onLogin}
+        onLogout={onLogout}
+        onOpenCourses={onOpenCourses ?? onLogin}
+        onOpenFree={onBack}
+      />
       <main className="page">
         <button type="button" className="ghost crumb" onClick={onBack}>← Открытые курсы</button>
         <section className="course-hero">
           <div className="card-top">
             <div>
               <p className="lead" style={{ marginBottom: 6 }}>Без входа</p>
+              <p className="course-code">{course.code}</p>
               <h1>{course.title}</h1>
             </div>
             <span className="badge idle">Открытый доступ</span>

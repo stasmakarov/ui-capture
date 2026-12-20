@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { AuthLayout } from './AuthLayout.tsx'
 
 export type RegisterPayload = {
   firstName: string
@@ -18,6 +19,7 @@ type RegisterFormProps = {
   onSubmit: (payload: RegisterPayload) => void
   onLogin: () => void
   onCancel: () => void
+  onOpenFree?: () => void
 }
 
 export function RegisterForm({
@@ -29,6 +31,7 @@ export function RegisterForm({
   onSubmit,
   onLogin,
   onCancel,
+  onOpenFree,
 }: RegisterFormProps) {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -64,9 +67,8 @@ export function RegisterForm({
   }
 
   return (
-    <div className="portal login-screen">
-      <section className="login-card register-card">
-        <div className="brand-mark" aria-hidden="true">Т</div>
+    <AuthLayout onOpenFree={onOpenFree}>
+      <div className="auth-card register-card">
         <h1>Регистрация</h1>
         <p>
           {courseTitle
@@ -82,14 +84,16 @@ export function RegisterForm({
         )}
         {!success && (
           <form className="register-form" onSubmit={submit}>
-            <label>
-              Имя
-              <input value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" required />
-            </label>
-            <label>
-              Фамилия
-              <input value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" required />
-            </label>
+            <div className="register-row">
+              <label>
+                Имя
+                <input value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" required />
+              </label>
+              <label>
+                Фамилия
+                <input value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" required />
+              </label>
+            </div>
             <label>
               Email
               <input
@@ -105,35 +109,37 @@ export function RegisterForm({
               Телефон <span className="optional">необязательно</span>
               <input value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
             </label>
-            <label>
-              Пароль
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="new-password"
-                required
-                minLength={6}
-              />
-            </label>
-            <label>
-              Подтверждение пароля
-              <input
-                type="password"
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                autoComplete="new-password"
-                required
-                minLength={6}
-              />
-            </label>
+            <div className="register-row">
+              <label>
+                Пароль
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="new-password"
+                  required
+                  minLength={6}
+                />
+              </label>
+              <label>
+                Подтверждение пароля
+                <input
+                  type="password"
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                  autoComplete="new-password"
+                  required
+                  minLength={6}
+                />
+              </label>
+            </div>
             <button type="submit" className="primary" disabled={busy}>
               {busy ? 'Регистрируем…' : 'Зарегистрироваться'}
             </button>
           </form>
         )}
         <button type="button" className="ghost free-link" onClick={onCancel}>Назад</button>
-      </section>
-    </div>
+      </div>
+    </AuthLayout>
   )
 }

@@ -1,3 +1,5 @@
+import { AuthLayout } from './AuthLayout.tsx'
+
 type LoginScreenProps = {
   error: string | null
   busy: boolean
@@ -8,13 +10,12 @@ type LoginScreenProps = {
 
 export function LoginScreen({ error, busy, onLogin, onOpenFree, onRegister }: LoginScreenProps) {
   return (
-    <div className="portal login-screen">
-      <section className="login-card">
-        <div className="brand-mark" aria-hidden="true">Т</div>
-        <h1>Тренажёр</h1>
+    <AuthLayout onOpenFree={onOpenFree}>
+      <div className="auth-card">
+        <h1>Вход</h1>
         <p>
-          Портал ученика: ваши курсы, сроки и уроки в режимах «Покажи», «Попробуй» и «Проверь».
-          Войдите, чтобы продолжить обучение.
+          Войдите через корпоративный аккаунт, чтобы открыть назначенные курсы, сроки и уроки
+          в режимах «Покажи», «Попробуй» и «Проверь».
         </p>
         {error && <p className="error-banner" role="alert">{error}</p>}
         <button type="button" className="primary" onClick={onLogin} disabled={busy}>
@@ -26,11 +27,15 @@ export function LoginScreen({ error, busy, onLogin, onOpenFree, onRegister }: Lo
           </button>
         )}
         {onOpenFree && (
-          <button type="button" className="ghost free-link" onClick={onOpenFree}>
-            Открытые курсы без входа
-          </button>
+          <div className="auth-free-card">
+            <strong>Можно начать без аккаунта</strong>
+            <p>Открытые курсы доступны сразу: пройдите урок и вернитесь к записи позже.</p>
+            <button type="button" className="ghost free-link" onClick={onOpenFree}>
+              Открытые курсы без входа
+            </button>
+          </div>
         )}
-      </section>
-    </div>
+      </div>
+    </AuthLayout>
   )
 }

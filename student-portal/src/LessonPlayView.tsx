@@ -63,7 +63,7 @@ export function LessonPlayView({
       <div className="player-topbar">
         <button type="button" className="ghost" onClick={onBack}>← К списку уроков</button>
         <strong>{session.lessonTitle}</strong>
-        <span>Режим: {modeLabel(session.mode)}</span>
+        <span className="player-mode">Режим: {modeLabel(session.mode)}</span>
       </div>
       <div className="player-stage">
         <Player
