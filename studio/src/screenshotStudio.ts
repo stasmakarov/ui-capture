@@ -456,7 +456,8 @@ export function screenshotStepIssues(lesson: Lesson, step: LessonStep): string[]
   const screen = lesson.screens.find((item) => item.id === step.screenId)
   const hotspot = screen?.hotspots.find((item) => item.id === step.hotspotId)
   if (!zoneIsDrawn(hotspot?.box)) issues.push('Нет активной зоны')
-  if ((step.action === 'input' || step.action === 'select') && !step.expectedValue.trim()) {
+  const flexibleInput = step.action === 'input' && (step.inputMatchMode === 'anyNonEmpty' || step.inputMatchMode === 'anyFile')
+  if ((step.action === 'input' || step.action === 'select') && !flexibleInput && !step.expectedValue.trim()) {
     issues.push('Не указано ожидаемое значение')
   }
   if (step.action === 'select' && (hotspot?.options?.length ?? 0) < 2) {
@@ -518,6 +519,7 @@ export function applyScreenshotAction(
     if (action === 'click') {
       const next = { ...item, action, confirm: null, expectedValue: '' }
       delete next.expectedText
+      delete next.inputMatchMode
       return next
     }
     if (action === 'input') {
@@ -525,13 +527,15 @@ export function applyScreenshotAction(
       delete next.expectedText
       return next
     }
-    return {
+    const next = {
       ...item,
       action,
       confirm: null,
       expectedValue: item.action === 'select' ? item.expectedValue : '',
       expectedText: item.action === 'select' ? item.expectedText : '',
     }
+    delete next.inputMatchMode
+    return next
   })
   return { ...lesson, screens, steps }
 }

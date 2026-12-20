@@ -198,6 +198,11 @@ button.on {
   transform-origin: top left;
 }
 
+.frame-wrap {
+  position: relative;
+  display: block;
+}
+
 .frame {
   width: 1280px;
   height: 800px;
@@ -205,6 +210,34 @@ button.on {
   background: white;
   box-shadow: 0 12px 40px rgba(28, 25, 21, 0.18);
   display: block;
+}
+
+.file-pick-overlay {
+  position: absolute;
+  z-index: 4;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid #e0a800;
+  background: rgba(255, 253, 248, 0.92);
+  color: #1c1915;
+  box-shadow: 0 0 0 4px rgba(255, 216, 74, 0.55);
+  font: 500 13px/1.2 'PT Sans', system-ui, sans-serif;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shot-file {
+  position: absolute;
+  z-index: 3;
+  display: block;
+}
+
+.shot-file .shot-file-btn {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
 }
 
 .shot-frame {
@@ -275,6 +308,49 @@ select.shot-input option {
   border-left: 1px solid #d9d0c1;
   padding: 16px;
   overflow: auto;
+}
+
+.panel-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.panel-toolbar .screen-name {
+  margin: 0;
+}
+
+.task-toggle {
+  flex: none;
+  background: transparent;
+  color: #1c1915;
+  padding: 6px 10px;
+  font-size: 14px;
+}
+
+.task-panel {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #d9d0c1;
+  background: #fff8ea;
+}
+
+.task-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.task-panel-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.task-panel-body {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
 }
 
 .switch {
@@ -357,4 +433,5 @@ select.shot-input option {
 @media (max-width: 960px) {
   .workspace { grid-template-columns: 1fr; }
   .panel { border-left: 0; border-top: 1px solid #d9d0c1; }
+  .task-panel { max-height: 40vh; overflow: auto; }
 }

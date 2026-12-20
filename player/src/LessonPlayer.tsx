@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   createState,
   currentScreen,
+  inputDemoValue,
+  lessonTaskBrief,
   reduceLesson,
   type Attempt,
   type Lesson,
@@ -61,6 +63,7 @@ export function LessonPlayer({
   const [htmlReady, setHtmlReady] = useState(false);
   const [screenshotSrc, setScreenshotSrc] = useState('');
   const [finishResult, setFinishResult] = useState<AttemptFinishResult | null>(null);
+  const [taskOpen, setTaskOpen] = useState(false);
   const telemetryRef = useRef<LessonTelemetry | null>(null);
   const finishingRef = useRef(false);
   const onLoadErrorRef = useRef(onLoadError);
@@ -75,6 +78,7 @@ export function LessonPlayer({
     setLessonError(null);
     setReadyToken(null);
     setFinishResult(null);
+    setTaskOpen(false);
     setMode(initialMode);
     source.loadLesson()
       .then((parsed) => {
@@ -298,6 +302,8 @@ export function LessonPlayer({
         passScore={passScore}
         finishResult={finishResult}
         exitLabel={exitLabel}
+        taskOpen={taskOpen}
+        onToggleTask={() => setTaskOpen((value) => !value)}
         onMode={switchMode}
         onRender={setRenderMode}
         onPause={() => setPaused((value) => !value)}
@@ -318,7 +324,7 @@ export function LessonPlayer({
           step={step}
           renderMode={effectiveRenderMode}
           interactive={mode !== 'show' && runtime.status === 'play'}
-          demoValue={mode === 'show' && step?.action === 'input' ? step.expectedValue : null}
+          demoValue={mode === 'show' && step?.action === 'input' ? inputDemoValue(step) : null}
           onAttempt={onAttempt}
           onReady={onReady}
         />
@@ -352,6 +358,8 @@ function Player({
   passScore,
   finishResult,
   exitLabel,
+  taskOpen,
+  onToggleTask,
   onMode,
   onRender,
   onPause,
@@ -372,6 +380,8 @@ function Player({
   passScore?: number;
   finishResult: AttemptFinishResult | null;
   exitLabel: string;
+  taskOpen: boolean;
+  onToggleTask: () => void;
   onMode: (mode: Mode) => void;
   onRender: (mode: RenderMode) => void;
   onPause: () => void;
@@ -382,11 +392,39 @@ function Player({
 }) {
   const total = lesson.steps.length;
   const doneCount = runtime.status === 'done' ? total : runtime.stepIndex;
+  const taskBrief = lessonTaskBrief(lesson);
   return (
     <div className="workspace">
       <FitFrame viewport={viewport}>{children}</FitFrame>
       <aside className="panel">
-        <p className="screen-name">Экран: {screenTitle}</p>
+        <div className="panel-toolbar">
+          <p className="screen-name">Экран: {screenTitle}</p>
+          {taskBrief ? (
+            <button
+              type="button"
+              className={taskOpen ? 'task-toggle on' : 'task-toggle'}
+              aria-expanded={taskOpen}
+              aria-controls="lesson-task-panel"
+              onClick={onToggleTask}
+            >
+              Моё задание
+            </button>
+          ) : null}
+        </div>
+        {taskBrief && taskOpen ? (
+          <section
+            id="lesson-task-panel"
+            className="task-panel"
+            role="region"
+            aria-label="Моё задание"
+          >
+            <div className="task-panel-head">
+              <h2>Моё задание</h2>
+              <button type="button" className="ghost" onClick={onToggleTask}>Закрыть</button>
+            </div>
+            <p className="task-panel-body">{taskBrief}</p>
+          </section>
+        ) : null}
         <div className="switch" role="tablist" aria-label="Режим урока">
           {MODES.map((item) => (
             <button

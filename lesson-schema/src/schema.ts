@@ -3,6 +3,7 @@ import { LESSON_SCHEMA_VERSION } from './lesson.ts'
 const hotspotKinds = ['input', 'textarea', 'select', 'button', 'link', 'tab', 'clickable']
 const stepActions = ['input', 'click', 'select', 'key']
 const confirms = ['match', 'enter']
+const inputMatchModes = ['exact', 'anyNonEmpty', 'anyFile']
 
 const box = {
   type: 'object',
@@ -105,6 +106,11 @@ const step = {
       type: 'string',
       description: 'Для select — видимый текст опции. Поле необязательно: нет его — старый урок, сравнение по value с запасным путём по тексту.',
     },
+    inputMatchMode: {
+      type: 'string',
+      enum: inputMatchModes,
+      description: 'Как проверять ввод. Нет поля — exact: точное совпадение, как в старых уроках.',
+    },
     confirm: { anyOf: [{ type: 'string', enum: confirms }, { type: 'null' }] },
     nextScreenId: { anyOf: [{ type: 'string' }, { type: 'null' }] },
     instruction: { type: 'string' },
@@ -127,6 +133,10 @@ export const lessonJsonSchema = {
     id: { type: 'string' },
     title: { type: 'string' },
     description: { type: 'string' },
+    taskDescription: {
+      type: 'string',
+      description: 'Полный текст задания для панели «Моё задание». Нет поля — плеер показывает description.',
+    },
     sourceSite: { type: 'string' },
     viewport: {
       type: 'object',

@@ -16,6 +16,7 @@ export function parseAutoRenderMatchThreshold(value: unknown): number {
 
 export type StepAction = 'input' | 'click' | 'select' | 'key';
 export type ConfirmKind = 'match' | 'enter';
+export type InputMatchMode = 'exact' | 'anyNonEmpty' | 'anyFile';
 export type HotspotKind =
   | 'input'
   | 'textarea'
@@ -68,6 +69,11 @@ export type LessonStep = {
   expectedValue: string;
   /** Видимый текст опции. Есть у select, записанного по контракту value + text. */
   expectedText?: string;
+  /**
+   * Как проверять ввод. Нет поля — точное совпадение, как в старых уроках.
+   * `anyNonEmpty` — любое непустое значение, `anyFile` — любой выбранный файл.
+   */
+  inputMatchMode?: InputMatchMode;
   confirm: ConfirmKind | null;
   nextScreenId: string | null;
   instruction: string;
@@ -169,6 +175,8 @@ export type Lesson = {
   id: string;
   title: string;
   description: string;
+  /** Полный текст задания для панели «Моё задание». Нет поля — плеер показывает description. */
+  taskDescription?: string;
   sourceSite: string;
   viewport: { width: number; height: number };
   screens: LessonScreen[];
@@ -179,7 +187,7 @@ export type Lesson = {
 
 export type Attempt =
   | { type: 'click'; hotspotId: string }
-  | { type: 'input'; hotspotId: string; value: string; confirm: 'enter' | 'input' }
+  | { type: 'input'; hotspotId: string; value: string; confirm: 'enter' | 'input' | 'blur' }
   | { type: 'select'; hotspotId: string; value: string; text?: string };
 
 export type Verdict = 'correct' | 'wrong-target' | 'wrong-value' | 'ignore';
@@ -209,6 +217,7 @@ const HOTSPOT_KINDS = new Set<HotspotKind>([
   'clickable',
 ]);
 const STEP_ACTIONS = new Set<StepAction>(['input', 'click', 'select', 'key']);
+const INPUT_MATCH_MODES = new Set<InputMatchMode>(['exact', 'anyNonEmpty', 'anyFile']);
 const LESSON_SOURCE_KINDS = new Set<LessonSourceKind>(['recording', 'screenshots']);
 const LESSON_DERIVED_OPS = new Set<LessonDerivedOp>(['split', 'merge']);
 const ANONYMIZATION_STATUSES = new Set<AnonymizationStatus>(['pending', 'done', 'not_needed']);
@@ -226,6 +235,36 @@ export function normalizeText(value: string): string {
   return value.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+/** Режим проверки ввода. Старые шаги без поля ведут себя как exact. */
+export function inputMatchModeOf(step: Pick<LessonStep, 'inputMatchMode'>): InputMatchMode {
+  return step.inputMatchMode ?? 'exact';
+}
+
+/** Текст для показа в режиме «Покажи» и для необязательного примера автора. */
+export function inputDemoValue(step: Pick<LessonStep, 'action' | 'expectedValue' | 'expectedText' | 'inputMatchMode'>): string {
+  const mode = inputMatchModeOf(step);
+  const provided = (step.expectedText ?? '').trim() || step.expectedValue.trim();
+  if (mode === 'anyNonEmpty') return provided || 'Любое значение';
+  if (mode === 'anyFile') return provided || 'Любой файл';
+  return step.expectedValue;
+}
+
+/** Значение, которое попадает в сгенерированную инструкцию шага. */
+export function inputInstructionValue(step: Pick<LessonStep, 'action' | 'expectedValue' | 'expectedText' | 'inputMatchMode'>): string {
+  if (step.action === 'select') return selectDisplayValue(step);
+  const mode = inputMatchModeOf(step);
+  if (mode === 'anyNonEmpty') return 'любое непустое значение';
+  if (mode === 'anyFile') return 'любой файл';
+  return selectDisplayValue(step);
+}
+
+/** Текст панели «Моё задание»: своё поле урока, иначе краткое описание. */
+export function lessonTaskBrief(lesson: Pick<Lesson, 'taskDescription' | 'description'>): string {
+  const custom = lesson.taskDescription?.trim() ?? '';
+  if (custom) return custom;
+  return lesson.description.trim();
+}
+
 export function buildInstruction(input: {
   screenTitle: string;
   action: StepAction;
@@ -238,6 +277,12 @@ export function buildInstruction(input: {
   const next = input.nextTitle ? ` Откроется экран «${input.nextTitle}».` : '';
   if (input.action === 'input') {
     const how = input.confirm === 'enter' ? ' и нажмите Enter' : '';
+    if (input.value === 'любое непустое значение') {
+      return `${place} введите любое непустое значение в поле «${input.label}»${how}.${next}`;
+    }
+    if (input.value === 'любой файл') {
+      return `${place} выберите любой файл в поле «${input.label}».${next}`;
+    }
     return `${place} введите «${input.value}» в поле «${input.label}»${how}.${next}`;
   }
   if (input.action === 'select') {
@@ -255,7 +300,7 @@ export function selectDisplayValue(step: Pick<LessonStep, 'action' | 'expectedVa
   return step.expectedValue;
 }
 
-export function instructionForStep(lesson: Lesson, step: LessonStep, value = selectDisplayValue(step)): string {
+export function instructionForStep(lesson: Lesson, step: LessonStep, value = inputInstructionValue(step)): string {
   const screen = lesson.screens.find((item) => item.id === step.screenId);
   const next = step.nextScreenId ? lesson.screens.find((item) => item.id === step.nextScreenId) : undefined;
   const hotspot = screen?.hotspots.find((item) => item.id === step.hotspotId);
@@ -415,6 +460,18 @@ export function judge(step: LessonStep, attempt: Attempt): Verdict {
   if (step.action === 'click') {
     return attempt.type === 'click' ? 'correct' : 'wrong-target';
   }
+  const matchMode = inputMatchModeOf(step);
+  if (step.action === 'input' && matchMode === 'anyFile') {
+    if (attempt.type === 'click') return 'correct';
+    if (attempt.type !== 'input') return 'wrong-target';
+    return normalizeText(attempt.value) ? 'correct' : 'ignore';
+  }
+  if (step.action === 'input' && matchMode === 'anyNonEmpty') {
+    if (attempt.type === 'click') return 'wrong-target';
+    if (attempt.type !== 'input') return 'wrong-target';
+    if (attempt.confirm === 'input') return 'ignore';
+    return normalizeText(attempt.value) ? 'correct' : 'wrong-value';
+  }
   if (step.action === 'select') {
     if (attempt.type !== 'select') return 'wrong-target';
     return selectMatches(step, attempt) ? 'correct' : 'wrong-value';
@@ -548,6 +605,14 @@ function readString(source: Record<string, unknown>, key: string): string {
   const value = source[key];
   if (typeof value !== 'string') throw new Error(`Поле «${key}» должно быть строкой`);
   return value;
+}
+
+function readInputMatchMode(value: unknown, index: number): InputMatchMode | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !INPUT_MATCH_MODES.has(value as InputMatchMode)) {
+    throw new Error(`Поле inputMatchMode в шаге ${index + 1} задано неверно`);
+  }
+  return value as InputMatchMode;
 }
 
 function readBox(value: unknown): Box {
@@ -725,6 +790,7 @@ function readStep(value: unknown, index: number): LessonStep {
   if (confirm !== null && confirm !== 'match' && confirm !== 'enter') {
     throw new Error(`Поле confirm в шаге ${index + 1} задано неверно`);
   }
+  const inputMatchMode = readInputMatchMode(value.inputMatchMode, index);
   return {
     id: readString(value, 'id'),
     index: typeof value.index === 'number' ? value.index : index,
@@ -733,6 +799,7 @@ function readStep(value: unknown, index: number): LessonStep {
     hotspotId: readString(value, 'hotspotId'),
     expectedValue: typeof value.expectedValue === 'string' ? value.expectedValue : '',
     ...(typeof value.expectedText === 'string' ? { expectedText: value.expectedText } : {}),
+    ...(inputMatchMode && inputMatchMode !== 'exact' ? { inputMatchMode } : {}),
     confirm,
     nextScreenId: typeof value.nextScreenId === 'string' ? value.nextScreenId : null,
     instruction: readString(value, 'instruction'),
@@ -794,6 +861,7 @@ export function parseLesson(data: unknown): Lesson {
     id: readString(data, 'id'),
     title: readString(data, 'title'),
     description: readString(data, 'description'),
+    ...(typeof data.taskDescription === 'string' ? { taskDescription: data.taskDescription } : {}),
     sourceSite: readString(data, 'sourceSite'),
     viewport: {
       width: typeof viewport.width === 'number' ? viewport.width : 1280,

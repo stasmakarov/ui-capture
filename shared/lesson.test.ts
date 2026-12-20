@@ -12,7 +12,10 @@ import {
   parseAutoRenderMatchThreshold,
   DEFAULT_AUTO_RENDER_MATCH_THRESHOLD,
   createState,
+  inputDemoValue,
+  inputMatchModeOf,
   judge,
+  lessonTaskBrief,
   parseLesson,
   reduceLesson,
   instructionForStep,
@@ -127,6 +130,58 @@ describe('judge', () => {
     expect(judge(current, { type: 'input', hotspotId: 'field', value: 'Купить молоко', confirm: 'input' })).toBe('ignore');
     expect(judge(current, { type: 'input', hotspotId: 'field', value: 'молоко', confirm: 'enter' })).toBe('wrong-value');
     expect(judge(current, { type: 'input', hotspotId: 'field', value: 'Купить молоко', confirm: 'enter' })).toBe('correct');
+  });
+
+  it('без inputMatchMode сохраняет точное сравнение старых уроков', () => {
+    const current = step({
+      action: 'input',
+      hotspotId: 'field',
+      expectedValue: 'закупка',
+      confirm: 'match',
+    });
+    expect(inputMatchModeOf(current)).toBe('exact');
+    expect(judge(current, { type: 'input', hotspotId: 'field', value: 'другое', confirm: 'enter' })).toBe('wrong-value');
+    expect(judge(current, { type: 'input', hotspotId: 'field', value: 'зак', confirm: 'blur' })).toBe('ignore');
+  });
+
+  it('anyNonEmpty принимает любое непустое значение после Enter или blur', () => {
+    const current = step({
+      action: 'input',
+      hotspotId: 'field',
+      expectedValue: '',
+      confirm: 'match',
+      inputMatchMode: 'anyNonEmpty',
+    });
+    expect(judge(current, { type: 'input', hotspotId: 'field', value: 'черновик', confirm: 'input' })).toBe('ignore');
+    expect(judge(current, { type: 'input', hotspotId: 'field', value: '   ', confirm: 'enter' })).toBe('wrong-value');
+    expect(judge(current, { type: 'input', hotspotId: 'field', value: ' anything ', confirm: 'enter' })).toBe('correct');
+    expect(judge(current, { type: 'input', hotspotId: 'field', value: 'текст', confirm: 'blur' })).toBe('correct');
+    expect(inputDemoValue(current)).toBe('Любое значение');
+    expect(inputDemoValue({ ...current, expectedValue: 'пример' })).toBe('пример');
+  });
+
+  it('anyFile принимает выбранный файл и клик по полю файла', () => {
+    const current = step({
+      action: 'input',
+      hotspotId: 'field',
+      expectedValue: '',
+      confirm: 'match',
+      inputMatchMode: 'anyFile',
+    });
+    expect(judge(current, { type: 'click', hotspotId: 'field' })).toBe('correct');
+    expect(judge(current, { type: 'input', hotspotId: 'field', value: 'акт.pdf', confirm: 'input' })).toBe('correct');
+    expect(judge(current, { type: 'input', hotspotId: 'field', value: '', confirm: 'input' })).toBe('ignore');
+    expect(judge(current, { type: 'click', hotspotId: 'go' })).toBe('wrong-target');
+    expect(inputDemoValue(current)).toBe('Любой файл');
+  });
+});
+
+describe('lessonTaskBrief', () => {
+  it('берёт taskDescription, иначе description', () => {
+    expect(lessonTaskBrief({ description: 'Кратко', taskDescription: 'Полный текст задания' })).toBe('Полный текст задания');
+    expect(lessonTaskBrief({ description: 'Кратко' })).toBe('Кратко');
+    expect(lessonTaskBrief({ description: 'Кратко', taskDescription: '  ' })).toBe('Кратко');
+    expect(lessonTaskBrief({ description: '' })).toBe('');
   });
 });
 
@@ -409,6 +464,33 @@ describe('select: запись и оба режима плеера', () => {
 describe('parseLesson', () => {
   it('отклоняет чужую версию схемы', () => {
     expect(() => parseLesson({ schemaVersion: 2 })).toThrow(/версия/);
+  });
+
+  it('читает inputMatchMode и taskDescription и оставляет старые уроки без этих полей', () => {
+    const stored = lessonWith([
+      step({
+        action: 'input',
+        hotspotId: 'field',
+        expectedValue: '',
+        confirm: 'match',
+        inputMatchMode: 'anyNonEmpty',
+      }),
+    ]);
+    expect(stored.steps[0]?.inputMatchMode).toBe('anyNonEmpty');
+    const parsed = parseLesson({
+      ...stored,
+      taskDescription: 'Соберите пакет документов',
+      steps: stored.steps.map((item) => ({ ...item, inputMatchMode: 'anyFile' })),
+    });
+    expect(parsed.taskDescription).toBe('Соберите пакет документов');
+    expect(parsed.steps[0]?.inputMatchMode).toBe('anyFile');
+    const legacy = lessonWith([step({ action: 'input', hotspotId: 'field', expectedValue: 'abc', confirm: 'match' })]);
+    expect(legacy.steps[0]?.inputMatchMode).toBeUndefined();
+    expect(legacy.taskDescription).toBeUndefined();
+    expect(() => parseLesson({
+      ...legacy,
+      steps: [{ ...legacy.steps[0], inputMatchMode: 'regex' }],
+    })).toThrow(/inputMatchMode/);
   });
 
   it('принимает урок из скриншотов с пустым html и hotspot.options', () => {

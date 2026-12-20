@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Lesson, LessonStep, SelectOption } from '../../shared/lesson.ts'
-import { DEFAULT_AUTO_RENDER_MATCH_THRESHOLD, instructionIsCustom, matchSelectOption, parseAutoRenderMatchThreshold, selectOptionValues, selectValueKnown, syncInstructionIfDefault } from '../../shared/lesson.ts'
+import { DEFAULT_AUTO_RENDER_MATCH_THRESHOLD, inputMatchModeOf, instructionForStep, instructionIsCustom, matchSelectOption, parseAutoRenderMatchThreshold, selectOptionValues, selectValueKnown, syncInstructionIfDefault, type InputMatchMode } from '../../shared/lesson.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { IconAudio, IconDown, IconHint, IconUp } from './icons.tsx'
 import { ScreenshotDropzone } from './ScreenshotDropzone.tsx'
@@ -107,6 +107,8 @@ export function StepEditor({
       if (stepIndex !== index) return item
       const next = { ...item, ...patch }
       if (clearExpectedText) delete next.expectedText
+      if (next.inputMatchMode === undefined || next.inputMatchMode === 'exact') delete next.inputMatchMode
+      if (next.audio === undefined) delete next.audio
       return next
     }))
   }
@@ -211,6 +213,8 @@ export function StepEditor({
   const hotspot = screen?.hotspots.find((item) => item.id === step?.hotspotId)
   const viewport = screen?.viewport ?? lesson.viewport
   const showExpected = step?.action === 'input' || step?.action === 'select'
+  const matchMode = step ? inputMatchModeOf(step) : 'exact'
+  const expectedOptional = step?.action === 'input' && matchMode !== 'exact'
   const instructionLocked = !!step && showExpected && instructionIsCustom(lesson, step)
   const unknownSelect = step?.action === 'select' && hotspot && expectedDraft.trim() !== ''
     && selectHtml !== ''
@@ -242,6 +246,11 @@ export function StepEditor({
     if (!step) return
     setExpectedDraft(next)
     if (!next.trim()) {
+      if (expectedOptional) {
+        setExpectedError('')
+        update({ expectedValue: '' })
+        return
+      }
       setExpectedError('Укажите ожидаемый ввод')
       return
     }
@@ -260,8 +269,29 @@ export function StepEditor({
       }
       return
     }
+    if (expectedOptional) {
+      const instruction = instructionIsCustom(lesson, step)
+        ? step.instruction
+        : instructionForStep(lesson, { ...step, expectedValue: trimmed })
+      update({ expectedValue: trimmed, instruction })
+      return
+    }
     const synced = syncInstructionIfDefault(lesson, step, trimmed)
     update({ expectedValue: trimmed, instruction: synced.instruction })
+  }
+
+  function applyMatchMode(nextMode: InputMatchMode) {
+    if (!step || step.action !== 'input') return
+    const patched = { ...step, inputMatchMode: nextMode === 'exact' ? undefined : nextMode }
+    if (nextMode === 'exact') delete patched.inputMatchMode
+    const instruction = instructionIsCustom(lesson, step)
+      ? step.instruction
+      : instructionForStep(lesson, patched)
+    update({
+      inputMatchMode: nextMode === 'exact' ? undefined : nextMode,
+      instruction,
+    })
+    if (nextMode !== 'exact') setExpectedError('')
   }
 
   function pickExpected(option: SelectOption) {
@@ -535,9 +565,22 @@ export function StepEditor({
               </fieldset>
             )}
             {currentIssues.length > 0 && <p className="field-error">{currentIssues.join('. ')}</p>}
+            {step.action === 'input' && (
+              <label className="field">
+                <span>Проверка ввода</span>
+                <select
+                  value={matchMode}
+                  onChange={(event) => applyMatchMode(event.target.value as InputMatchMode)}
+                >
+                  <option value="exact">Точное совпадение</option>
+                  <option value="anyNonEmpty">Любое непустое значение</option>
+                  <option value="anyFile">Любой файл</option>
+                </select>
+              </label>
+            )}
             {showExpected && !(screenshotLesson && step.action === 'select') && (
               <label className="field">
-                <span>Ожидаемый ввод</span>
+                <span>{expectedOptional ? 'Пример для показа (необязательно)' : 'Ожидаемый ввод'}</span>
                 <input
                   value={expectedDraft}
                   onChange={(event) => applyExpected(event.target.value)}
@@ -549,8 +592,11 @@ export function StepEditor({
                 {unknownSelect && (
                   <p className="hint">Значение не совпадает с опциями списка</p>
                 )}
-                {!screenshotLesson && (
+                {!screenshotLesson && matchMode === 'exact' && (
                   <p className="hint">На следующих экранах урока видно значение, введённое при записи.</p>
+                )}
+                {expectedOptional && (
+                  <p className="hint">В режиме «Покажи» ученик увидит этот пример или подпись «Любое значение» / «Любой файл».</p>
                 )}
               </label>
             )}
@@ -582,6 +628,24 @@ export function StepEditor({
             <label className="field">
               <span>Сообщение об ошибке</span>
               <textarea value={step.errorText} onChange={(event) => update({ errorText: event.target.value })} />
+            </label>
+            <label className="field">
+              <span>Моё задание</span>
+              <textarea
+                value={lesson.taskDescription ?? ''}
+                placeholder={lesson.description || 'Полный текст задания для ученика'}
+                onChange={(event) => {
+                  const next = event.target.value
+                  if (!next.trim()) {
+                    const updated = { ...lesson }
+                    delete updated.taskDescription
+                    commitLesson(updated)
+                    return
+                  }
+                  commitLesson({ ...lesson, taskDescription: next })
+                }}
+              />
+              <p className="hint">Если поле пустое, плеер покажет краткое описание урока.</p>
             </label>
             <section className="audio-block">
               <h2>Комментарий (аудио)</h2>
