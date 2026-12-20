@@ -72,7 +72,7 @@ public class StudentList extends VerticalLayout {
         grid.addColumn(StudentRow::username).setHeader("Логин (email)").setFlexGrow(1);
         grid.addColumn(StudentRow::groups).setHeader("Группы").setFlexGrow(2);
         grid.addComponentColumn(row -> GridCheckboxes.readOnly(row.active()))
-                .setHeader("Активен").setWidth("8em").setFlexGrow(0);
+                .setHeader("Активен").setAutoWidth(true).setFlexGrow(0);
         grid.addSelectionListener(e -> refreshActions());
         grid.addItemDoubleClickListener(e -> openCard(e.getItem()));
         HorizontalLayout toolbar = new HorizontalLayout(create, card, lock, search);
@@ -98,6 +98,7 @@ public class StudentList extends VerticalLayout {
                 .toList();
         empty.setVisible(rows.isEmpty());
         grid.setItems(rows);
+        grid.recalculateColumnWidths();
         refreshActions();
     }
 

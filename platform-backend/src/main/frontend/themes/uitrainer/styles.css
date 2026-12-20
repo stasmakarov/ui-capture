@@ -416,26 +416,13 @@ vaadin-app-layout::part(content) {
 
 vaadin-form-layout {
     --vaadin-form-layout-column-spacing: 1.25rem;
-    --vaadin-form-layout-row-spacing: 0.5rem;
+    --vaadin-form-layout-row-spacing: 0.75rem;
+    padding-top: 4px;
 }
 
 .uic-compact-form {
-    gap: 8px;
-    --_lumo-item-gap: 8px;
-}
-
-.uic-compact-form vaadin-text-field,
-.uic-compact-form vaadin-password-field,
-.uic-compact-form vaadin-email-field,
-.uic-compact-form vaadin-combo-box,
-vaadin-form-layout vaadin-text-field,
-vaadin-form-layout vaadin-password-field,
-vaadin-form-layout vaadin-email-field,
-vaadin-form-layout vaadin-combo-box,
-vaadin-form-layout vaadin-text-area {
-    padding-top: 0;
-    padding-bottom: 0;
-    margin: 0;
+    gap: 10px;
+    --_lumo-item-gap: 10px;
 }
 
 .jmix-main-view vaadin-form-layout,
@@ -447,7 +434,7 @@ vaadin-grid {
     background: var(--uic-surface);
     border: 1px solid var(--uic-border);
     border-radius: 12px;
-    overflow: hidden;
+    overflow: auto;
     outline: none;
 }
 

@@ -79,9 +79,10 @@ class UserDetailViewTest {
 
     @Test
     void savingEmailLoginCopiesUsernameIntoEmail() {
+        String login = "card.user." + java.util.UUID.randomUUID().toString().substring(0, 8) + "@example.com";
         User created = auth.withSystem(() -> {
             User user = dataManager.create(User.class);
-            user.setUsername("card.user@example.com");
+            user.setUsername(login);
             user.setFirstName("Карта");
             user.setLastName("Тестова");
             user.setEmail("old@example.com");
@@ -96,7 +97,7 @@ class UserDetailViewTest {
         view.getEditedEntity().setPhone("+7000");
         view.save();
         User reloaded = dataManager.load(User.class).id(created.getId()).one();
-        assertThat(reloaded.getEmail()).isEqualTo("card.user@example.com");
+        assertThat(reloaded.getEmail()).isEqualTo(login);
         assertThat(reloaded.getPhone()).isEqualTo("+7000");
     }
 

@@ -249,7 +249,7 @@ public class User implements JmixUserDetails, HasTimeZone {
     }
 
     @InstanceName
-    @DependsOnProperties({"firstName", "lastName"})
+    @DependsOnProperties({"firstName", "lastName", "username"})
     public String getDisplayName() {
         String first = firstName == null ? "" : firstName.trim();
         String last = lastName == null ? "" : lastName.trim();

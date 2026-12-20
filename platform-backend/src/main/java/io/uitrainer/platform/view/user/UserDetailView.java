@@ -3,8 +3,6 @@ package io.uitrainer.platform.view.user;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.notification.NotificationVariant;
 import com.vaadin.flow.component.textfield.PasswordField;
-import com.vaadin.flow.router.QueryParametersChangeEvent;
-import com.vaadin.flow.router.QueryParametersChangeObserver;
 import com.vaadin.flow.router.Route;
 import io.jmix.core.EntityStates;
 import io.jmix.flowui.Notifications;
@@ -23,7 +21,7 @@ import java.util.Objects;
 @ViewController(id = PlatformViews.USER_DETAIL)
 @ViewDescriptor(path = "user-detail-view.xml")
 @EditedEntityContainer("userDc")
-public class UserDetailView extends StandardDetailView<User> implements QueryParametersChangeObserver {
+public class UserDetailView extends StandardDetailView<User> {
 
     @ViewComponent
     private TypedTextField<String> usernameField;
@@ -43,8 +41,8 @@ public class UserDetailView extends StandardDetailView<User> implements QueryPar
     private boolean newEntity;
     private String customPageTitle;
 
-    @Override
-    public void onQueryParametersChange(QueryParametersChangeEvent event) {
+    @Subscribe
+    public void onQueryParametersChange(final View.QueryParametersChangeEvent event) {
         String role = event.getQueryParameters().getSingleParameter("role").orElse(null);
         if ("teacher".equals(role)) {
             customPageTitle = "Преподаватель";
