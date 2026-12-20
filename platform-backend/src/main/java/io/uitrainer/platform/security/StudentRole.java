@@ -74,6 +74,10 @@ public interface StudentRole {
     @EntityAttributePolicy(entityClass = LessonCompletion.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void lessonCompletion();
 
+    @EntityPolicy(entityClass = SelfEnrollment.class, actions = {EntityPolicyAction.READ, EntityPolicyAction.CREATE})
+    @EntityAttributePolicy(entityClass = SelfEnrollment.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void selfEnrollment();
+
     @ViewPolicy(viewIds = {PlatformViews.STUDENT_HOME, PlatformViews.STUDENT_GROUP, PlatformViews.STUDENT_COURSE, PlatformViews.LESSON_PREVIEW})
     @MenuPolicy(menuIds = PlatformViews.STUDENT_HOME)
     void views();

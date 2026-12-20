@@ -14,6 +14,7 @@ import io.uitrainer.platform.service.AssetSignatureService;
 import io.uitrainer.platform.service.AttemptService;
 import io.uitrainer.platform.service.ConflictException;
 import io.uitrainer.platform.service.CurrentUserAccess;
+import io.uitrainer.platform.service.SelfEnrollmentService;
 import io.uitrainer.platform.service.StepResultPayload;
 import io.uitrainer.platform.service.StudentPortalService;
 import io.uitrainer.platform.service.ValidationException;
@@ -61,14 +62,17 @@ public class StudentPortalController {
     private final AttemptService attempts;
     private final CurrentUserAccess access;
     private final AssetSignatureService signatures;
+    private final SelfEnrollmentService selfEnrollments;
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 
     public StudentPortalController(StudentPortalService portal, AttemptService attempts,
-                                   CurrentUserAccess access, AssetSignatureService signatures) {
+                                   CurrentUserAccess access, AssetSignatureService signatures,
+                                   SelfEnrollmentService selfEnrollments) {
         this.portal = portal;
         this.attempts = attempts;
         this.access = access;
         this.signatures = signatures;
+        this.selfEnrollments = selfEnrollments;
     }
 
     @GetMapping("/me")
@@ -86,9 +90,25 @@ public class StudentPortalController {
                                       @RequestParam(value = "groupId", required = false) String groupId) {
         return ok(() -> {
             UUID course = parseId(courseId, "курса");
-            UUID group = parseId(groupId, "группы");
+            UUID group = groupId == null || groupId.isBlank() ? null : parseId(groupId, "группы");
             return portal.myCourse(course, group);
         });
+    }
+
+    @PostMapping("/me/self-enrollments/{courseId}")
+    public ResponseEntity<?> selfEnroll(@PathVariable("courseId") String courseId) {
+        try {
+            UUID course = parseId(courseId, "курса");
+            SelfEnrollmentService.EnrollResult result = selfEnrollments.enroll(portal.currentUser(), course);
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("courseId", result.enrollment().getCourse().getId());
+            body.put("enrolledAt", result.enrollment().getEnrolledAt() == null
+                    ? null : result.enrollment().getEnrolledAt().toString());
+            body.put("created", result.created());
+            return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).body(body);
+        } catch (RuntimeException e) {
+            return error(e);
+        }
     }
 
     @GetMapping("/me/progress")

@@ -190,6 +190,18 @@ public class CourseRevisionService {
         return resolveEffectiveLessons(groupCourse).stream().map(EffectiveLesson::lesson).toList();
     }
 
+    /** Актуальный опубликованный состав курса: последняя опубликованная ревизия или живые опубликованные уроки. */
+    public List<EffectiveLesson> resolvePublishedLessons(UUID courseId) {
+        if (courseId == null) {
+            return List.of();
+        }
+        CourseRevision latest = latestPublished(courseId);
+        if (latest != null) {
+            return lessonsFromRevision(latest.getId());
+        }
+        return fallbackFromCourse(courseId);
+    }
+
     @Nullable
     public CourseRevision latestPublished(UUID courseId) {
         if (courseId == null) {
@@ -257,6 +269,19 @@ public class CourseRevisionService {
                 .list();
         for (GroupCourse line : lines) {
             for (EffectiveLesson lesson : resolveEffectiveLessons(line)) {
+                if (lesson.lessonVersion() != null && version.getId().equals(lesson.lessonVersion().getId())) {
+                    return true;
+                }
+            }
+        }
+        Long enrolled = dataManager.unconstrained().loadValue(
+                        "select count(e) from uic_SelfEnrollment e where e.student.id = :s and e.course.id = :c",
+                        Long.class)
+                .parameter("s", studentId)
+                .parameter("c", courseId)
+                .one();
+        if (enrolled != null && enrolled > 0) {
+            for (EffectiveLesson lesson : resolvePublishedLessons(courseId)) {
                 if (lesson.lessonVersion() != null && version.getId().equals(lesson.lessonVersion().getId())) {
                     return true;
                 }

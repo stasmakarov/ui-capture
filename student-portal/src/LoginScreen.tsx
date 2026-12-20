@@ -3,9 +3,10 @@ type LoginScreenProps = {
   busy: boolean
   onLogin: () => void
   onOpenFree?: () => void
+  onRegister?: () => void
 }
 
-export function LoginScreen({ error, busy, onLogin, onOpenFree }: LoginScreenProps) {
+export function LoginScreen({ error, busy, onLogin, onOpenFree, onRegister }: LoginScreenProps) {
   return (
     <div className="portal login-screen">
       <section className="login-card">
@@ -19,6 +20,11 @@ export function LoginScreen({ error, busy, onLogin, onOpenFree }: LoginScreenPro
         <button type="button" className="primary" onClick={onLogin} disabled={busy}>
           {busy ? 'Переходим ко входу…' : 'Войти'}
         </button>
+        {onRegister && (
+          <button type="button" className="secondary register-link" onClick={onRegister}>
+            Регистрация
+          </button>
+        )}
         {onOpenFree && (
           <button type="button" className="ghost free-link" onClick={onOpenFree}>
             Открытые курсы без входа

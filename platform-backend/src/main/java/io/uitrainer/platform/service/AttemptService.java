@@ -50,16 +50,18 @@ public class AttemptService {
     private final GroupProgressService groupProgress;
     private final LessonProgressService lessonProgress;
     private final CourseRevisionService courseRevisions;
+    private final SelfEnrollmentService selfEnrollments;
 
     public AttemptService(DataManager dataManager, TimeSource timeSource, CurrentUserAccess access,
                           GroupProgressService groupProgress, LessonProgressService lessonProgress,
-                          CourseRevisionService courseRevisions) {
+                          CourseRevisionService courseRevisions, SelfEnrollmentService selfEnrollments) {
         this.dataManager = dataManager;
         this.timeSource = timeSource;
         this.access = access;
         this.groupProgress = groupProgress;
         this.lessonProgress = lessonProgress;
         this.courseRevisions = courseRevisions;
+        this.selfEnrollments = selfEnrollments;
     }
 
     @Transactional
@@ -419,6 +421,8 @@ public class AttemptService {
         }
         if (groupId != null) {
             assertGroupAccess(student, lesson, groupId);
+        } else if (lesson.getCourse() != null && selfEnrollments.canAccessOpenCourse(student, lesson.getCourse())) {
+            return;
         } else {
             assertAvailableFrom(student, lesson, null);
         }

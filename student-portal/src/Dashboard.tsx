@@ -57,7 +57,7 @@ export function Dashboard({ courses, progress, onOpenCourse }: DashboardProps) {
           <h2>{group.name}</h2>
           <div className="course-grid">
             {group.courses.map((course) => (
-              <CourseCard key={`${course.groupId}:${course.courseId}`} course={course} onOpen={onOpenCourse} />
+              <CourseCard key={`${course.groupId ?? 'self'}:${course.courseId}`} course={course} onOpen={onOpenCourse} />
             ))}
           </div>
         </section>
@@ -80,7 +80,7 @@ function CourseCard({ course, onOpen }: { course: CourseSummary; onOpen: (course
     >
       <div className="card-top">
         <h3>{course.title}</h3>
-        <span className={`badge ${badge.tone}`}>{badge.label}</span>
+        <span className={`badge ${badge.tone}`}>{course.selfEnrolled ? 'Самозапись' : badge.label}</span>
       </div>
       <p>{course.description || 'Описание курса появится позже.'}</p>
       <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
@@ -108,7 +108,7 @@ function matchesFilter(course: CourseSummary, filter: FilterId): boolean {
 function groupCourses(courses: CourseSummary[]): { name: string; courses: CourseSummary[] }[] {
   const map = new Map<string, CourseSummary[]>()
   for (const course of courses) {
-    const name = course.groupName || 'Группа'
+    const name = course.groupName || (course.selfEnrolled || !course.groupId ? 'Самозапись' : 'Группа')
     const list = map.get(name) ?? []
     list.push(course)
     map.set(name, list)

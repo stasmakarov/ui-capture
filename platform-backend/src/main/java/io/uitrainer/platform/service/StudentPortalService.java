@@ -15,6 +15,7 @@ import io.uitrainer.platform.entity.LessonAttempt;
 import io.uitrainer.platform.entity.LessonCompletion;
 import io.uitrainer.platform.entity.LessonStatus;
 import io.uitrainer.platform.entity.LessonVersion;
+import io.uitrainer.platform.entity.SelfEnrollment;
 import io.uitrainer.platform.entity.StudyGroup;
 import io.uitrainer.platform.entity.User;
 import org.springframework.lang.Nullable;
@@ -40,11 +41,13 @@ public class StudentPortalService {
     private final AssetSignatureService signatures;
     private final CourseRevisionService courseRevisions;
     private final LessonCompletionLookup completions;
+    private final SelfEnrollmentService selfEnrollments;
 
     public StudentPortalService(DataManager dataManager, CurrentUserAccess access,
                                 GroupProgressService groupProgress, LessonProgressService lessonProgress,
                                 FileStorageLocator fileStorageLocator, AssetSignatureService signatures,
-                                CourseRevisionService courseRevisions, LessonCompletionLookup completions) {
+                                CourseRevisionService courseRevisions, LessonCompletionLookup completions,
+                                SelfEnrollmentService selfEnrollments) {
         this.dataManager = dataManager;
         this.access = access;
         this.groupProgress = groupProgress;
@@ -53,6 +56,7 @@ public class StudentPortalService {
         this.signatures = signatures;
         this.courseRevisions = courseRevisions;
         this.completions = completions;
+        this.selfEnrollments = selfEnrollments;
     }
 
     public User currentUser() {
@@ -103,12 +107,41 @@ public class StudentPortalService {
                 result.add(row);
             }
         }
+        for (SelfEnrollment enrollment : selfEnrollments.enrollmentsOf(student)) {
+            Course course = enrollment.getCourse();
+            if (course == null || !selfEnrollments.canAccessOpenCourse(student, course)) {
+                continue;
+            }
+            List<CourseRevisionService.EffectiveLesson> lessons = courseRevisions.resolvePublishedLessons(course.getId());
+            if (lessons.isEmpty()) {
+                continue;
+            }
+            long completed = completedPublishedLessons(student.getId(), lessons);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("groupId", null);
+            row.put("groupName", "Самозапись");
+            row.put("selfEnrolled", true);
+            row.put("courseId", course.getId());
+            row.put("title", course.getTitle());
+            row.put("description", course.getDescription());
+            row.put("sortOrder", null);
+            row.put("accessible", true);
+            row.put("status", selfEnrolledStatus(completed, lessons.size()));
+            row.put("dueDate", null);
+            row.put("availableFrom", null);
+            row.put("completedLessons", completed);
+            row.put("totalLessons", (long) lessons.size());
+            result.add(row);
+        }
         return result;
     }
 
     public Map<String, Object> myCourse(UUID courseId, UUID groupId) {
-        if (courseId == null || groupId == null) {
-            throw new ValidationException("Нужны courseId и groupId");
+        if (courseId == null) {
+            throw new ValidationException("Нужен courseId");
+        }
+        if (groupId == null) {
+            return mySelfEnrolledCourse(courseId);
         }
         User student = currentUser();
         StudyGroup group = loadActiveMembership(student, groupId);
@@ -148,6 +181,43 @@ public class StudentPortalService {
         if (line.getCourseRevision() != null) {
             out.put("courseRevisionId", line.getCourseRevision().getId());
             out.put("courseRevisionNumber", line.getCourseRevision().getRevisionNumber());
+        }
+        out.put("lessons", lessonRows);
+        out.put("selfEnrolled", false);
+        return out;
+    }
+
+    private Map<String, Object> mySelfEnrolledCourse(UUID courseId) {
+        User student = currentUser();
+        Course course = dataManager.unconstrained().load(Course.class).id(courseId).optional()
+                .orElseThrow(() -> new AccessException("Курс не назначен"));
+        if (!selfEnrollments.canAccessOpenCourse(student, course)) {
+            throw new AccessException("Курс не назначен");
+        }
+        List<CourseRevisionService.EffectiveLesson> lessons = courseRevisions.resolvePublishedLessons(course.getId());
+        List<Map<String, Object>> lessonRows = new ArrayList<>();
+        for (CourseRevisionService.EffectiveLesson lesson : lessons) {
+            lessonRows.add(selfEnrolledLessonRow(student, lesson));
+        }
+        long completed = completedPublishedLessons(student.getId(), lessons);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("groupId", null);
+        out.put("groupName", "Самозапись");
+        out.put("selfEnrolled", true);
+        out.put("courseId", course.getId());
+        out.put("title", course.getTitle());
+        out.put("description", course.getDescription());
+        out.put("sortOrder", null);
+        out.put("accessible", true);
+        out.put("status", selfEnrolledStatus(completed, lessons.size()));
+        out.put("dueDate", null);
+        out.put("availableFrom", null);
+        out.put("completedLessons", completed);
+        out.put("totalLessons", lessons.size());
+        var latest = courseRevisions.latestPublished(course.getId());
+        if (latest != null) {
+            out.put("courseRevisionId", latest.getId());
+            out.put("courseRevisionNumber", latest.getRevisionNumber());
         }
         out.put("lessons", lessonRows);
         return out;
@@ -334,6 +404,57 @@ public class StudentPortalService {
         return row;
     }
 
+    private Map<String, Object> selfEnrolledLessonRow(User student, CourseRevisionService.EffectiveLesson effective) {
+        Lesson lesson = effective.lesson();
+        LessonVersion published = effective.lessonVersion() != null ? effective.lessonVersion() : lesson.getPublishedVersion();
+        LessonAttempt legacy = lessonProgress.findAttempt(student, lesson);
+        UUID versionId = published == null ? LessonProgressService.previewVersionId(lesson, legacy) : published.getId();
+        if (legacy != null && legacy.getCompletedAt() == null && legacy.getLessonVersion() != null
+                && published != null && legacy.getLessonVersion().getId().equals(published.getId())) {
+            versionId = legacy.getLessonVersion().getId();
+        }
+        LessonCompletion completion = completions.findCompletion(student.getId(), lesson.getId());
+        List<Attempt> attempts = dataManager.unconstrained().load(Attempt.class)
+                .query("select a from uic_Attempt a where a.student.id = :s and a.lesson.id = :l order by a.startedAt desc")
+                .parameter("s", student.getId())
+                .parameter("l", lesson.getId())
+                .fetchPlan(FetchPlan.BASE)
+                .list();
+        boolean completed = completions.completed(completion, legacy, versionId);
+        Integer bestScore = completed && completion != null ? completion.getScore() : null;
+        OffsetDateTime lastAttemptAt = null;
+        for (Attempt attempt : attempts) {
+            if (attempt.getScore() != null && (bestScore == null || attempt.getScore() > bestScore)) {
+                bestScore = attempt.getScore();
+            }
+            OffsetDateTime at = attempt.getFinishedAt() != null ? attempt.getFinishedAt() : attempt.getStartedAt();
+            if (at != null && (lastAttemptAt == null || at.isAfter(lastAttemptAt))) {
+                lastAttemptAt = at;
+            }
+        }
+        int passScore = effective.passScoreOverride() != null
+                ? effective.passScoreOverride()
+                : (published != null && published.getDefaultPassScore() != null
+                ? published.getDefaultPassScore()
+                : AttemptService.SYSTEM_DEFAULT_PASS_SCORE);
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("lessonId", lesson.getId());
+        row.put("title", lesson.getTitle());
+        row.put("sortOrder", effective.sortOrder());
+        row.put("publishedVersionId", versionId != null ? versionId : (published == null ? null : published.getId()));
+        row.put("stepCount", published == null ? null : published.getStepCount());
+        row.put("effectivePassScore", passScore);
+        row.put("completed", completed);
+        row.put("bestScore", bestScore);
+        row.put("attemptCount", attempts.size());
+        row.put("lastAttemptAt", stringify(lastAttemptAt));
+        row.put("availableFrom", null);
+        if (completed && completion != null && completion.getSource() != null) {
+            row.put("completionSource", completion.getSource().getId());
+        }
+        return row;
+    }
+
     private void assertCanReadVersion(User user, LessonVersion version) {
         Lesson lesson = version.getLesson();
         if (lesson == null) {
@@ -440,6 +561,35 @@ public class StudentPortalService {
             }
         }
         return completed;
+    }
+
+    private long completedPublishedLessons(UUID studentId, List<CourseRevisionService.EffectiveLesson> lessons) {
+        if (lessons.isEmpty()) {
+            return 0;
+        }
+        List<UUID> lessonIds = lessons.stream().map(item -> item.lesson().getId()).toList();
+        Map<String, LessonCompletion> completionRows = completions.completions(List.of(studentId), lessonIds);
+        Map<String, io.uitrainer.platform.entity.LessonAttempt> legacyRows =
+                completions.legacyAttempts(List.of(studentId), lessonIds);
+        long completed = 0;
+        for (CourseRevisionService.EffectiveLesson lesson : lessons) {
+            UUID versionId = lesson.lessonVersion() == null ? null : lesson.lessonVersion().getId();
+            String key = LessonCompletionLookup.key(studentId, lesson.lesson().getId());
+            if (completions.completed(completionRows.get(key), legacyRows.get(key), versionId)) {
+                completed++;
+            }
+        }
+        return completed;
+    }
+
+    private static String selfEnrolledStatus(long completed, int total) {
+        if (total > 0 && completed >= total) {
+            return "COMPLETED";
+        }
+        if (completed > 0) {
+            return "IN_PROGRESS";
+        }
+        return "NOT_STARTED";
     }
 
     private List<String> roles() {
