@@ -16,7 +16,8 @@ export function parseAutoRenderMatchThreshold(value: unknown): number {
 
 export type StepAction = 'input' | 'click' | 'select' | 'key';
 export type ConfirmKind = 'match' | 'enter';
-export type InputMatchMode = 'exact' | 'anyNonEmpty' | 'anyFile';
+export type InputMatchMode = 'exact' | 'anyNonEmpty' | 'anyFile' | 'relativeDate';
+export type RelativeDateFormat = 'DD.MM.YYYY' | 'YYYY-MM-DD' | 'DD.MM.YY';
 export type HotspotKind =
   | 'input'
   | 'textarea'
@@ -71,9 +72,19 @@ export type LessonStep = {
   expectedText?: string;
   /**
    * Как проверять ввод. Нет поля — точное совпадение, как в старых уроках.
-   * `anyNonEmpty` — любое непустое значение, `anyFile` — любой выбранный файл.
+   * `anyNonEmpty` — любое непустое значение, `anyFile` — любой выбранный файл,
+   * `relativeDate` — дата относительно локального календарного дня.
    */
   inputMatchMode?: InputMatchMode;
+  /** Смещение относительной даты в днях. Нет поля при relativeDate — 0 (сегодня). */
+  relativeDateOffsetDays?: number;
+  /** Формат относительной даты. Нет поля — DD.MM.YYYY. */
+  relativeDateFormat?: RelativeDateFormat;
+  /**
+   * Ожидаемое состояние флажка. Нет поля — клик по hotspot, как в старых уроках.
+   * Для уже импортированных click-шагов допускается expectedValue `true`/`false`.
+   */
+  expectedChecked?: boolean;
   confirm: ConfirmKind | null;
   nextScreenId: string | null;
   instruction: string;
@@ -81,7 +92,7 @@ export type LessonStep = {
   errorText: string;
   audio?: string;
   narration?: string;
-  /** Вес проверочного правила из legacy-тренажёра. */
+  /** Вес шага при подсчёте оценки. Нет поля — 1. */
   weight?: number;
 };
 
@@ -181,6 +192,14 @@ export type LessonMeta = {
   legacy?: LessonLegacyMeta;
 };
 
+export type LessonAttachment = {
+  id: string;
+  name: string;
+  path: string;
+  mimeType?: string;
+  size?: number;
+};
+
 export type Lesson = {
   schemaVersion: typeof LESSON_SCHEMA_VERSION;
   id: string;
@@ -188,6 +207,8 @@ export type Lesson = {
   description: string;
   /** Полный текст задания для панели «Моё задание». Нет поля — плеер показывает description. */
   taskDescription?: string;
+  /** Справочные файлы урока. Пути относительно корня урока, внутри assets/attachments/. */
+  attachments?: LessonAttachment[];
   sourceSite: string;
   viewport: { width: number; height: number };
   screens: LessonScreen[];
@@ -197,7 +218,7 @@ export type Lesson = {
 };
 
 export type Attempt =
-  | { type: 'click'; hotspotId: string }
+  | { type: 'click'; hotspotId: string; checked?: boolean }
   | { type: 'input'; hotspotId: string; value: string; confirm: 'enter' | 'input' | 'blur' }
   | { type: 'select'; hotspotId: string; value: string; text?: string };
 
@@ -228,7 +249,10 @@ const HOTSPOT_KINDS = new Set<HotspotKind>([
   'clickable',
 ]);
 const STEP_ACTIONS = new Set<StepAction>(['input', 'click', 'select', 'key']);
-const INPUT_MATCH_MODES = new Set<InputMatchMode>(['exact', 'anyNonEmpty', 'anyFile']);
+const INPUT_MATCH_MODES = new Set<InputMatchMode>(['exact', 'anyNonEmpty', 'anyFile', 'relativeDate']);
+const RELATIVE_DATE_FORMATS = new Set<RelativeDateFormat>(['DD.MM.YYYY', 'YYYY-MM-DD', 'DD.MM.YY']);
+const DEFAULT_RELATIVE_DATE_FORMAT: RelativeDateFormat = 'DD.MM.YYYY';
+const ATTACHMENT_PATH_PREFIX = 'assets/attachments/';
 const LESSON_SOURCE_KINDS = new Set<LessonSourceKind>(['recording', 'screenshots']);
 const LESSON_DERIVED_OPS = new Set<LessonDerivedOp>(['split', 'merge']);
 const ANONYMIZATION_STATUSES = new Set<AnonymizationStatus>(['pending', 'done', 'not_needed']);
@@ -251,21 +275,151 @@ export function inputMatchModeOf(step: Pick<LessonStep, 'inputMatchMode'>): Inpu
   return step.inputMatchMode ?? 'exact';
 }
 
+/** Вес шага. Нет поля — 1. */
+export function stepWeightOf(step: Pick<LessonStep, 'weight'>): number {
+  return typeof step.weight === 'number' && Number.isFinite(step.weight) && step.weight >= 0 ? step.weight : 1;
+}
+
+/**
+ * Оценка Test/Try: сумма весов шагов с первой попытки / сумма всех весов * 100.
+ * Если все веса 0, берётся обычная доля шагов без NaN.
+ */
+export function lessonScorePercent(
+  steps: Array<Pick<LessonStep, 'weight'>>,
+  firstTryPassed: boolean[],
+): number {
+  if (steps.length === 0) return 100;
+  let totalWeight = 0;
+  let passedWeight = 0;
+  for (let index = 0; index < steps.length; index += 1) {
+    const weight = stepWeightOf(steps[index]!);
+    totalWeight += weight;
+    if (firstTryPassed[index]) passedWeight += weight;
+  }
+  if (totalWeight === 0) {
+    const passedCount = firstTryPassed.filter(Boolean).length;
+    return Math.round((passedCount / steps.length) * 100);
+  }
+  return Math.round((passedWeight / totalWeight) * 100);
+}
+
+export function relativeDateFormatOf(step: Pick<LessonStep, 'relativeDateFormat'>): RelativeDateFormat {
+  return step.relativeDateFormat && RELATIVE_DATE_FORMATS.has(step.relativeDateFormat)
+    ? step.relativeDateFormat
+    : DEFAULT_RELATIVE_DATE_FORMAT;
+}
+
+export function relativeDateOffsetDaysOf(step: Pick<LessonStep, 'relativeDateOffsetDays'>): number {
+  return typeof step.relativeDateOffsetDays === 'number' && Number.isInteger(step.relativeDateOffsetDays)
+    ? step.relativeDateOffsetDays
+    : 0;
+}
+
+/** Календарная дата в локальной зоне: год/месяц/день без UTC-сдвига. */
+export function addLocalCalendarDays(base: Date, days: number): Date {
+  return new Date(base.getFullYear(), base.getMonth(), base.getDate() + days);
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+export function formatRelativeDate(date: Date, format: RelativeDateFormat = DEFAULT_RELATIVE_DATE_FORMAT): string {
+  const day = pad2(date.getDate());
+  const month = pad2(date.getMonth() + 1);
+  const year = String(date.getFullYear());
+  if (format === 'YYYY-MM-DD') return `${year}-${month}-${day}`;
+  if (format === 'DD.MM.YY') return `${day}.${month}.${year.slice(-2)}`;
+  return `${day}.${month}.${year}`;
+}
+
+export function relativeDateExpectedValue(
+  step: Pick<LessonStep, 'relativeDateOffsetDays' | 'relativeDateFormat'>,
+  now: Date = new Date(),
+): string {
+  return formatRelativeDate(addLocalCalendarDays(now, relativeDateOffsetDaysOf(step)), relativeDateFormatOf(step));
+}
+
+function calendarDate(year: number, month: number, day: number): Date | null {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return date;
+}
+
+export function parseRelativeDateInput(value: string, format: RelativeDateFormat): Date | null {
+  const text = normalizeText(value);
+  if (format === 'YYYY-MM-DD') {
+    const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+    return calendarDate(Number(match[1]), Number(match[2]), Number(match[3]));
+  }
+  if (format === 'DD.MM.YY') {
+    const match = text.match(/^(\d{2})\.(\d{2})\.(\d{2})$/);
+    if (!match) return null;
+    return calendarDate(2000 + Number(match[3]), Number(match[2]), Number(match[1]));
+  }
+  const match = text.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+  if (!match) return null;
+  return calendarDate(Number(match[3]), Number(match[2]), Number(match[1]));
+}
+
+export function relativeDateMatches(
+  input: string,
+  step: Pick<LessonStep, 'relativeDateOffsetDays' | 'relativeDateFormat'>,
+  now: Date = new Date(),
+): boolean {
+  const format = relativeDateFormatOf(step);
+  const expected = relativeDateExpectedValue(step, now);
+  if (normalizeText(input) === expected) return true;
+  const parsed = parseRelativeDateInput(input, format);
+  return parsed !== null && formatRelativeDate(parsed, format) === expected;
+}
+
+/**
+ * Ожидаемое состояние флажка. Явное поле важнее.
+ * Старые click-шаги с expectedValue true/false тоже считаются проверкой флажка.
+ */
+export function expectedCheckedOf(
+  step: Pick<LessonStep, 'action' | 'expectedChecked' | 'expectedValue'>,
+): boolean | undefined {
+  if (typeof step.expectedChecked === 'boolean') return step.expectedChecked;
+  if (step.action !== 'click') return undefined;
+  const raw = step.expectedValue.trim().toLowerCase();
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return undefined;
+}
+
+export function checkboxActionLabel(expectedChecked: boolean): string {
+  return expectedChecked ? 'Отметить флажок' : 'Снять флажок';
+}
+
 /** Текст для показа в режиме «Покажи» и для необязательного примера автора. */
-export function inputDemoValue(step: Pick<LessonStep, 'action' | 'expectedValue' | 'expectedText' | 'inputMatchMode'>): string {
+export function inputDemoValue(
+  step: Pick<LessonStep, 'action' | 'expectedValue' | 'expectedText' | 'inputMatchMode' | 'relativeDateOffsetDays' | 'relativeDateFormat'>,
+  now: Date = new Date(),
+): string {
   const mode = inputMatchModeOf(step);
   const provided = (step.expectedText ?? '').trim() || step.expectedValue.trim();
   if (mode === 'anyNonEmpty') return provided || 'Любое значение';
   if (mode === 'anyFile') return provided || 'Любой файл';
+  if (mode === 'relativeDate') return relativeDateExpectedValue(step, now);
   return step.expectedValue;
 }
 
 /** Значение, которое попадает в сгенерированную инструкцию шага. */
-export function inputInstructionValue(step: Pick<LessonStep, 'action' | 'expectedValue' | 'expectedText' | 'inputMatchMode'>): string {
+export function inputInstructionValue(
+  step: Pick<LessonStep, 'action' | 'expectedValue' | 'expectedText' | 'inputMatchMode' | 'relativeDateOffsetDays' | 'relativeDateFormat' | 'expectedChecked'>,
+  now: Date = new Date(),
+): string {
   if (step.action === 'select') return selectDisplayValue(step);
+  const checked = expectedCheckedOf(step);
+  if (checked !== undefined) return checkboxActionLabel(checked);
   const mode = inputMatchModeOf(step);
   if (mode === 'anyNonEmpty') return 'любое непустое значение';
   if (mode === 'anyFile') return 'любой файл';
+  if (mode === 'relativeDate') return relativeDateExpectedValue(step, now);
   return selectDisplayValue(step);
 }
 
@@ -274,6 +428,25 @@ export function lessonTaskBrief(lesson: Pick<Lesson, 'taskDescription' | 'descri
   const custom = lesson.taskDescription?.trim() ?? '';
   if (custom) return custom;
   return lesson.description.trim();
+}
+
+export function lessonAttachmentsOf(lesson: Pick<Lesson, 'attachments'>): LessonAttachment[] {
+  return lesson.attachments ?? [];
+}
+
+/** Панель «Моё задание» нужна, если есть текст задания или вложения. */
+export function lessonHasTaskPanel(lesson: Pick<Lesson, 'taskDescription' | 'description' | 'attachments'>): boolean {
+  return lessonTaskBrief(lesson).length > 0 || lessonAttachmentsOf(lesson).length > 0;
+}
+
+export function isSafeAttachmentPath(relativePath: string): boolean {
+  if (!relativePath || relativePath.includes('\\') || relativePath.includes('\0') || relativePath.includes('://')) {
+    return false;
+  }
+  if (relativePath.startsWith('/') || relativePath.includes('?') || relativePath.includes('#')) return false;
+  const parts = relativePath.split('/');
+  if (parts.some((part) => part === '' || part === '.' || part === '..')) return false;
+  return relativePath.startsWith(ATTACHMENT_PATH_PREFIX) && parts.length >= 3;
 }
 
 export function buildInstruction(input: {
@@ -301,6 +474,9 @@ export function buildInstruction(input: {
   }
   if (input.action === 'key') {
     return `${place} нажмите клавишу ${input.value} в поле «${input.label}».${next}`;
+  }
+  if (input.value === 'Отметить флажок' || input.value === 'Снять флажок') {
+    return `${place} ${input.value.toLowerCase()} «${input.label}».${next}`;
   }
   return `${place} нажмите «${input.label}».${next}`;
 }
@@ -469,7 +645,11 @@ export function judge(step: LessonStep, attempt: Attempt): Verdict {
     return 'wrong-target';
   }
   if (step.action === 'click') {
-    return attempt.type === 'click' ? 'correct' : 'wrong-target';
+    if (attempt.type !== 'click') return 'wrong-target';
+    const expectedChecked = expectedCheckedOf(step);
+    if (expectedChecked === undefined) return 'correct';
+    if (typeof attempt.checked !== 'boolean') return 'wrong-value';
+    return attempt.checked === expectedChecked ? 'correct' : 'wrong-value';
   }
   const matchMode = inputMatchModeOf(step);
   if (step.action === 'input' && matchMode === 'anyFile') {
@@ -482,6 +662,17 @@ export function judge(step: LessonStep, attempt: Attempt): Verdict {
     if (attempt.type !== 'input') return 'wrong-target';
     if (attempt.confirm === 'input') return 'ignore';
     return normalizeText(attempt.value) ? 'correct' : 'wrong-value';
+  }
+  if (step.action === 'input' && matchMode === 'relativeDate') {
+    if (attempt.type === 'click') return 'wrong-target';
+    if (attempt.type !== 'input') return 'wrong-target';
+    const matches = relativeDateMatches(attempt.value, step);
+    if (step.confirm === 'enter') {
+      if (attempt.confirm !== 'enter') return 'ignore';
+      return matches ? 'correct' : 'wrong-value';
+    }
+    if (!matches) return attempt.confirm === 'enter' || attempt.confirm === 'blur' ? 'wrong-value' : 'ignore';
+    return 'correct';
   }
   if (step.action === 'select') {
     if (attempt.type !== 'select') return 'wrong-target';
@@ -624,6 +815,71 @@ function readInputMatchMode(value: unknown, index: number): InputMatchMode | und
     throw new Error(`Поле inputMatchMode в шаге ${index + 1} задано неверно`);
   }
   return value as InputMatchMode;
+}
+
+function readRelativeDateFormat(value: unknown, index: number): RelativeDateFormat | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !RELATIVE_DATE_FORMATS.has(value as RelativeDateFormat)) {
+    throw new Error(`Поле relativeDateFormat в шаге ${index + 1} задано неверно`);
+  }
+  return value as RelativeDateFormat;
+}
+
+function readRelativeDateOffsetDays(value: unknown, index: number): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    throw new Error(`Поле relativeDateOffsetDays в шаге ${index + 1} должно быть целым числом`);
+  }
+  return value;
+}
+
+function readStepWeight(value: unknown, index: number): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new Error(`Поле weight в шаге ${index + 1} должно быть неотрицательным числом`);
+  }
+  return value;
+}
+
+function readExpectedChecked(value: unknown, index: number): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'boolean') {
+    throw new Error(`Поле expectedChecked в шаге ${index + 1} должно быть boolean`);
+  }
+  return value;
+}
+
+function readAttachment(value: unknown, index: number): LessonAttachment {
+  if (!isRecord(value)) throw new Error(`Вложение ${index + 1} задано неверно`);
+  const path = readString(value, 'path');
+  if (!isSafeAttachmentPath(path)) {
+    throw new Error(`Путь вложения ${index + 1} должен быть внутри assets/attachments/ без выхода из каталога`);
+  }
+  const attachment: LessonAttachment = {
+    id: readString(value, 'id'),
+    name: readString(value, 'name'),
+    path,
+  };
+  if (!attachment.id.trim() || !attachment.name.trim()) {
+    throw new Error(`Вложение ${index + 1} должно содержать непустые id и name`);
+  }
+  if (value.mimeType !== undefined) {
+    if (typeof value.mimeType !== 'string') throw new Error(`Поле mimeType вложения ${index + 1} должно быть строкой`);
+    attachment.mimeType = value.mimeType;
+  }
+  if (value.size !== undefined) {
+    if (typeof value.size !== 'number' || !Number.isFinite(value.size) || value.size < 0) {
+      throw new Error(`Поле size вложения ${index + 1} должно быть неотрицательным числом`);
+    }
+    attachment.size = value.size;
+  }
+  return attachment;
+}
+
+function readAttachments(value: unknown): LessonAttachment[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error('Поле attachments должно быть массивом');
+  return value.map((item, index) => readAttachment(item, index));
 }
 
 function readBox(value: unknown): Box {
@@ -802,6 +1058,10 @@ function readStep(value: unknown, index: number): LessonStep {
     throw new Error(`Поле confirm в шаге ${index + 1} задано неверно`);
   }
   const inputMatchMode = readInputMatchMode(value.inputMatchMode, index);
+  const relativeDateOffsetDays = readRelativeDateOffsetDays(value.relativeDateOffsetDays, index);
+  const relativeDateFormat = readRelativeDateFormat(value.relativeDateFormat, index);
+  const expectedChecked = readExpectedChecked(value.expectedChecked, index);
+  const weight = readStepWeight(value.weight, index);
   return {
     id: readString(value, 'id'),
     index: typeof value.index === 'number' ? value.index : index,
@@ -811,6 +1071,9 @@ function readStep(value: unknown, index: number): LessonStep {
     expectedValue: typeof value.expectedValue === 'string' ? value.expectedValue : '',
     ...(typeof value.expectedText === 'string' ? { expectedText: value.expectedText } : {}),
     ...(inputMatchMode && inputMatchMode !== 'exact' ? { inputMatchMode } : {}),
+    ...(relativeDateOffsetDays !== undefined ? { relativeDateOffsetDays } : {}),
+    ...(relativeDateFormat && relativeDateFormat !== DEFAULT_RELATIVE_DATE_FORMAT ? { relativeDateFormat } : {}),
+    ...(expectedChecked !== undefined ? { expectedChecked } : {}),
     confirm,
     nextScreenId: typeof value.nextScreenId === 'string' ? value.nextScreenId : null,
     instruction: readString(value, 'instruction'),
@@ -818,7 +1081,7 @@ function readStep(value: unknown, index: number): LessonStep {
     errorText: typeof value.errorText === 'string' ? value.errorText : '',
     ...(typeof value.audio === 'string' && value.audio ? { audio: value.audio } : {}),
     ...(typeof value.narration === 'string' && value.narration ? { narration: value.narration } : {}),
-    ...(typeof value.weight === 'number' && Number.isFinite(value.weight) ? { weight: value.weight } : {}),
+    ...(weight !== undefined ? { weight } : {}),
   };
 }
 
@@ -883,12 +1146,14 @@ export function parseLesson(data: unknown): Lesson {
     throw new Error('meta.courseId должен быть строкой');
   }
   const viewport = isRecord(data.viewport) ? data.viewport : { width: 1280, height: 800 };
+  const attachments = readAttachments(data.attachments);
   return {
     schemaVersion: LESSON_SCHEMA_VERSION,
     id: readString(data, 'id'),
     title: readString(data, 'title'),
     description: readString(data, 'description'),
     ...(typeof data.taskDescription === 'string' ? { taskDescription: data.taskDescription } : {}),
+    ...(attachments && attachments.length > 0 ? { attachments } : {}),
     sourceSite: readString(data, 'sourceSite'),
     viewport: {
       width: typeof viewport.width === 'number' ? viewport.width : 1280,

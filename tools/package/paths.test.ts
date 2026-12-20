@@ -27,7 +27,7 @@ describe('сверка путей урока и tools', () => {
       const dir = path.join('lessons', id)
       const lesson = migrateLesson(JSON.parse(readFileSync(path.join(dir, 'lesson.json'), 'utf8')))
       for (const relative of referencedPaths(lesson)) {
-        expect(relative.startsWith('screens/') || relative.startsWith('original/') || relative.startsWith('audio/') || relative.startsWith('data:')).toBe(true)
+        expect(relative.startsWith('screens/') || relative.startsWith('original/') || relative.startsWith('audio/') || relative.startsWith('assets/') || relative.startsWith('data:')).toBe(true)
         if (!relative.startsWith('data:')) expect(existsSync(path.join(dir, relative)), `${id}/${relative}`).toBe(true)
       }
       const raw = readFileSync(path.join(dir, 'lesson.json'), 'utf8')

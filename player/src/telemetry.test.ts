@@ -144,5 +144,17 @@ describe('LessonTelemetry', () => {
     expect(result?.firstTry).toBe(true);
     expect(result?.wrongCount).toBe(0);
     expect(result?.timeMs).toBe(250);
+    expect(result?.weight).toBe(1);
+  });
+
+  it('кладёт вес шага в локальный итог телеметрии', () => {
+    const item = lesson();
+    item.steps[0] = { ...item.steps[0]!, weight: 4 };
+    const telemetry = createTelemetry(item, () => 1_000);
+    telemetry.start();
+    const state = createState('test');
+    const right: Attempt = { type: 'input', hotspotId: 'name', value: 'секретное-значение', confirm: 'enter' };
+    const next = reduceLesson(item, state, { type: 'attempt', attempt: right });
+    expect(telemetry.recordAttempt(right, state, next)?.weight).toBe(4);
   });
 });

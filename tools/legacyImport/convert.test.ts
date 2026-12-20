@@ -205,6 +205,7 @@ describe('convertLegacyDump', () => {
     expect(lesson.steps[0]?.instruction).toMatch(/^Выберите/)
     expect(lesson.steps[1]?.instruction).toMatch(/^Введите/)
     expect(lesson.steps[2]?.instruction).toMatch(/^Отметьте/)
+    expect(lesson.steps[2]?.expectedChecked).toBe(true)
     expect(lesson.steps[3]?.nextScreenId).toBeNull()
     expect(lesson.steps[2]?.nextScreenId).toBe('s2')
     expect(lesson.steps.some((step) => step.expectedValue === 'нет')).toBe(false)

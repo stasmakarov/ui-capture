@@ -1,5 +1,5 @@
 import { apiOrigin } from './lessonSource.ts';
-import { sanitizeStepResult, type StepResult } from './telemetry.ts';
+import { sanitizeStepResult, stepResultForApi, type StepResult } from './telemetry.ts';
 
 export type AttemptModeId = 'show' | 'try' | 'test' | 'SHOW' | 'TRY' | 'TEST';
 export type AttemptRenderModeId = 'dom' | 'screenshot' | 'DOM' | 'SCREENSHOT';
@@ -288,7 +288,7 @@ async function flushQueue(
   const queue = readQueue(storage, attemptId);
   if (!queue || queue.pending.length === 0) return;
   const token = await getAccessToken();
-  const steps = queue.pending.map((item) => sanitizeStepResult(item));
+  const steps = queue.pending.map((item) => stepResultForApi(item));
   try {
     const response = await requestWithRetry(
       fetchImpl,

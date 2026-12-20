@@ -68,6 +68,13 @@ export async function packHtml(options: PackOptions): Promise<{ outFile: string;
       }
       screenshots[screen.id] = fileDataUri(path.join(root, screen.screenshot))
     }
+    for (const attachment of lesson.attachments ?? []) {
+      try {
+        screenshots[attachment.path] = fileDataUri(path.join(root, attachment.path))
+      } catch {
+        /* файл вложения уже удалён */
+      }
+    }
     lessons.push({ lesson: sanitizeLessonForExport(lesson), documents, screenshots })
   }
   if (lessons.length === 0) throw new Error(`В ${options.lessonsDir} нет уроков с lesson.json`)

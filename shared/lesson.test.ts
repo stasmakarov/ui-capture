@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { packHtml } from '../tools/pack/packHtml.ts';
 import { exportLessonPackage, openPackage } from '../tools/package/lessonPackage.ts';
 import {
@@ -12,11 +12,21 @@ import {
   parseAutoRenderMatchThreshold,
   DEFAULT_AUTO_RENDER_MATCH_THRESHOLD,
   createState,
+  addLocalCalendarDays,
+  expectedCheckedOf,
+  formatRelativeDate,
   inputDemoValue,
   inputMatchModeOf,
+  isSafeAttachmentPath,
   judge,
+  lessonHasTaskPanel,
+  lessonScorePercent,
   lessonTaskBrief,
   parseLesson,
+  parseRelativeDateInput,
+  relativeDateExpectedValue,
+  relativeDateMatches,
+  stepWeightOf,
   reduceLesson,
   instructionForStep,
   instructionIsCustom,
@@ -182,6 +192,95 @@ describe('lessonTaskBrief', () => {
     expect(lessonTaskBrief({ description: 'Кратко' })).toBe('Кратко');
     expect(lessonTaskBrief({ description: 'Кратко', taskDescription: '  ' })).toBe('Кратко');
     expect(lessonTaskBrief({ description: '' })).toBe('');
+  });
+});
+
+describe('weight and scoring', () => {
+  it('без weight считает шаг как 1 и совпадает с невзвешенной оценкой', () => {
+    const steps = [{}, { weight: 1 }, {}];
+    expect(stepWeightOf(steps[0]!)).toBe(1);
+    expect(lessonScorePercent(steps, [true, false, true])).toBe(67);
+    expect(lessonScorePercent(steps, [true, true, true])).toBe(100);
+  });
+
+  it('считает взвешенную долю и безопасно обрабатывает нулевые веса', () => {
+    expect(lessonScorePercent([{ weight: 3 }, { weight: 1 }], [true, false])).toBe(75);
+    expect(lessonScorePercent([{ weight: 0 }, { weight: 0 }], [true, false])).toBe(50);
+    expect(lessonScorePercent([{ weight: 0 }, { weight: 0 }], [true, true])).toBe(100);
+    expect(Number.isNaN(lessonScorePercent([{ weight: 0 }], [false]))).toBe(false);
+  });
+});
+
+describe('checkbox state', () => {
+  it('проверяет итоговое состояние флажка и сохраняет старый клик без expectedChecked', () => {
+    const boxed = step({ action: 'click', hotspotId: 'go', expectedChecked: true });
+    expect(judge(boxed, { type: 'click', hotspotId: 'go', checked: true })).toBe('correct');
+    expect(judge(boxed, { type: 'click', hotspotId: 'go', checked: false })).toBe('wrong-value');
+    expect(judge(boxed, { type: 'click', hotspotId: 'go' })).toBe('wrong-value');
+    const legacy = step({ action: 'click', hotspotId: 'go', expectedValue: 'true' });
+    expect(expectedCheckedOf(legacy)).toBe(true);
+    expect(judge(legacy, { type: 'click', hotspotId: 'go', checked: true })).toBe('correct');
+    const plain = step({ action: 'click', hotspotId: 'go' });
+    expect(judge(plain, { type: 'click', hotspotId: 'go' })).toBe('correct');
+  });
+});
+
+describe('relative dates', () => {
+  const now = new Date(2026, 0, 31, 15, 0, 0);
+
+  it('считает дату по локальному календарю с переходом месяца и года', () => {
+    expect(formatRelativeDate(addLocalCalendarDays(now, 1))).toBe('01.02.2026');
+    expect(formatRelativeDate(addLocalCalendarDays(new Date(2026, 11, 31), 1))).toBe('01.01.2027');
+    expect(formatRelativeDate(addLocalCalendarDays(new Date(2024, 1, 28), 1))).toBe('29.02.2024');
+    expect(relativeDateExpectedValue({ relativeDateOffsetDays: 0 }, now)).toBe('31.01.2026');
+    expect(relativeDateExpectedValue({ relativeDateOffsetDays: 5, relativeDateFormat: 'YYYY-MM-DD' }, now)).toBe('2026-02-05');
+    expect(relativeDateExpectedValue({ relativeDateOffsetDays: -1, relativeDateFormat: 'DD.MM.YY' }, now)).toBe('30.01.26');
+  });
+
+  it('принимает нормализованный ввод и отвергает невозможные даты', () => {
+    const current = step({
+      action: 'input',
+      hotspotId: 'field',
+      expectedValue: '',
+      confirm: 'match',
+      inputMatchMode: 'relativeDate',
+      relativeDateOffsetDays: 1,
+    });
+    expect(relativeDateMatches(' 01.02.2026 ', current, now)).toBe(true);
+    expect(relativeDateMatches('31.01.2026', current, now)).toBe(false);
+    expect(parseRelativeDateInput('31.02.2026', 'DD.MM.YYYY')).toBeNull();
+    expect(inputDemoValue(current, now)).toBe('01.02.2026');
+  });
+
+  it('судья сверяет ввод с вычисленной датой', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 0, 31, 12, 0, 0));
+    const current = step({
+      action: 'input',
+      hotspotId: 'field',
+      expectedValue: '',
+      confirm: 'match',
+      inputMatchMode: 'relativeDate',
+      relativeDateOffsetDays: 1,
+    });
+    expect(judge(current, { type: 'input', hotspotId: 'field', value: '01.02.2026', confirm: 'input' })).toBe('correct');
+    expect(judge(current, { type: 'input', hotspotId: 'field', value: '31.01.2026', confirm: 'enter' })).toBe('wrong-value');
+    vi.useRealTimers();
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('attachments schema helpers', () => {
+  it('принимает безопасный путь и открывает панель задания по вложениям', () => {
+    expect(isSafeAttachmentPath('assets/attachments/brief.pdf')).toBe(true);
+    expect(isSafeAttachmentPath('assets/attachments/../secret.pdf')).toBe(false);
+    expect(isSafeAttachmentPath('../assets/attachments/brief.pdf')).toBe(false);
+    expect(isSafeAttachmentPath('screens/s1.html')).toBe(false);
+    expect(lessonHasTaskPanel({ description: '', attachments: [{ id: 'a1', name: 'a.pdf', path: 'assets/attachments/a.pdf' }] })).toBe(true);
+    expect(lessonHasTaskPanel({ description: '' })).toBe(false);
   });
 });
 
@@ -491,6 +590,38 @@ describe('parseLesson', () => {
       ...legacy,
       steps: [{ ...legacy.steps[0], inputMatchMode: 'regex' }],
     })).toThrow(/inputMatchMode/);
+  });
+
+  it('читает weight, expectedChecked, relativeDate и attachments и отвергает опасные пути', () => {
+    const stored = lessonWith([
+      step({
+        action: 'input',
+        hotspotId: 'field',
+        expectedValue: '',
+        confirm: 'match',
+        inputMatchMode: 'relativeDate',
+        relativeDateOffsetDays: -1,
+        relativeDateFormat: 'YYYY-MM-DD',
+        weight: 0,
+      }),
+    ]);
+    expect(stored.steps[0]?.weight).toBe(0);
+    expect(stored.steps[0]?.relativeDateOffsetDays).toBe(-1);
+    const parsed = parseLesson({
+      ...stored,
+      attachments: [{ id: 'att-1', name: 'Макет.pdf', path: 'assets/attachments/maket.pdf', size: 4 }],
+      steps: [{ ...stored.steps[0], expectedChecked: false, action: 'click', expectedValue: 'false' }],
+    });
+    expect(parsed.attachments?.[0]?.name).toBe('Макет.pdf');
+    expect(parsed.steps[0]?.expectedChecked).toBe(false);
+    expect(() => parseLesson({
+      ...stored,
+      steps: [{ ...stored.steps[0], weight: -2 }],
+    })).toThrow(/weight/);
+    expect(() => parseLesson({
+      ...stored,
+      attachments: [{ id: 'att-1', name: 'x', path: '../secret.pdf' }],
+    })).toThrow(/attachments/);
   });
 
   it('принимает урок из скриншотов с пустым html и hotspot.options', () => {

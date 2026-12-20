@@ -1,5 +1,7 @@
 import { useEffect, useState, useRef, type CSSProperties } from 'react';
 import {
+  checkboxActionLabel,
+  expectedCheckedOf,
   inputMatchModeOf,
   screenshotControlAttempt,
   type Attempt,
@@ -20,6 +22,7 @@ type StageProps = {
   renderMode: RenderMode;
   interactive: boolean;
   demoValue: string | null;
+  demoChecked?: boolean | null;
   onAttempt: (attempt: Attempt) => void;
   onReady: (token: string) => void;
 };
@@ -33,16 +36,18 @@ function boxStyle(box: LessonScreen['hotspots'][number]['box']): CSSProperties {
   };
 }
 
-export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, renderMode, interactive, demoValue, onAttempt, onReady }: StageProps) {
+export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, renderMode, interactive, demoValue, demoChecked = null, onAttempt, onReady }: StageProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const attemptRef = useRef(onAttempt);
   const interactiveRef = useRef(interactive);
   const stepRef = useRef(step);
   const demoRef = useRef(demoValue);
+  const demoCheckedRef = useRef(demoChecked);
   attemptRef.current = onAttempt;
   interactiveRef.current = interactive;
   stepRef.current = step;
   demoRef.current = demoValue;
+  demoCheckedRef.current = demoChecked;
   const token = `${renderMode}:${screen.id}`;
   const fetchKey = `${lessonId}/${screen.html}`;
   const [fetchedHtml, setFetchedHtml] = useState<{ key: string; html: string } | null>(null);
@@ -84,7 +89,7 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
       if (doc.documentElement.dataset.trainerBound === 'yes') return;
       bindDocument(doc, attemptRef, interactiveRef);
       restoreFrozenScroll(doc, pageScroll);
-      paintDom(doc, stepRef.current, demoRef.current);
+      paintDom(doc, stepRef.current, demoRef.current, demoCheckedRef.current);
       onReady(token);
     };
     iframe.addEventListener('load', onLoad);
@@ -101,8 +106,8 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
     if (renderMode !== 'dom') return;
     const doc = iframeRef.current?.contentDocument;
     if (!doc) return;
-    return paintDom(doc, step, demoValue);
-  }, [renderMode, step, demoValue, token]);
+    return paintDom(doc, step, demoValue, demoChecked);
+  }, [renderMode, step, demoValue, demoChecked, token]);
 
   useEffect(() => {
     if (renderMode === 'screenshot') onReady(token);
@@ -114,6 +119,10 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
       : undefined;
     const fileStep = !!step && step.action === 'input' && inputMatchModeOf(step) === 'anyFile';
     const anyNonEmpty = !!step && step.action === 'input' && inputMatchModeOf(step) === 'anyNonEmpty';
+    const checkboxStep = !!step && expectedCheckedOf(step) !== undefined;
+    const checkboxHotspot = checkboxStep && step
+      ? screen.hotspots.find((hotspot) => hotspot.id === step.hotspotId)
+      : undefined;
     return (
       <div
         className="frame shot-frame"
@@ -128,6 +137,7 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
         />
         {screen.hotspots.map((hotspot) => {
           if (field && hotspot.id === field.id) return null;
+          if (checkboxHotspot && hotspot.id === checkboxHotspot.id) return null;
           const active = step?.hotspotId === hotspot.id;
           const asSelect = hotspot.kind === 'select' || (step?.action === 'select' && active);
           if (asSelect) {
@@ -173,6 +183,16 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
               value,
               confirm: 'input',
             })}
+          />
+        )}
+        {checkboxHotspot && step && (
+          <ScreenshotCheckbox
+            key={`${step.id}:checkbox`}
+            label={checkboxHotspot.label}
+            style={boxStyle(checkboxHotspot.box)}
+            demoChecked={demoChecked}
+            interactive={interactive}
+            onAttempt={(checked) => onAttempt({ type: 'click', hotspotId: checkboxHotspot.id, checked })}
           />
         )}
         {field && step && !fileStep && (
@@ -311,6 +331,43 @@ function ScreenshotFilePick({
   );
 }
 
+function ScreenshotCheckbox({
+  label,
+  style,
+  demoChecked,
+  interactive,
+  onAttempt,
+}: {
+  label: string;
+  style: CSSProperties;
+  demoChecked: boolean | null;
+  interactive: boolean;
+  onAttempt: (checked: boolean) => void;
+}) {
+  const [checked, setChecked] = useState(demoChecked === true);
+  useEffect(() => {
+    setChecked(demoChecked === true);
+  }, [demoChecked]);
+  const shown = demoChecked ?? checked;
+  return (
+    <label className="shot-input shot-checkbox" style={style}>
+      <input
+        type="checkbox"
+        checked={shown}
+        disabled={!interactive && demoChecked === null}
+        aria-label={label || checkboxActionLabel(shown)}
+        onChange={(event) => {
+          if (!interactive) return;
+          const next = event.currentTarget.checked;
+          setChecked(next);
+          onAttempt(next);
+        }}
+      />
+      <span>{demoChecked === null ? label : checkboxActionLabel(demoChecked)}</span>
+    </label>
+  );
+}
+
 function ScreenshotField({
   label,
   style,
@@ -362,7 +419,7 @@ function ScreenshotField({
   );
 }
 
-function paintDom(doc: Document, step: LessonStep | null, demoValue: string | null) {
+function paintDom(doc: Document, step: LessonStep | null, demoValue: string | null, demoChecked: boolean | null = null) {
   doc.querySelectorAll('.trainer-target').forEach((node) => node.classList.remove('trainer-target'));
   if (!step) return;
   const target = querySelectorDeep(doc, `[data-hotspot="${CSS.escape(step.hotspotId)}"]`);
@@ -370,9 +427,14 @@ function paintDom(doc: Document, step: LessonStep | null, demoValue: string | nu
   const node = target as HTMLElement;
   node.classList.add('trainer-target');
   node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (demoChecked !== null) {
+    if (node.tagName === 'INPUT' && 'checked' in node) (node as HTMLInputElement).checked = demoChecked;
+    else node.setAttribute('aria-checked', demoChecked ? 'true' : 'false');
+    return;
+  }
   if (demoValue === null || (node.tagName !== 'INPUT' && node.tagName !== 'TEXTAREA')) return;
   const field = node as HTMLInputElement;
-  if (field.type === 'file') return;
+  if (field.type === 'file' || field.type === 'checkbox') return;
   let index = 0;
   field.value = '';
   const timer = window.setInterval(() => {

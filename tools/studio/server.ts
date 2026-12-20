@@ -37,6 +37,7 @@ import { createStudioSecret, isLoopbackHost, isMutatingMethod, isStudioLoopbackO
 import { exchangeTicket, forgetPlatformLink, listPlatformCourses, migratePlatformFile, normalizeServer, publicLink, publishLesson, readPlatformLink } from './platform.ts'
 import { hasDotSegment, isInsideRoot } from './safePath.ts'
 import { attachStepAudio, lessonFile } from './attachAudio.ts'
+import { attachLessonFile, removeLessonAttachment } from './lessonAttachments.ts'
 import { withLessonLock, writeLessonAtomic } from './lessonLock.ts'
 import { log } from './log.ts'
 import { isInsideOneDrive, studioBrowserProfileDir } from './studioPaths.ts'
@@ -893,6 +894,26 @@ async function handleApi(
       await rm(path.join(lessonsDir, id), { recursive: true, force: true })
       await writeCatalog(lessonsDir)
       sendJson(response, 200, { ok: true })
+      return
+    }
+    if (request.method === 'POST' && rest === '/attachments') {
+      const form = await readMultipart(request)
+      const uploaded = form.get('file')
+      if (!(uploaded instanceof File)) throw new Error('Нужен файл вложения')
+      const bytes = Buffer.from(await uploaded.arrayBuffer())
+      sendJson(response, 200, await attachLessonFile(lessonsDir, id, uploaded.name, bytes, uploaded.type || undefined))
+      return
+    }
+    const attachmentDeleteMatch = rest.match(/^\/attachments\/([^/]+)$/)
+    if (request.method === 'DELETE' && attachmentDeleteMatch) {
+      let attachmentId = ''
+      try {
+        attachmentId = decodeURIComponent(attachmentDeleteMatch[1] ?? '')
+      } catch {
+        sendJson(response, 400, { error: 'Некорректный идентификатор вложения' })
+        return
+      }
+      sendJson(response, 200, await removeLessonAttachment(lessonsDir, id, attachmentId))
       return
     }
     const audioMatch = rest.match(/^\/steps\/([^/]+)\/audio$/)
