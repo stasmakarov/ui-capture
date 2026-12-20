@@ -75,6 +75,8 @@ export type LessonStep = {
   errorText: string;
   audio?: string;
   narration?: string;
+  /** Вес проверочного правила из legacy-тренажёра. */
+  weight?: number;
 };
 
 export type ScreenFidelity = {
@@ -139,6 +141,13 @@ export type LessonAnonymization = {
   screenshotsRerendered?: boolean;
 };
 
+export type LessonLegacyMeta = {
+  site: string;
+  db: string;
+  quizId: number | string;
+  scenarioId: number | string | null;
+};
+
 export type LessonMeta = {
   generatedAt: string;
   generator: string;
@@ -162,6 +171,8 @@ export type LessonMeta = {
   importSource?: LessonImportSource;
   /** Урок получен разрезкой или склейкой. */
   derivedFrom?: LessonDerivedFrom;
+  /** Происхождение урока из дампа legacy-тренажёра. */
+  legacy?: LessonLegacyMeta;
 };
 
 export type Lesson = {
@@ -740,7 +751,23 @@ function readStep(value: unknown, index: number): LessonStep {
     errorText: typeof value.errorText === 'string' ? value.errorText : '',
     ...(typeof value.audio === 'string' && value.audio ? { audio: value.audio } : {}),
     ...(typeof value.narration === 'string' && value.narration ? { narration: value.narration } : {}),
+    ...(typeof value.weight === 'number' && Number.isFinite(value.weight) ? { weight: value.weight } : {}),
   };
+}
+
+function readLegacyMeta(value: unknown): LessonLegacyMeta {
+  if (!isRecord(value)) throw new Error('meta.legacy задан неверно');
+  if (typeof value.site !== 'string') throw new Error('meta.legacy.site должен быть строкой');
+  if (typeof value.db !== 'string') throw new Error('meta.legacy.db должен быть строкой');
+  const quizId = value.quizId;
+  if (typeof quizId !== 'number' && typeof quizId !== 'string') {
+    throw new Error('meta.legacy.quizId должен быть числом или строкой');
+  }
+  const scenarioId = value.scenarioId;
+  if (scenarioId !== null && typeof scenarioId !== 'number' && typeof scenarioId !== 'string') {
+    throw new Error('meta.legacy.scenarioId должен быть числом, строкой или null');
+  }
+  return { site: value.site, db: value.db, quizId, scenarioId };
 }
 
 export function migrateLesson(data: unknown): Lesson {
@@ -821,6 +848,7 @@ export function parseLesson(data: unknown): Lesson {
         : {}),
       ...(meta.importSource !== undefined ? { importSource: readImportSource(meta.importSource) } : {}),
       ...(meta.derivedFrom !== undefined ? { derivedFrom: readDerivedFrom(meta.derivedFrom) } : {}),
+      ...(meta.legacy !== undefined ? { legacy: readLegacyMeta(meta.legacy) } : {}),
     },
     ...(data.anonymization !== undefined ? { anonymization: readLessonAnonymization(data.anonymization) } : {}),
   };

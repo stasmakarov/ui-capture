@@ -33,7 +33,9 @@
     "build:template": "node tools/pack/buildTemplate.mjs",
     "build:inpage": "node tools/capture/buildInpage.mjs",
     "pack:html": "tsx tools/pack/singlefile.ts",
-    "schema": "tsx lesson-schema/scripts/generate-schema.ts"
+    "schema": "tsx lesson-schema/scripts/generate-schema.ts",
+    "legacy:convert": "tsx tools/legacyImport/cli.ts convert",
+    "legacy:upload": "tsx tools/legacyImport/cli.ts upload"
   },
   "dependencies": {
     "@faker-js/faker": "^10.6.0",
