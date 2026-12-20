@@ -61,8 +61,7 @@
                             </hbox>
                             <textArea id="descriptionField" property="description" height="4.5em" minHeight="4.5em"/>
                             <radioButtonGroup id="containsSensitiveDataField" property="containsSensitiveData"
-                                              dataContainer="courseDc" required="true"
-                                              label="Персональные данные"/>
+                                              dataContainer="courseDc" required="true"/>
                             <checkbox id="publicAccessField" property="publicAccess" required="false"/>
                         </formLayout>
                     </vbox>
@@ -76,6 +75,20 @@
                         <span id="statusHint"/>
                     </vbox>
                 </hbox>
+            </tab>
+            <tab id="teachersTab" label="msg://teachersTab">
+                <vbox id="teachersTabContent" padding="false" width="100%">
+                    <hbox id="teachersButtonsPanel" classNames="buttons-panel" width="100%" alignItems="CENTER">
+                        <button id="addTeacherButton" text="msg://addTeacher" themeNames="primary"/>
+                        <button id="removeTeacherButton" text="msg://removeTeacher"/>
+                        <button id="assignOwnerButton" text="msg://assignOwner"/>
+                        <checkbox id="availableToAllTeachersField" label="msg://availableToAllTeachers"
+                                  classNames="ms-auto"/>
+                    </hbox>
+                    <dataGrid id="teachersDataGrid" dataContainer="teachersDc" width="100%" minHeight="16em">
+                        <columns/>
+                    </dataGrid>
+                </vbox>
             </tab>
             <tab id="lessonsTab" label="msg://io.uitrainer.platform.entity/Course.lessons">
                 <vbox id="lessonsTabContent" padding="false" width="100%">
@@ -129,18 +142,6 @@
                             <column property="publishedAt"/>
                             <column property="notes"/>
                         </columns>
-                    </dataGrid>
-                </vbox>
-            </tab>
-            <tab id="teachersTab" label="msg://teachersTab">
-                <vbox id="teachersTabContent" padding="false" width="100%">
-                    <checkbox id="availableToAllTeachersField" label="msg://availableToAllTeachers"/>
-                    <hbox id="teachersButtonsPanel" classNames="buttons-panel">
-                        <button id="addTeacherButton" text="msg://addTeacher" themeNames="primary"/>
-                        <button id="removeTeacherButton" text="msg://removeTeacher"/>
-                    </hbox>
-                    <dataGrid id="teachersDataGrid" dataContainer="teachersDc" width="100%" minHeight="16em">
-                        <columns/>
                     </dataGrid>
                 </vbox>
             </tab>

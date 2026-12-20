@@ -13,7 +13,8 @@
     </data>
     <layout>
         <formLayout id="form">
-            <entityComboBox id="trainerField" itemsContainer="trainersDc" label="msg://teacherColumn" required="true"/>
+            <entityComboBox id="trainerField" metaClass="User" itemsContainer="trainersDc"
+                            label="msg://teacherColumn" required="true"/>
         </formLayout>
         <hbox id="detailActions">
             <button id="selectButton" text="msg://addTeacher" themeNames="primary"/>

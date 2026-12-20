@@ -6,7 +6,7 @@
         <instance id="lessonDc" class="io.uitrainer.platform.entity.Lesson">
             <fetchPlan extends="_base">
                 <property name="author" fetchPlan="_instance_name"/>
-                <property name="course" fetchPlan="_instance_name"/>
+                <property name="course" fetchPlan="_base"/>
             </fetchPlan>
             <loader id="lessonDl"/>
         </instance>

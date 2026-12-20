@@ -77,6 +77,26 @@ class CourseTeacherAccessPersistenceTest {
     }
 
     @Test
+    void rowsOfImportedCourseWithoutOwnerOmitsGhostRow() {
+        Course course = auth.withUser("admin", () -> {
+            Course created = dataManager.create(Course.class);
+            created.setCode(TestPackages.uniqueId("import"));
+            created.setTitle("Импорт без владельца");
+            created.setOwner(null);
+            created.setContainsSensitiveData(false);
+            created.setSharing(CourseSharing.NONE);
+            return dataManager.save(created);
+        });
+
+        auth.withUser("admin", () -> {
+            Course loaded = teacherAccess.reload(course.getId());
+            assertThat(loaded.getOwner()).isNull();
+            assertThat(teacherAccess.rowsOf(loaded)).isEmpty();
+            return null;
+        });
+    }
+
+    @Test
     void allTeachersCheckboxMapsToSharingAll() {
         Course course = auth.withUser("trainer", () -> {
             Course created = dataManager.create(Course.class);
