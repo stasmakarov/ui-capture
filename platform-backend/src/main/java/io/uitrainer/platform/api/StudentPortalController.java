@@ -261,7 +261,8 @@ public class StudentPortalController {
                     intOrNull(item, "wrongValueCount"),
                     boolOrNull(item, "hintShown"),
                     longOrNull(item, "timeMs"),
-                    timeOrNull(item, "completedAt")));
+                    timeOrNull(item, "completedAt"),
+                    doubleOrNull(item, "weight")));
         }
         return steps;
     }
@@ -365,6 +366,11 @@ public class StudentPortalController {
     private static Long longOrNull(JsonNode node, String field) {
         JsonNode value = node.get(field);
         return value == null || value.isNull() ? null : value.asLong();
+    }
+
+    private static Double doubleOrNull(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        return value == null || value.isNull() ? null : value.asDouble();
     }
 
     private static Boolean boolOrNull(JsonNode node, String field) {

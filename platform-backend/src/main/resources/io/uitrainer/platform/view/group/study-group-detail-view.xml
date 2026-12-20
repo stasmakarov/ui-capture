@@ -111,6 +111,7 @@
                 <column property="sortOrder"/>
                 <column property="course"/>
                 <column property="courseRevision"/>
+                <column property="availableFrom"/>
                 <column property="dueDate"/>
             </columns>
         </dataGrid>

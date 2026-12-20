@@ -47,6 +47,7 @@
         <formLayout id="form" dataContainer="groupCourseDc">
             <entityComboBox id="courseField" property="course" itemsContainer="ownerCoursesDc"/>
             <entityComboBox id="courseRevisionField" property="courseRevision" itemsContainer="publishedRevisionsDc"/>
+            <dateTimePicker id="availableFromField" property="availableFrom"/>
             <datePicker id="dueDateField" property="dueDate"/>
             <textField id="passScoreOverrideField" property="passScoreOverride"/>
         </formLayout>

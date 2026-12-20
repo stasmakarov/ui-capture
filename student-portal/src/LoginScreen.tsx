@@ -2,9 +2,10 @@ type LoginScreenProps = {
   error: string | null
   busy: boolean
   onLogin: () => void
+  onOpenFree?: () => void
 }
 
-export function LoginScreen({ error, busy, onLogin }: LoginScreenProps) {
+export function LoginScreen({ error, busy, onLogin, onOpenFree }: LoginScreenProps) {
   return (
     <div className="portal login-screen">
       <section className="login-card">
@@ -18,6 +19,11 @@ export function LoginScreen({ error, busy, onLogin }: LoginScreenProps) {
         <button type="button" className="primary" onClick={onLogin} disabled={busy}>
           {busy ? 'Переходим ко входу…' : 'Войти'}
         </button>
+        {onOpenFree && (
+          <button type="button" className="ghost free-link" onClick={onOpenFree}>
+            Открытые курсы без входа
+          </button>
+        )}
       </section>
     </div>
   )

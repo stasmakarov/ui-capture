@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.0.xsd">
+  <changeSet id="1" author="ui-capture">
+    <comment>Окно доступности назначения курса группе: курс открывается с availableFrom.</comment>
+    <addColumn tableName="UIC_GROUP_COURSE">
+      <column name="AVAILABLE_FROM" type="TIMESTAMP WITH TIME ZONE"/>
+    </addColumn>
+  </changeSet>
+  <changeSet id="2" author="ui-capture">
+    <comment>Публичный доступ к курсу без входа: каталог /free.</comment>
+    <addColumn tableName="UIC_COURSE">
+      <column name="PUBLIC_ACCESS" type="BOOLEAN" defaultValueBoolean="false">
+        <constraints nullable="false"/>
+      </column>
+    </addColumn>
+  </changeSet>
+  <changeSet id="3" author="ui-capture">
+    <comment>Необязательный вес шага для взвешенной оценки. Пустое значение считается как 1.</comment>
+    <addColumn tableName="UIC_STEP_RESULT">
+      <column name="WEIGHT" type="DOUBLE PRECISION"/>
+    </addColumn>
+  </changeSet>
+</databaseChangeLog>

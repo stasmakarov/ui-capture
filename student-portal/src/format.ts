@@ -28,8 +28,25 @@ export function dueTone(dueDate: string | null, status: string, now = new Date()
   return 'normal'
 }
 
-export function courseBadge(course: Pick<CourseSummary, 'accessible' | 'status'>): { label: string; tone: string } {
+export function formatOpenDate(availableFrom: string | null | undefined): string | null {
+  if (!availableFrom) return null
+  const date = new Date(availableFrom)
+  if (Number.isNaN(date.getTime())) return availableFrom
+  const dd = String(date.getDate()).padStart(2, '0')
+  const mm = String(date.getMonth() + 1).padStart(2, '0')
+  return `${dd}.${mm}.${date.getFullYear()}`
+}
+
+export function isUpcoming(availableFrom: string | null | undefined, now = new Date()): boolean {
+  if (!availableFrom) return false
+  const date = new Date(availableFrom)
+  return !Number.isNaN(date.getTime()) && now.getTime() < date.getTime()
+}
+
+export function courseBadge(course: Pick<CourseSummary, 'accessible' | 'status' | 'availableFrom'>): { label: string; tone: string } {
   if (!course.accessible) return { label: 'Доступ откроется позже', tone: 'locked' }
+  const opens = formatOpenDate(course.availableFrom)
+  if (isUpcoming(course.availableFrom) && opens) return { label: `Откроется ${opens}`, tone: 'locked' }
   return statusBadge(course.status)
 }
 

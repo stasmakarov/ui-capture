@@ -9,6 +9,7 @@ const GROUP_ID = '11111111-1111-1111-1111-111111111111'
 const COURSE_DONE = '22222222-2222-2222-2222-222222222221'
 const COURSE_PROGRESS = '22222222-2222-2222-2222-222222222222'
 const COURSE_OVERDUE = '22222222-2222-2222-2222-222222222223'
+const COURSE_UPCOMING = '22222222-2222-2222-2222-222222222224'
 const LESSON_DONE = '33333333-3333-3333-3333-333333333331'
 const LESSON_OPEN = '33333333-3333-3333-3333-333333333332'
 const VERSION_OPEN = '44444444-4444-4444-4444-444444444442'
@@ -153,13 +154,49 @@ describe('портал ученика', () => {
       await page.close()
     }
   }, 120000)
+
+  it('показывает каталог /free без входа и не отправляет попытки', async () => {
+    const posted: Posted[] = []
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'ru-RU' })
+    await mockPlatform(page, posted, origin)
+    try {
+      await page.goto(origin + '/')
+      await page.getByRole('button', { name: 'Открытые курсы без входа' }).click()
+      await page.getByRole('heading', { name: 'Открытые курсы' }).waitFor()
+      await expectVisible(page, 'Открытый вводный курс')
+      await page.getByRole('button', { name: /Открытый вводный курс/ }).click()
+      await page.getByRole('heading', { name: 'Открытый вводный курс' }).waitFor()
+      await page.getByRole('button', { name: 'Покажи' }).click()
+      await page.getByText('Режим: Покажи').waitFor()
+      expect(posted.some((item) => item.path.startsWith('/api/v1/attempts'))).toBe(false)
+    } finally {
+      await page.close()
+    }
+  }, 120000)
+
+  it('показывает Откроется и блокирует старт будущего курса', async () => {
+    const posted: Posted[] = []
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'ru-RU' })
+    await mockPlatform(page, posted, origin, { upcoming: true })
+    try {
+      await page.goto(origin + '/')
+      await page.getByRole('button', { name: 'Войти' }).click()
+      await page.getByRole('heading', { name: 'Мои курсы' }).waitFor()
+      await expectVisible(page, 'Откроется 15.01.2099')
+      await page.getByRole('button', { name: /Курс следующей недели/ }).click()
+      await page.getByRole('heading', { name: 'Уроки курса' }).waitFor()
+      expect(await page.getByRole('button', { name: 'Проверь' }).isDisabled()).toBe(true)
+    } finally {
+      await page.close()
+    }
+  }, 120000)
 })
 
 async function expectVisible(page: Page, text: string) {
   await page.getByText(text, { exact: false }).first().waitFor()
 }
 
-async function mockPlatform(page: Page, posted: Posted[], portalOrigin: string) {
+async function mockPlatform(page: Page, posted: Posted[], portalOrigin: string, options: { upcoming?: boolean } = {}) {
   await page.route(`${API}/**`, async (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -199,8 +236,66 @@ async function mockPlatform(page: Page, posted: Posted[], portalOrigin: string) 
       })
       return
     }
+    if (url.pathname === '/api/v1/public/courses') {
+      await json(route, [{
+        courseId: COURSE_OVERDUE,
+        title: 'Открытый вводный курс',
+        description: 'Можно пройти без входа',
+        code: 'FREE',
+        totalLessons: 1,
+      }])
+      return
+    }
+    if (url.pathname === `/api/v1/public/courses/${COURSE_OVERDUE}`) {
+      await json(route, {
+        courseId: COURSE_OVERDUE,
+        title: 'Открытый вводный курс',
+        description: 'Можно пройти без входа',
+        code: 'FREE',
+        totalLessons: 1,
+        lessons: [{
+          lessonId: LESSON_OPEN,
+          title: 'Открыть карточку',
+          sortOrder: 1,
+          publishedVersionId: VERSION_OPEN,
+          stepCount: 1,
+          effectivePassScore: 85,
+        }],
+      })
+      return
+    }
+    if (url.pathname === `/api/v1/public/lessons/${LESSON_OPEN}`) {
+      await json(route, {
+        lessonId: LESSON_OPEN,
+        title: 'Открыть карточку',
+        sortOrder: 1,
+        publishedVersionId: VERSION_OPEN,
+        stepCount: 1,
+        effectivePassScore: 85,
+        content: LESSON,
+        manifest: { files: [] },
+        assetToken: { uid: USER_ID, exp: Math.floor(Date.now() / 1000) + 600, sig: 'sig', query: `uid=${USER_ID}&exp=9999999999&sig=sig` },
+        assets: [
+          { path: 'screens/s1.html', url: `/api/v1/public/lesson-versions/${VERSION_OPEN}/files/screens/s1.html?uid=${USER_ID}&exp=9999999999&sig=sig` },
+          { path: 'original/s1.png', url: `/api/v1/public/lesson-versions/${VERSION_OPEN}/files/original/s1.png?uid=${USER_ID}&exp=9999999999&sig=sig` },
+        ],
+      })
+      return
+    }
+    if (url.pathname.startsWith(`/api/v1/public/lesson-versions/${VERSION_OPEN}/files/`)) {
+      if (url.pathname.endsWith('.png')) {
+        await route.fulfill({ status: 200, headers: { ...corsHeaders(), 'Content-Type': 'image/png' }, body: PNG })
+        return
+      }
+      await route.fulfill({
+        status: 200,
+        headers: { ...corsHeaders(), 'Content-Type': 'text/html; charset=utf-8' },
+        body: SCREEN_HTML,
+      })
+      return
+    }
     if (url.pathname === '/api/v1/me/courses') {
-      await json(route, courses())
+      await json(route, options.upcoming ? upcomingCourses() : courses())
       return
     }
     if (url.pathname === '/api/v1/me/progress') {
@@ -217,6 +312,10 @@ async function mockPlatform(page: Page, posted: Posted[], portalOrigin: string) 
     }
     if (url.pathname === `/api/v1/me/courses/${COURSE_OVERDUE}`) {
       await json(route, courseDetail())
+      return
+    }
+    if (url.pathname === `/api/v1/me/courses/${COURSE_UPCOMING}`) {
+      await json(route, upcomingDetail())
       return
     }
     if (url.pathname === `/api/v1/lesson-versions/${VERSION_OPEN}/content`) {
@@ -318,6 +417,42 @@ function courses() {
       totalLessons: 2,
     },
   ]
+}
+
+function upcomingCourses() {
+  return [{
+    groupId: GROUP_ID,
+    groupName: 'Группа А',
+    courseId: COURSE_UPCOMING,
+    title: 'Курс следующей недели',
+    description: 'Ещё закрыт',
+    sortOrder: 1,
+    accessible: true,
+    status: 'NOT_STARTED',
+    dueDate: null,
+    availableFrom: '2099-01-15T09:00:00Z',
+    completedLessons: 0,
+    totalLessons: 1,
+  }]
+}
+
+function upcomingDetail() {
+  return {
+    ...upcomingCourses()[0],
+    lessons: [{
+      lessonId: LESSON_OPEN,
+      title: 'Открыть карточку',
+      sortOrder: 1,
+      publishedVersionId: VERSION_OPEN,
+      stepCount: 1,
+      effectivePassScore: 85,
+      completed: false,
+      bestScore: null,
+      attemptCount: 0,
+      lastAttemptAt: null,
+      availableFrom: '2099-01-15T09:00:00Z',
+    }],
+  }
 }
 
 function courseDetail() {

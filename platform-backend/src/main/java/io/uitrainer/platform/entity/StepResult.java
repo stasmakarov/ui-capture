@@ -58,6 +58,10 @@ public class StepResult {
     @Column(name = "COMPLETED_AT")
     private OffsetDateTime completedAt;
 
+    /** Вес шага в оценке. {@code null} считается как 1. */
+    @Column(name = "WEIGHT")
+    private Double weight;
+
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }
     public Integer getVersion() { return version; }
@@ -84,4 +88,6 @@ public class StepResult {
     public void setTimeMs(Long timeMs) { this.timeMs = timeMs; }
     public OffsetDateTime getCompletedAt() { return completedAt; }
     public void setCompletedAt(OffsetDateTime completedAt) { this.completedAt = completedAt; }
+    public Double getWeight() { return weight; }
+    public void setWeight(Double weight) { this.weight = weight; }
 }

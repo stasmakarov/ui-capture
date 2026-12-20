@@ -86,6 +86,25 @@ public class PortalSecurityConfiguration {
         return source;
     }
 
+    /**
+     * Публичный каталог {@code /free}: без JWT, только чтение.
+     * Цепочка раньше портальной, чтобы {@code /api/v1/public/**} не требовал Bearer.
+     */
+    @Bean
+    @Order(JmixSecurityFilterChainOrder.AUTHSERVER_RESOURCE_SERVER - 6)
+    SecurityFilterChain publicApiFilterChain(HttpSecurity http) throws Exception {
+        http.securityMatcher("/api/v1/public/**")
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.OPTIONS, "/api/v1/public/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll()
+                        .anyRequest().denyAll())
+                .csrf(csrf -> csrf.disable())
+                .cors(Customizer.withDefaults())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
+        JmixHttpSecurityUtils.configureAnonymous(http);
+        return http.build();
+    }
+
     @Bean
     @Order(JmixSecurityFilterChainOrder.AUTHSERVER_RESOURCE_SERVER - 5)
     SecurityFilterChain portalApiFilterChain(HttpSecurity http,
@@ -94,6 +113,7 @@ public class PortalSecurityConfiguration {
         http.securityMatcher("/api/v1/**")
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/api/v1/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/lesson-versions/*/files/**").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt

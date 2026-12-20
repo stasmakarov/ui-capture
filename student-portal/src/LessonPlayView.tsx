@@ -1,7 +1,7 @@
 import { useMemo, type ComponentType } from 'react'
 import { LessonPlayer, type LessonPlayerProps } from '../../player/src/LessonPlayer.tsx'
 import { AttemptReporter } from '../../player/src/attemptReporter.ts'
-import { HttpSource } from '../../player/src/lessonSource.ts'
+import { HttpSource, type LessonSource } from '../../player/src/lessonSource.ts'
 import type { AuthClient } from './auth.ts'
 import { modeLabel } from './format.ts'
 import type { AttemptFinishResult, PlaySession } from './types.ts'
@@ -17,6 +17,8 @@ type LessonPlayViewProps = {
   result: AttemptFinishResult | null
   hasNext: boolean
   player?: PlayerComponent
+  source?: LessonSource
+  recordAttempt?: boolean
   onFinished: (result: AttemptFinishResult) => void
   onRetry: () => void
   onNext: () => void
@@ -31,6 +33,8 @@ export function LessonPlayView({
   result,
   hasNext,
   player: Player = LessonPlayer,
+  source,
+  recordAttempt = true,
   onFinished,
   onRetry,
   onNext,
@@ -40,17 +44,19 @@ export function LessonPlayView({
     const getAccessToken = () => auth.getAccessToken()
     return {
       nonce: `${session.lessonVersionId}:${session.mode}:${playKey}`,
-      source: new HttpSource({
+      source: source ?? new HttpSource({
         apiBaseUrl,
         lessonVersionId: session.lessonVersionId,
         getAccessToken,
       }),
-      reporter: new AttemptReporter({
-        apiBaseUrl,
-        getAccessToken,
-      }),
+      reporter: recordAttempt
+        ? new AttemptReporter({
+          apiBaseUrl,
+          getAccessToken,
+        })
+        : undefined,
     }
-  }, [apiBaseUrl, auth, playKey, session.lessonVersionId, session.mode])
+  }, [apiBaseUrl, auth, playKey, recordAttempt, session.lessonVersionId, session.mode, source])
 
   return (
     <div className="portal player-shell">
@@ -64,8 +70,8 @@ export function LessonPlayView({
           key={playback.nonce}
           source={playback.source}
           attemptReporter={playback.reporter}
-          lessonVersionId={session.lessonVersionId}
-          groupId={session.groupId}
+          lessonVersionId={recordAttempt ? session.lessonVersionId : undefined}
+          groupId={recordAttempt ? session.groupId : undefined}
           initialMode={session.mode}
           passScore={session.passScore}
           exitLabel="К списку уроков"

@@ -169,7 +169,7 @@ public class AttemptService {
         int versionSteps = attempt.getLessonVersion().getStepCount() == null
                 ? 0 : attempt.getLessonVersion().getStepCount();
         int stepCount = versionSteps > 0 ? versionSteps : steps.size();
-        int score = stepCount == 0 ? 100 : (int) Math.round(100.0 * firstTryCorrect / stepCount);
+        int score = weightedScore(steps, stepCount, firstTryCorrect);
         int passScore = resolvePassScore(attempt);
         boolean passed = attempt.getMode() == AttemptMode.TEST && score >= passScore;
 
@@ -313,6 +313,7 @@ public class AttemptService {
         row.setHintShown(Boolean.TRUE.equals(item.hintShown()));
         row.setTimeMs(item.timeMs() == null ? 0L : item.timeMs());
         row.setCompletedAt(item.completedAt() == null ? now() : item.completedAt());
+        row.setWeight(item.weight());
     }
 
     private void validatePayload(StepResultPayload item) {
@@ -329,6 +330,42 @@ public class AttemptService {
         if (item.timeMs() != null && item.timeMs() < 0) {
             throw new ValidationException("Время шага не может быть отрицательным");
         }
+        if (item.weight() != null && item.weight() < 0) {
+            throw new ValidationException("Вес шага не может быть отрицательным");
+        }
+    }
+
+    /**
+     * Если ни у одного шага нет веса, сохраняется прежняя формула
+     * {@code round(100 * firstTryCorrect / stepCount)}. Иначе
+     * {@code round(100 * sum(passedWeight) / sum(totalWeight))}, пустой вес = 1.
+     */
+    static int weightedScore(List<StepResult> steps, int stepCount, int firstTryCorrect) {
+        boolean weighted = false;
+        for (StepResult step : steps) {
+            if (step.getWeight() != null) {
+                weighted = true;
+                break;
+            }
+        }
+        if (!weighted) {
+            return stepCount == 0 ? 100 : (int) Math.round(100.0 * firstTryCorrect / stepCount);
+        }
+        double passedWeight = 0;
+        double totalWeight = 0;
+        for (StepResult step : steps) {
+            double weight = step.getWeight() == null ? 1.0 : step.getWeight();
+            totalWeight += weight;
+            if (Boolean.TRUE.equals(step.getFirstTry())) {
+                passedWeight += weight;
+            }
+        }
+        int missing = Math.max(0, stepCount - steps.size());
+        totalWeight += missing;
+        if (totalWeight <= 0) {
+            return 100;
+        }
+        return (int) Math.round(100.0 * passedWeight / totalWeight);
     }
 
     private void requireNonNegative(@Nullable Integer value, String label) {
@@ -382,6 +419,47 @@ public class AttemptService {
         }
         if (groupId != null) {
             assertGroupAccess(student, lesson, groupId);
+        } else {
+            assertAvailableFrom(student, lesson, null);
+        }
+    }
+
+    private void assertAvailableFrom(User student, Lesson lesson, @Nullable UUID groupId) {
+        if (lesson.getCourse() == null) {
+            return;
+        }
+        OffsetDateTime now = now();
+        if (groupId != null) {
+            GroupCourse line = dataManager.unconstrained().load(GroupCourse.class)
+                    .query("select gc from uic_GroupCourse gc where gc.group.id = :g and gc.course.id = :c")
+                    .parameter("g", groupId)
+                    .parameter("c", lesson.getCourse().getId())
+                    .optional()
+                    .orElse(null);
+            if (CourseAvailability.isUpcoming(line, now)) {
+                throw new AccessException(CourseAvailability.opensMessage(line.getAvailableFrom()));
+            }
+            return;
+        }
+        List<GroupCourse> lines = dataManager.unconstrained().load(GroupCourse.class)
+                .query("select gc from uic_GroupCourse gc, uic_GroupMember m "
+                        + "where gc.group = m.group and m.student.id = :s and gc.course.id = :c")
+                .parameter("s", student.getId())
+                .parameter("c", lesson.getCourse().getId())
+                .list();
+        OffsetDateTime soonest = null;
+        boolean anyOpen = false;
+        for (GroupCourse line : lines) {
+            if (!CourseAvailability.isUpcoming(line, now)) {
+                anyOpen = true;
+                break;
+            }
+            if (soonest == null || line.getAvailableFrom().isBefore(soonest)) {
+                soonest = line.getAvailableFrom();
+            }
+        }
+        if (!anyOpen && soonest != null) {
+            throw new AccessException(CourseAvailability.opensMessage(soonest));
         }
     }
 
@@ -402,6 +480,7 @@ public class AttemptService {
         if (lesson.getCourse() == null || !groupProgress.isCourseAccessible(group, student, lesson.getCourse())) {
             throw new AccessException("Курс пока закрыт");
         }
+        assertAvailableFrom(student, lesson, groupId);
     }
 
     private User requireStudent(User student) {

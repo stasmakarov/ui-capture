@@ -70,6 +70,7 @@ public class CourseCatalogService {
         course.setCode(code);
         course.setDescription(blankToNull(body.description()));
         course.setContainsSensitiveData(body.containsSensitiveData());
+        course.setPublicAccess(false);
         course.setSharing(CourseSharing.NONE);
         course.setOwner(currentUser());
         return toJson(dataManager.save(course));

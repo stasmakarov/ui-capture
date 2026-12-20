@@ -6,8 +6,12 @@ import { getApi } from './api.ts'
 import { AppHeader } from './AppHeader.tsx'
 import { CourseView } from './CourseView.tsx'
 import { Dashboard } from './Dashboard.tsx'
+import { FreeCatalog } from './FreeCatalog.tsx'
+import { FreeCourseView } from './FreeCourseView.tsx'
 import { LessonPlayView, type PlayerComponent } from './LessonPlayView.tsx'
 import { LoginScreen } from './LoginScreen.tsx'
+import { PublicLessonSource } from './publicLessonSource.ts'
+import { isUpcoming } from './format.ts'
 import type {
   AttemptFinishResult,
   CourseDetail,
@@ -17,6 +21,9 @@ import type {
   Me,
   PlaySession,
   ProgressSummary,
+  PublicCourseDetail,
+  PublicCourseLesson,
+  PublicCourseSummary,
 } from './types.ts'
 
 export type PortalAppProps = {
@@ -31,6 +38,9 @@ type Route =
   | { name: 'dashboard' }
   | { name: 'course'; courseId: string; groupId: string }
   | { name: 'play' }
+  | { name: 'free' }
+  | { name: 'free-course'; courseId: string }
+  | { name: 'free-lesson'; lessonId: string; mode: LessonMode }
 
 export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAppProps) {
   const [route, setRoute] = useState<Route>(() => readRoute())
@@ -46,6 +56,9 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
   const [session, setSession] = useState<PlaySession | null>(null)
   const [playKey, setPlayKey] = useState(0)
   const [attemptResult, setAttemptResult] = useState<AttemptFinishResult | null>(null)
+  const [publicCourses, setPublicCourses] = useState<PublicCourseSummary[]>([])
+  const [publicCourse, setPublicCourse] = useState<PublicCourseDetail | null>(null)
+  const [publicError, setPublicError] = useState<string | null>(null)
   const callbackStarted = useRef(false)
 
   const navigate = useCallback((to: string) => {
@@ -99,9 +112,9 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
   }, [auth, loadDashboard, route.name])
 
   useEffect(() => {
-    if (!authenticated || route.name === 'callback') return
+    if (!authenticated || route.name === 'callback' || isFreeRoute(route)) return
     void loadDashboard()
-  }, [authenticated, loadDashboard, route.name])
+  }, [authenticated, loadDashboard, route])
 
   useEffect(() => {
     if (!authenticated) return
@@ -134,12 +147,62 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
     }
   }, [api, route])
 
+  useEffect(() => {
+    if (route.name !== 'free' && route.name !== 'free-course' && route.name !== 'free-lesson') {
+      return
+    }
+    let cancelled = false
+    setPublicError(null)
+    setLoading(true)
+    const load = async () => {
+      if (route.name === 'free') {
+        const list = await api.publicCourses()
+        if (!cancelled) setPublicCourses(list)
+        return
+      }
+      if (route.name === 'free-course') {
+        const detail = await api.publicCourse(route.courseId)
+        if (!cancelled) setPublicCourse(detail)
+        return
+      }
+      const lesson = await api.publicLesson(route.lessonId)
+      if (cancelled) return
+      const next: PlaySession = {
+        courseId: '',
+        groupId: '',
+        lessonId: lesson.lessonId,
+        lessonVersionId: lesson.publishedVersionId ?? lesson.lessonId,
+        lessonTitle: lesson.title,
+        mode: route.mode,
+        passScore: lesson.effectivePassScore,
+        publicAccess: true,
+      }
+      setSession(next)
+      setAttemptResult(null)
+    }
+    void load()
+      .catch((cause: unknown) => {
+        if (!cancelled) setPublicError(cause instanceof Error ? cause.message : 'Не удалось открыть открытый курс')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api, route])
+
   const nextLesson = useMemo(() => {
     if (!course || !session) return null
     const lessons = [...course.lessons].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
     const index = lessons.findIndex((item) => item.lessonId === session.lessonId)
     return lessons.slice(index + 1).find((item) => item.publishedVersionId) ?? null
   }, [course, session])
+
+  const publicSource = useMemo(() => {
+    if (!session?.publicAccess) return undefined
+    return new PublicLessonSource(api, session.lessonId)
+  }, [api, session])
 
   async function startLogin() {
     setLoginBusy(true)
@@ -170,7 +233,7 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
   }
 
   function playLesson(lesson: CourseLesson, mode: LessonMode) {
-    if (!course || !lesson.publishedVersionId) return
+    if (!course || !lesson.publishedVersionId || isUpcoming(course.availableFrom)) return
     const next: PlaySession = {
       courseId: course.courseId,
       groupId: course.groupId,
@@ -186,7 +249,21 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
     navigate(`/play?courseId=${encodeURIComponent(course.courseId)}&groupId=${encodeURIComponent(course.groupId)}&lessonId=${encodeURIComponent(lesson.lessonId)}`)
   }
 
+  function playPublicLesson(lesson: PublicCourseLesson, mode: LessonMode) {
+    if (!publicCourse || !lesson.publishedVersionId) return
+    navigate(`/free/lessons/${encodeURIComponent(lesson.lessonId)}?mode=${mode}&courseId=${encodeURIComponent(publicCourse.courseId)}`)
+  }
+
   function backToCourse() {
+    if (session?.publicAccess) {
+      const params = new URLSearchParams(window.location.search)
+      const courseId = params.get('courseId') || publicCourse?.courseId
+      setAttemptResult(null)
+      setSession(null)
+      if (courseId) navigate(`/free/courses/${encodeURIComponent(courseId)}`)
+      else navigate('/free')
+      return
+    }
     if (!session && route.name !== 'course') {
       navigate('/')
       return
@@ -197,6 +274,54 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
     setSession(null)
     if (courseId && groupId) navigate(`/courses/${courseId}?groupId=${encodeURIComponent(groupId)}`)
     else navigate('/')
+  }
+
+  if (isFreeRoute(route)) {
+    if (session?.publicAccess && (route.name === 'free-lesson' || attemptResult)) {
+      return (
+        <LessonPlayView
+          session={session}
+          playKey={playKey}
+          apiBaseUrl={api.apiBaseUrl}
+          auth={auth}
+          result={attemptResult}
+          hasNext={false}
+          player={player}
+          source={publicSource}
+          recordAttempt={false}
+          onFinished={setAttemptResult}
+          onRetry={() => {
+            setAttemptResult(null)
+            setPlayKey((value) => value + 1)
+          }}
+          onNext={() => undefined}
+          onBack={backToCourse}
+        />
+      )
+    }
+    if (route.name === 'free-course' && publicCourse) {
+      return <FreeCourseView course={publicCourse} onBack={() => navigate('/free')} onPlay={playPublicLesson} />
+    }
+    if (route.name === 'free') {
+      return (
+        <FreeCatalog
+          courses={publicCourses}
+          loading={loading}
+          error={publicError}
+          onOpenCourse={(item) => navigate(`/free/courses/${encodeURIComponent(item.courseId)}`)}
+          onLogin={() => {
+            if (authenticated) navigate('/')
+            else navigate('/')
+          }}
+        />
+      )
+    }
+    return (
+      <div className="portal login-screen">
+        {publicError && <p className="error-banner" role="alert">{publicError}</p>}
+        {loading && <p className="loading">Загрузка…</p>}
+      </div>
+    )
   }
 
   if (route.name === 'callback' || (!authenticated && route.name !== 'login' && !auth.isAuthenticated())) {
@@ -210,7 +335,14 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
   }
 
   if (!authenticated) {
-    return <LoginScreen error={loginError} busy={loginBusy} onLogin={() => void startLogin()} />
+    return (
+      <LoginScreen
+        error={loginError}
+        busy={loginBusy}
+        onLogin={() => void startLogin()}
+        onOpenFree={() => navigate('/free')}
+      />
+    )
   }
 
   if (session && (route.name === 'play' || attemptResult)) {
@@ -253,11 +385,29 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
   )
 }
 
+function isFreeRoute(route: Route): boolean {
+  return route.name === 'free' || route.name === 'free-course' || route.name === 'free-lesson'
+}
+
 function readRoute(): Route {
   const path = window.location.pathname
   const params = new URLSearchParams(window.location.search)
   if (path === '/callback') return { name: 'callback' }
   if (path === '/play') return { name: 'play' }
+  if (path === '/free' || path === '/free/') return { name: 'free' }
+  const freeCourse = /^\/free\/courses\/([^/]+)$/.exec(path)
+  if (freeCourse) {
+    return { name: 'free-course', courseId: decodeURIComponent(freeCourse[1] ?? '') }
+  }
+  const freeLesson = /^\/free\/lessons\/([^/]+)$/.exec(path)
+  if (freeLesson) {
+    const mode = params.get('mode')
+    return {
+      name: 'free-lesson',
+      lessonId: decodeURIComponent(freeLesson[1] ?? ''),
+      mode: mode === 'show' || mode === 'try' || mode === 'test' ? mode : 'try',
+    }
+  }
   const courseMatch = /^\/courses\/([^/]+)$/.exec(path)
   if (courseMatch) {
     return {

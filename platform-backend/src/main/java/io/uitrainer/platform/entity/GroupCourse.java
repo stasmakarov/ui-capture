@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 @JmixEntity
@@ -55,6 +56,10 @@ public class GroupCourse {
     @Column(name = "DUE_DATE")
     private LocalDate dueDate;
 
+    /** Курс открывается ученикам группы не раньше этого момента. {@code null} — доступен сразу. */
+    @Column(name = "AVAILABLE_FROM")
+    private OffsetDateTime availableFrom;
+
     @Min(0)
     @Max(100)
     @Column(name = "PASS_SCORE_OVERRIDE")
@@ -74,6 +79,8 @@ public class GroupCourse {
     public void setSortOrder(Integer sortOrder) { this.sortOrder = sortOrder; }
     public LocalDate getDueDate() { return dueDate; }
     public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+    public OffsetDateTime getAvailableFrom() { return availableFrom; }
+    public void setAvailableFrom(OffsetDateTime availableFrom) { this.availableFrom = availableFrom; }
     public Integer getPassScoreOverride() { return passScoreOverride; }
     public void setPassScoreOverride(Integer passScoreOverride) { this.passScoreOverride = passScoreOverride; }
 

@@ -20,6 +20,7 @@ export type CourseSummary = {
   accessible: boolean
   status: CourseStatus | string
   dueDate: string | null
+  availableFrom?: string | null
   completedLessons: number
   totalLessons: number
 }
@@ -35,6 +36,7 @@ export type CourseLesson = {
   bestScore: number | null
   attemptCount: number
   lastAttemptAt: string | null
+  availableFrom?: string | null
 }
 
 export type CourseDetail = CourseSummary & {
@@ -83,4 +85,33 @@ export type PlaySession = {
   lessonTitle: string
   mode: LessonMode
   passScore: number
+  publicAccess?: boolean
+}
+
+export type PublicCourseSummary = {
+  courseId: string
+  title: string
+  description: string | null
+  code: string
+  totalLessons: number
+}
+
+export type PublicCourseLesson = {
+  lessonId: string
+  title: string
+  sortOrder: number | null
+  publishedVersionId: string | null
+  stepCount: number | null
+  effectivePassScore: number
+}
+
+export type PublicCourseDetail = PublicCourseSummary & {
+  lessons: PublicCourseLesson[]
+}
+
+export type PublicLessonPayload = PublicCourseLesson & {
+  content: unknown
+  manifest: unknown
+  assetToken: { uid: string; exp: number; sig: string; query: string }
+  assets: { path: string; url: string }[]
 }
