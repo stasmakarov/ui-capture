@@ -30,6 +30,7 @@ public final class PlatformViews {
     public static final String ABOUT = "uic_AboutView";
     public static final String TRAINER_REPORT = "uic_TrainerReport";
     public static final String GROUP_REVISION_MIGRATION = "uic_GroupRevisionMigration";
+    public static final String SELF_ENROLLMENTS = "uic_SelfEnrollment.list";
 
     private PlatformViews() {
     }

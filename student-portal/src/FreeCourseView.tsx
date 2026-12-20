@@ -3,8 +3,10 @@ import type { LessonMode, PublicCourseDetail, PublicCourseLesson } from './types
 
 type FreeCourseViewProps = {
   course: PublicCourseDetail
+  enrollBusy?: boolean
   onBack: () => void
   onPlay: (lesson: PublicCourseLesson, mode: LessonMode) => void
+  onEnroll: () => void
 }
 
 const MODES: { id: LessonMode; label: string }[] = [
@@ -13,7 +15,7 @@ const MODES: { id: LessonMode; label: string }[] = [
   { id: 'test', label: 'Проверь' },
 ]
 
-export function FreeCourseView({ course, onBack, onPlay }: FreeCourseViewProps) {
+export function FreeCourseView({ course, enrollBusy, onBack, onPlay, onEnroll }: FreeCourseViewProps) {
   const lessons = [...course.lessons].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
   return (
     <div className="portal">
@@ -28,6 +30,11 @@ export function FreeCourseView({ course, onBack, onPlay }: FreeCourseViewProps) 
             <span className="badge idle">Открытый доступ</span>
           </div>
           {course.description && <p>{course.description}</p>}
+          <div className="course-card-actions">
+            <button type="button" className="primary" disabled={enrollBusy} onClick={onEnroll}>
+              {enrollBusy ? 'Записываем…' : 'Записаться на курс'}
+            </button>
+          </div>
         </section>
         <div className="lesson-list">
           {lessons.map((lesson, index) => (

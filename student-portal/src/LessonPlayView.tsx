@@ -71,7 +71,7 @@ export function LessonPlayView({
           source={playback.source}
           attemptReporter={playback.reporter}
           lessonVersionId={recordAttempt ? session.lessonVersionId : undefined}
-          groupId={recordAttempt ? session.groupId : undefined}
+          groupId={recordAttempt ? session.groupId ?? undefined : undefined}
           initialMode={session.mode}
           passScore={session.passScore}
           exitLabel="К списку уроков"

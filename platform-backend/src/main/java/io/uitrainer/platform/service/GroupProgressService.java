@@ -38,13 +38,16 @@ public class GroupProgressService {
     private final TimeSource timeSource;
     private final CourseRevisionService courseRevisions;
     private final LessonCompletionLookup completions;
+    private final SelfEnrollmentService selfEnrollments;
 
     public GroupProgressService(DataManager dataManager, TimeSource timeSource,
-                                CourseRevisionService courseRevisions, LessonCompletionLookup completions) {
+                                CourseRevisionService courseRevisions, LessonCompletionLookup completions,
+                                SelfEnrollmentService selfEnrollments) {
         this.dataManager = dataManager;
         this.timeSource = timeSource;
         this.courseRevisions = courseRevisions;
         this.completions = completions;
+        this.selfEnrollments = selfEnrollments;
     }
 
     @Transactional
@@ -167,7 +170,7 @@ public class GroupProgressService {
                 return true;
             }
         }
-        return false;
+        return selfEnrollments.canOpenLesson(student, lesson);
     }
 
     public GroupSnapshot snapshot(StudyGroup group, User student) {

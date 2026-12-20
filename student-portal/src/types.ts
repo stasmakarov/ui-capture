@@ -11,8 +11,9 @@ export type Me = {
 }
 
 export type CourseSummary = {
-  groupId: string
+  groupId: string | null
   groupName: string
+  selfEnrolled?: boolean
   courseId: string
   title: string
   description: string | null
@@ -79,7 +80,7 @@ export type AttemptFinishResult = {
 
 export type PlaySession = {
   courseId: string
-  groupId: string
+  groupId: string | null
   lessonId: string
   lessonVersionId: string
   lessonTitle: string

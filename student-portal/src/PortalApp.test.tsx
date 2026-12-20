@@ -192,7 +192,20 @@ describe('PortalApp', () => {
     render(<PortalApp auth={auth} api={mockApi(auth)} player={StubPlayer} />)
     expect(screen.getByRole('heading', { name: 'Тренажёр' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Войти' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Регистрация' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Открытые курсы без входа' })).toBeTruthy()
+  })
+
+  it('открывает форму регистрации с экрана входа', async () => {
+    const user = userEvent.setup()
+    const auth = new AuthClient({
+      apiBaseUrl: 'https://platform.test',
+      storage: memoryStorage(),
+    })
+    render(<PortalApp auth={auth} api={mockApi(auth)} player={StubPlayer} />)
+    await user.click(screen.getByRole('button', { name: 'Регистрация' }))
+    expect(await screen.findByRole('heading', { name: 'Регистрация' })).toBeTruthy()
+    expect(screen.getByText(/\.ru, \.рф, \.su или vk.com/)).toBeTruthy()
   })
 
   it('открывает каталог /free без входа', async () => {
@@ -222,6 +235,60 @@ describe('PortalApp', () => {
     await user.click(screen.getByRole('button', { name: 'Открытые курсы без входа' }))
     expect(await screen.findByRole('heading', { name: 'Открытые курсы' })).toBeTruthy()
     expect(screen.getByText('Открытый вводный курс')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Записаться на курс' })).toBeTruthy()
+  })
+
+  it('показывает самозаписанный курс без groupId', async () => {
+    const auth = seedAuth()
+    const selfCourse: CourseSummary = {
+      groupId: null,
+      groupName: 'Самозапись',
+      selfEnrolled: true,
+      courseId: 'c-self',
+      title: 'Открытый курс самозаписи',
+      description: 'Без группы',
+      sortOrder: null,
+      accessible: true,
+      status: 'NOT_STARTED',
+      dueDate: null,
+      completedLessons: 0,
+      totalLessons: 1,
+    }
+    const api = new PortalApi({
+      apiBaseUrl: 'https://platform.test',
+      auth,
+      fetchImpl: (async (input) => {
+        const url = String(input)
+        if (url.endsWith('/api/v1/me')) return jsonResponse(me)
+        if (url.endsWith('/api/v1/me/courses')) return jsonResponse([selfCourse])
+        if (url.endsWith('/api/v1/me/progress')) return jsonResponse(progress)
+        if (url.includes('/api/v1/me/courses/c-self') && !url.includes('groupId=')) {
+          return jsonResponse({
+            ...selfCourse,
+            lessons: [{
+              lessonId: 'l-self',
+              title: 'Первый урок',
+              sortOrder: 1,
+              publishedVersionId: 'v-self',
+              stepCount: 2,
+              effectivePassScore: 85,
+              completed: false,
+              bestScore: null,
+              attemptCount: 0,
+              lastAttemptAt: null,
+            }],
+          })
+        }
+        return jsonResponse({ error: `unexpected ${url}` }, 404)
+      }) as typeof fetch,
+    })
+    const user = userEvent.setup()
+    render(<PortalApp auth={auth} api={api} player={StubPlayer} />)
+    expect(await screen.findByRole('heading', { name: 'Самозапись' })).toBeTruthy()
+    expect(screen.getByText('Открытый курс самозаписи')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: /Открытый курс самозаписи/ }))
+    expect(await screen.findByRole('heading', { name: 'Уроки курса' })).toBeTruthy()
+    expect(screen.getByText('Самозапись')).toBeTruthy()
   })
 
   it('показывает бейдж Откроется и не даёт стартовать будущий курс', async () => {
