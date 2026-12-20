@@ -501,7 +501,7 @@ export function StudioApp() {
               setView('new')
             }}
           >
-            Создать урок
+            Создание урока
           </button>
         </nav>
         <div className="studio-nav-foot">
