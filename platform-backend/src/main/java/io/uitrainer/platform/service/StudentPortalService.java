@@ -97,6 +97,7 @@ public class StudentPortalService {
                 row.put("accessible", open);
                 row.put("status", apiStatus(snap.status(course.getId())));
                 row.put("dueDate", line.getDueDate() == null ? null : line.getDueDate().toString());
+                row.put("availableFrom", stringify(line.getAvailableFrom()));
                 row.put("completedLessons", completed);
                 row.put("totalLessons", total);
                 result.add(row);
@@ -141,6 +142,7 @@ public class StudentPortalService {
         out.put("accessible", true);
         out.put("status", apiStatus(groupProgress.status(group, student, course)));
         out.put("dueDate", line.getDueDate() == null ? null : line.getDueDate().toString());
+        out.put("availableFrom", stringify(line.getAvailableFrom()));
         out.put("completedLessons", completedLessons(student.getId(), line));
         out.put("totalLessons", lessons.size());
         if (line.getCourseRevision() != null) {
@@ -325,6 +327,7 @@ public class StudentPortalService {
         row.put("bestScore", bestScore);
         row.put("attemptCount", attempts.size());
         row.put("lastAttemptAt", stringify(lastAttemptAt));
+        row.put("availableFrom", stringify(line.getAvailableFrom()));
         if (completed && completion != null && completion.getSource() != null) {
             row.put("completionSource", completion.getSource().getId());
         }

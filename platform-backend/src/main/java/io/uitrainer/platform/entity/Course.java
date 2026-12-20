@@ -63,6 +63,10 @@ public class Course {
     @Column(name = "CONTAINS_SENSITIVE_DATA")
     private Boolean containsSensitiveData;
 
+    /** Публичный каталог {@code /free}: курс можно смотреть без входа. */
+    @Column(name = "PUBLIC_ACCESS", nullable = false)
+    private Boolean publicAccess = false;
+
     @Composition
     @OnDelete(DeletePolicy.CASCADE)
     @OneToMany(mappedBy = "course")
@@ -94,6 +98,8 @@ public class Course {
     public void setSharing(CourseSharing sharing) { this.sharing = sharing == null ? null : sharing.getId(); }
     public Boolean getContainsSensitiveData() { return containsSensitiveData; }
     public void setContainsSensitiveData(Boolean containsSensitiveData) { this.containsSensitiveData = containsSensitiveData; }
+    public Boolean getPublicAccess() { return publicAccess; }
+    public void setPublicAccess(Boolean publicAccess) { this.publicAccess = Boolean.TRUE.equals(publicAccess); }
     public List<CourseCoauthor> getCoauthors() { return coauthors; }
     public void setCoauthors(List<CourseCoauthor> coauthors) { this.coauthors = coauthors; }
     public List<CourseSharedWith> getSharedWith() { return sharedWith; }

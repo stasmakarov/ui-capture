@@ -1,4 +1,4 @@
-import { dueTone, formatDueDate, plural, progressPercent, statusBadge } from './format.ts'
+import { dueTone, formatDueDate, formatOpenDate, isUpcoming, plural, progressPercent, statusBadge } from './format.ts'
 import type { CourseDetail, CourseLesson, LessonMode } from './types.ts'
 
 type CourseViewProps = {
@@ -18,6 +18,8 @@ export function CourseView({ course, onBack, onPlay }: CourseViewProps) {
   const percent = progressPercent(course.completedLessons, course.totalLessons)
   const due = formatDueDate(course.dueDate)
   const tone = dueTone(course.dueDate, course.status)
+  const upcoming = isUpcoming(course.availableFrom)
+  const opens = formatOpenDate(course.availableFrom)
   const lessons = [...course.lessons].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
 
   return (
@@ -33,7 +35,9 @@ export function CourseView({ course, onBack, onPlay }: CourseViewProps) {
               <p className="lesson-meta">Ревизия курса №{course.courseRevisionNumber}</p>
             )}
           </div>
-          <span className={`badge ${badge.tone}`}>{badge.label}</span>
+          <span className={`badge ${upcoming ? 'locked' : badge.tone}`}>
+            {upcoming && opens ? `Откроется ${opens}` : badge.label}
+          </span>
         </div>
         {course.description && <p>{course.description}</p>}
         <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
@@ -53,10 +57,12 @@ export function CourseView({ course, onBack, onPlay }: CourseViewProps) {
               <p className="lesson-meta">
                 {`${plural(lesson.stepCount ?? 0, 'шаг', 'шага', 'шагов')} · Порог: ${lesson.effectivePassScore}% · ${plural(lesson.attemptCount, 'попытка', 'попытки', 'попыток')}`}
               </p>
-              <span className={`badge ${lesson.completed ? 'done' : 'idle'}`}>
-                {lesson.completed
-                  ? `Пройден${lesson.bestScore != null ? ` · ${lesson.bestScore}%` : ''}`
-                  : 'Не пройден'}
+              <span className={`badge ${upcoming ? 'locked' : lesson.completed ? 'done' : 'idle'}`}>
+                {upcoming && opens
+                  ? `Откроется ${opens}`
+                  : lesson.completed
+                    ? `Пройден${lesson.bestScore != null ? ` · ${lesson.bestScore}%` : ''}`
+                    : 'Не пройден'}
               </span>
             </div>
             <div className="mode-picker">
@@ -65,7 +71,7 @@ export function CourseView({ course, onBack, onPlay }: CourseViewProps) {
                   key={mode.id}
                   type="button"
                   className={mode.id === 'test' ? 'primary' : 'secondary'}
-                  disabled={!lesson.publishedVersionId}
+                  disabled={!lesson.publishedVersionId || upcoming}
                   onClick={() => onPlay(lesson, mode.id)}
                 >
                   {lesson.completed && mode.id === 'test' ? 'Повторить' : mode.label}

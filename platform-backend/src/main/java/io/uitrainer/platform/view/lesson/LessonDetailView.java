@@ -2,6 +2,7 @@ package io.uitrainer.platform.view.lesson;
 
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
+import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.H4;
@@ -21,6 +22,8 @@ import io.jmix.flowui.view.ViewController;
 import io.uitrainer.platform.entity.*;
 import io.uitrainer.platform.security.PlatformViews;
 import io.uitrainer.platform.service.AccessException;
+import io.uitrainer.platform.service.CurrentUserAccess;
+import io.uitrainer.platform.service.LessonCopyService;
 import io.uitrainer.platform.service.LessonLifecycleService;
 import io.uitrainer.platform.view.main.MainView;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +40,10 @@ public class LessonDetailView extends StandardView {
     private DataManager dataManager;
     @Autowired
     private LessonLifecycleService lifecycle;
+    @Autowired
+    private LessonCopyService lessonCopy;
+    @Autowired
+    private CurrentUserAccess access;
 
     private UUID lessonId;
     private final H2 title = new H2();
@@ -130,6 +137,11 @@ public class LessonDetailView extends StandardView {
         info.getChildren().skip(1).forEach(c -> c.getElement().getStyle().set("color", "var(--lumo-secondary-text-color)"));
 
         actions.removeAll();
+        if (access.isAdmin() || access.isTrainer()) {
+            Button duplicate = new Button("Дублировать", VaadinIcon.COPY.create(), e -> confirmDuplicate(lesson));
+            duplicate.setId("duplicateLesson");
+            actions.add(duplicate);
+        }
         if (LessonLifecycleService.hasUnpublishedVersion(lesson)) {
             Button publishVersion = new Button("Опубликовать версию " + lesson.getCurrentVersion().getVersionNo(),
                     e -> doPublishCurrent());
@@ -163,6 +175,29 @@ public class LessonDetailView extends StandardView {
             steps.setItems(dataManager.load(StepRef.class)
                     .query("select s from uic_StepRef s where s.lessonVersion.id = :v order by s.index")
                     .parameter("v", lesson.getCurrentVersion().getId()).list());
+        }
+    }
+
+    private void confirmDuplicate(Lesson lesson) {
+        ConfirmDialog dialog = new ConfirmDialog();
+        dialog.setHeader("Дублировать урок");
+        dialog.setText("Создать черновик «" + lesson.getTitle() + " (копия)»? Файлы копии будут сохранены отдельно.");
+        dialog.setCancelable(true);
+        dialog.setCancelText("Отмена");
+        dialog.setConfirmText("Дублировать");
+        dialog.addConfirmListener(e -> doDuplicate());
+        dialog.open();
+    }
+
+    private void doDuplicate() {
+        try {
+            Lesson copy = lessonCopy.duplicate(lessonId);
+            Notification.show("Создан черновик «" + copy.getTitle() + "»", 3000, Notification.Position.BOTTOM_END)
+                    .addThemeVariants(NotificationVariant.LUMO_SUCCESS);
+            getUI().ifPresent(ui -> ui.navigate("lessons/" + copy.getId()));
+        } catch (RuntimeException e) {
+            Notification.show(e.getMessage(), 5000, Notification.Position.MIDDLE)
+                    .addThemeVariants(NotificationVariant.LUMO_ERROR);
         }
     }
 

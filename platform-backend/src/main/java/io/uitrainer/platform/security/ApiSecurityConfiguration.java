@@ -12,6 +12,7 @@ import org.springframework.security.web.SecurityFilterChain;
  * REST для студии: без сессии и CSRF. Авторизация — токен студии в заголовке Bearer,
  * проверяется в контроллерах через StudioTokenService.
  * Пути {@code /api/v1/**} обслуживает отдельная цепочка портала с JWT.
+ * Публичный каталог {@code /api/v1/public/**} открыт без входа (только GET).
  */
 @Configuration
 public class ApiSecurityConfiguration {
@@ -25,9 +26,17 @@ public class ApiSecurityConfiguration {
                     if (context != null && !context.isEmpty() && path.startsWith(context)) {
                         path = path.substring(context.length());
                     }
+                    if (path.startsWith("/api/v1/public/")) {
+                        return true;
+                    }
                     return path.startsWith("/api/") && !path.startsWith("/api/v1/");
                 })
-                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/public/**").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/api/v1/public/**").permitAll()
+                        .requestMatchers("/api/v1/public/**").denyAll()
+                        .anyRequest().permitAll())
+                .cors(org.springframework.security.config.Customizer.withDefaults())
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
         return http.build();

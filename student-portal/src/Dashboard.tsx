@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { courseBadge, dueTone, formatDueDate, plural, progressPercent } from './format.ts'
+import { courseBadge, dueTone, formatDueDate, formatOpenDate, isUpcoming, plural, progressPercent } from './format.ts'
 import type { CourseSummary, ProgressSummary } from './types.ts'
 
 type FilterId = 'all' | 'progress' | 'done' | 'overdue'
@@ -91,6 +91,9 @@ function CourseCard({ course, onOpen }: { course: CourseSummary; onOpen: (course
         <span>{percent}%</span>
       </div>
       {due && <p className={`due ${tone ?? 'normal'}`}>Срок: {due}</p>}
+      {course.accessible && isUpcoming(course.availableFrom) && formatOpenDate(course.availableFrom) && (
+        <p className="due soon">Откроется {formatOpenDate(course.availableFrom)}</p>
+      )}
     </button>
   )
 }

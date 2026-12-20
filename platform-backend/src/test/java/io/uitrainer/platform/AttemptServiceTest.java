@@ -212,6 +212,33 @@ class AttemptServiceTest {
     }
 
     @Test
+    void weightedScoreUsesStepWeightsAndDefaultsToUnweighted() {
+        Fixture plain = assignedLesson("score-plain");
+        Attempt unweighted = finishWithFirstTries(plain, AttemptMode.TEST, 2);
+        assertThat(unweighted.getScore()).isEqualTo(67);
+
+        Fixture weighted = assignedLesson("score-weight");
+        Attempt attempt = start(weighted, AttemptMode.TEST);
+        auth.withUser("student", () -> attempts.recordStepResults(student(), attempt.getId(), List.of(
+                weightedStep("step-1", 0, true, true, 0, 1.0),
+                weightedStep("step-2", 1, true, true, 0, 1.0),
+                weightedStep("step-3", 2, false, false, 1, 2.0)
+        )));
+        Attempt finished = auth.withUser("student", () -> attempts.finishAttempt(student(), attempt.getId(), 900L));
+        assertThat(finished.getScore()).isEqualTo(50);
+        assertThat(finished.getPassed()).isFalse();
+    }
+
+    @Test
+    void negativeWeightIsRejected() {
+        Fixture fx = assignedLesson("score-neg-weight");
+        Attempt attempt = start(fx, AttemptMode.TEST);
+        assertThatThrownBy(() -> auth.withUser("student", () -> attempts.recordStepResults(
+                student(), attempt.getId(), List.of(weightedStep("step-1", 0, true, true, 0, -1.0)))))
+                .isInstanceOf(ValidationException.class);
+    }
+
+    @Test
     void unassignedLessonIsDenied() {
         Course course = course("Чужой курс");
         UUID lessonId = publishLesson(course, "denied", null);
@@ -260,6 +287,10 @@ class AttemptServiceTest {
 
     private StepResultPayload step(String id, int index, boolean correct, boolean firstTry, int wrong) {
         return new StepResultPayload(id, index, correct, firstTry, wrong, wrong, 0, false, 100L, null);
+    }
+
+    private StepResultPayload weightedStep(String id, int index, boolean correct, boolean firstTry, int wrong, double weight) {
+        return new StepResultPayload(id, index, correct, firstTry, wrong, wrong, 0, false, 100L, null, weight);
     }
 
     private LessonCompletion completion(UUID lessonId) {

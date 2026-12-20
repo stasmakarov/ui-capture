@@ -2,7 +2,15 @@ import { flushPendingQueues } from '../../player/src/attemptReporter.ts'
 import type { AuthClient } from './auth.ts'
 import { getAuth } from './auth.ts'
 import { joinUrl, resolveApiBaseUrl } from './config.ts'
-import type { CourseDetail, CourseSummary, Me, ProgressSummary } from './types.ts'
+import type {
+  CourseDetail,
+  CourseSummary,
+  Me,
+  ProgressSummary,
+  PublicCourseDetail,
+  PublicCourseSummary,
+  PublicLessonPayload,
+} from './types.ts'
 
 export type PortalApiOptions = {
   apiBaseUrl?: string
@@ -53,8 +61,26 @@ export class PortalApi {
     })
   }
 
+  publicCourses(): Promise<PublicCourseSummary[]> {
+    return this.getPublicJson<PublicCourseSummary[]>('/api/v1/public/courses')
+  }
+
+  publicCourse(courseId: string): Promise<PublicCourseDetail> {
+    return this.getPublicJson<PublicCourseDetail>(`/api/v1/public/courses/${encodeURIComponent(courseId)}`)
+  }
+
+  publicLesson(lessonId: string): Promise<PublicLessonPayload> {
+    return this.getPublicJson<PublicLessonPayload>(`/api/v1/public/lessons/${encodeURIComponent(lessonId)}`)
+  }
+
   private async getJson<T>(path: string): Promise<T> {
     const response = await this.request(path)
+    if (!response.ok) throw await readApiError(response)
+    return await response.json() as T
+  }
+
+  private async getPublicJson<T>(path: string): Promise<T> {
+    const response = await this.fetchImpl(joinUrl(this.apiBaseUrl, path))
     if (!response.ok) throw await readApiError(response)
     return await response.json() as T
   }

@@ -65,6 +65,7 @@
             <radioButtonGroup id="containsSensitiveDataField" property="containsSensitiveData" dataContainer="courseDc"
                               required="true" colspan="2"/>
             <radioButtonGroup id="sharingField" property="sharing" dataContainer="courseDc" colspan="2"/>
+            <checkbox id="publicAccessField" property="publicAccess"/>
         </formLayout>
         <h4 id="authorsTitle" text="msg://authors"/>
         <hbox id="coauthorsButtonsPanel" classNames="buttons-panel">

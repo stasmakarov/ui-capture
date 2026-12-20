@@ -145,6 +145,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
     public void onInitEntity(InitEntityEvent<Course> event) {
         event.getEntity().setOwner(currentUser());
         event.getEntity().setSharing(CourseSharing.NONE);
+        event.getEntity().setPublicAccess(false);
     }
 
     @Subscribe

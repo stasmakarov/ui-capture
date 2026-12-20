@@ -3,10 +3,13 @@ package io.uitrainer.platform.view.lesson;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.combobox.ComboBox;
+import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.grid.GridVariant;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.notification.Notification;
+import com.vaadin.flow.component.notification.NotificationVariant;
 import com.vaadin.flow.component.orderedlayout.FlexComponent;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.router.Route;
@@ -19,6 +22,7 @@ import io.uitrainer.platform.entity.Lesson;
 import io.uitrainer.platform.entity.LessonStatus;
 import io.uitrainer.platform.security.PlatformViews;
 import io.uitrainer.platform.service.CurrentUserAccess;
+import io.uitrainer.platform.service.LessonCopyService;
 import io.uitrainer.platform.view.main.MainView;
 import io.uitrainer.platform.view.studio.StudioLaunch;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +40,8 @@ public class LessonListView extends StandardView {
     private StudioLaunch studioLaunch;
     @Autowired
     private CurrentUserAccess access;
+    @Autowired
+    private LessonCopyService lessonCopy;
 
     private final Grid<Lesson> grid = new Grid<>(Lesson.class, false);
     private final ComboBox<LessonStatus> statusFilter = new ComboBox<>("Статус");
@@ -78,6 +84,9 @@ public class LessonListView extends StandardView {
             fallback.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
             fallback.setId("recordInStudioLocal");
             toolbar.add(courseField, record, fallback);
+            Button duplicate = new Button("Дублировать", VaadinIcon.COPY.create(), e -> confirmDuplicate());
+            duplicate.setId("duplicateLesson");
+            toolbar.add(duplicate);
         }
         Button refresh = new Button("Обновить", VaadinIcon.REFRESH.create(), e -> reload());
         refresh.setId("refreshLessons");
@@ -101,6 +110,7 @@ public class LessonListView extends StandardView {
         grid.addThemeVariants(GridVariant.LUMO_ROW_STRIPES);
         grid.setSizeFull();
         grid.setId("lessonsGrid");
+        grid.setSelectionMode(Grid.SelectionMode.SINGLE);
         grid.addItemClickListener(e -> openLesson(e.getItem()));
 
         getContent().add(toolbar, grid);
@@ -125,6 +135,35 @@ public class LessonListView extends StandardView {
                         .add("currentVersion", "_base").add("publishedVersion", "_base"));
         if (status != null) loader.parameter("status", status.getId());
         grid.setItems(loader.list());
+    }
+
+    private void confirmDuplicate() {
+        Lesson selected = grid.asSingleSelect().getValue();
+        if (selected == null) {
+            Notification.show("Выберите урок, который нужно дублировать", 4000, Notification.Position.MIDDLE);
+            return;
+        }
+        ConfirmDialog dialog = new ConfirmDialog();
+        dialog.setHeader("Дублировать урок");
+        dialog.setText("Создать черновик «" + selected.getTitle() + " (копия)»? Файлы копии будут сохранены отдельно.");
+        dialog.setCancelable(true);
+        dialog.setCancelText("Отмена");
+        dialog.setConfirmText("Дублировать");
+        dialog.addConfirmListener(e -> doDuplicate(selected));
+        dialog.open();
+    }
+
+    private void doDuplicate(Lesson selected) {
+        try {
+            Lesson copy = lessonCopy.duplicate(selected.getId());
+            Notification.show("Создан черновик «" + copy.getTitle() + "»", 3000, Notification.Position.BOTTOM_END)
+                    .addThemeVariants(NotificationVariant.LUMO_SUCCESS);
+            reload();
+            getUI().ifPresent(ui -> ui.navigate("lessons/" + copy.getId()));
+        } catch (RuntimeException e) {
+            Notification.show(e.getMessage(), 5000, Notification.Position.MIDDLE)
+                    .addThemeVariants(NotificationVariant.LUMO_ERROR);
+        }
     }
 
     private void launchStudio(boolean forceFallback) {
