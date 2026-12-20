@@ -27,6 +27,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -392,5 +393,82 @@ class StudioApiTest {
         User owner = systemAuthenticator.withSystem(() -> dataManager.load(User.class)
                 .query("select u from User u where u.username = :u").parameter("u", "trainer").one());
         assertThat(owner.getStudioLocalPort()).isEqualTo(45001);
+    }
+
+    @Test
+    void exchangeReusesExistingTokenAndNamesDevice() throws Exception {
+        demoData.init();
+        String device = "api-device-" + UUID.randomUUID().toString().substring(0, 8);
+        String ticket1 = systemAuthenticator.withUser("trainer", () -> tokenService.issueTicket(null));
+        MvcResult first = mvc.perform(post("/api/studio/exchange").contentType("application/json")
+                        .content("{\"ticket\":\"" + ticket1 + "\",\"deviceName\":\"" + device + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = mapper.readTree(first.getResponse().getContentAsByteArray()).path("token").asText();
+        List<StudioToken> named = tokensNamed("trainer", "Студия (" + device + ")");
+        assertThat(named).hasSize(1);
+
+        String ticket2 = systemAuthenticator.withUser("trainer", () -> tokenService.issueTicket(null));
+        MvcResult reused = mvc.perform(post("/api/studio/exchange").contentType("application/json")
+                        .content("{\"ticket\":\"" + ticket2 + "\",\"deviceName\":\"" + device + "\",\"existingToken\":\"" + token + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(mapper.readTree(reused.getResponse().getContentAsByteArray()).path("token").asText()).isEqualTo(token);
+        assertThat(tokensNamed("trainer", "Студия (" + device + ")")).hasSize(1);
+
+        String ticket3 = systemAuthenticator.withUser("trainer", () -> tokenService.issueTicket(null));
+        MvcResult viaHeader = mvc.perform(post("/api/studio/exchange").contentType("application/json")
+                        .header("Authorization", "Bearer " + token)
+                        .content("{\"ticket\":\"" + ticket3 + "\",\"deviceName\":\"" + device + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(mapper.readTree(viaHeader.getResponse().getContentAsByteArray()).path("token").asText()).isEqualTo(token);
+        assertThat(tokensNamed("trainer", "Студия (" + device + ")")).hasSize(1);
+    }
+
+    @Test
+    void exchangeDoesNotReuseAnotherUsersToken() throws Exception {
+        demoData.init();
+        String trainerToken = tokenFor("trainer");
+        String ticket = systemAuthenticator.withUser("trainer2", () -> tokenService.issueTicket(null));
+        MvcResult result = mvc.perform(post("/api/studio/exchange").contentType("application/json")
+                        .content("{\"ticket\":\"" + ticket + "\",\"existingToken\":\"" + trainerToken + "\",\"deviceName\":\"other-user-pc\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("trainer2"))
+                .andReturn();
+        String issued = mapper.readTree(result.getResponse().getContentAsByteArray()).path("token").asText();
+        assertThat(issued).isNotEqualTo(trainerToken);
+        mvc.perform(get("/api/studio/whoami").header("Authorization", "Bearer " + trainerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("trainer"));
+        mvc.perform(get("/api/studio/whoami").header("Authorization", "Bearer " + issued))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("trainer2"));
+    }
+
+    @Test
+    void exchangeReplacesPreviousTokenForSameDevice() throws Exception {
+        demoData.init();
+        String device = "replace-" + UUID.randomUUID().toString().substring(0, 8);
+        String ticket1 = systemAuthenticator.withUser("trainer", () -> tokenService.issueTicket(null));
+        String first = mapper.readTree(mvc.perform(post("/api/studio/exchange").contentType("application/json")
+                        .content("{\"ticket\":\"" + ticket1 + "\",\"deviceName\":\"" + device + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).path("token").asText();
+        String ticket2 = systemAuthenticator.withUser("trainer", () -> tokenService.issueTicket(null));
+        String second = mapper.readTree(mvc.perform(post("/api/studio/exchange").contentType("application/json")
+                        .content("{\"ticket\":\"" + ticket2 + "\",\"deviceName\":\"" + device + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).path("token").asText();
+        assertThat(second).isNotEqualTo(first);
+        mvc.perform(get("/api/studio/whoami").header("Authorization", "Bearer " + first))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/studio/whoami").header("Authorization", "Bearer " + second))
+                .andExpect(status().isOk());
+        assertThat(tokensNamed("trainer", "Студия (" + device + ")")).hasSize(1);
+    }
+
+    private List<StudioToken> tokensNamed(String username, String name) {
+        return systemAuthenticator.withSystem(() -> dataManager.load(StudioToken.class)
+                .query("select t from uic_StudioToken t where t.owner.username = :u and t.name = :n")
+                .parameter("u", username).parameter("n", name).list());
     }
 }

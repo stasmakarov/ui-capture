@@ -16,6 +16,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,6 +29,9 @@ public class StudioTokenService {
 
     public static final String TOKEN_PREFIX = "uicst_";
     public static final String TICKET_PREFIX = "uictk_";
+    public static final String GENERIC_TOKEN_NAME = "Студия";
+    public static final String PLATFORM_LINK_TOKEN_NAME = "Студия (по ссылке с платформы)";
+    static final int DEVICE_NAME_MAX = 80;
 
     private final DataManager dataManager;
     private final CurrentUserAccess access;
@@ -65,10 +69,11 @@ public class StudioTokenService {
     }
 
     private IssuedToken issueFor(User owner, String name, @Nullable Duration ttl) {
+        purgeInactiveFor(owner);
         String plain = TOKEN_PREFIX + randomPart();
         StudioToken token = dataManager.create(StudioToken.class);
         token.setOwner(owner);
-        token.setName(name == null || name.isBlank() ? "Студия" : name.trim());
+        token.setName(name == null || name.isBlank() ? GENERIC_TOKEN_NAME : name.trim());
         token.setTokenHash(LessonPackageReader.sha256(plain.getBytes(StandardCharsets.UTF_8)));
         token.setPrefix(plain.substring(0, 12));
         token.setExpiresAt(ttl == null ? null : now().plus(ttl));
@@ -83,9 +88,25 @@ public class StudioTokenService {
         if (!token.getOwner().getUsername().equals(access.username()) && !access.isAdmin()) {
             throw new AccessException("Отозвать можно только свой токен");
         }
-        token.setRevoked(true);
-        token.setRevokedAt(now());
-        dataManager.unconstrained().save(token);
+        dataManager.unconstrained().remove(token);
+    }
+
+    /** Удаляет отозванные и просроченные токены владельца — в том числе строки, оставшиеся от прежнего отзыва. */
+    @Transactional
+    public void purgeInactiveFor(User owner) {
+        List<StudioToken> inactive = dataManager.unconstrained().load(StudioToken.class)
+                .query("select t from uic_StudioToken t where t.owner.id = :o and (t.revoked = true or (t.expiresAt is not null and t.expiresAt < :now))")
+                .parameter("o", owner.getId())
+                .parameter("now", now())
+                .list();
+        if (!inactive.isEmpty()) {
+            dataManager.unconstrained().remove(inactive.toArray());
+        }
+    }
+
+    @Transactional
+    public void purgeInactiveForCurrentUser() {
+        purgeInactiveFor(currentUser());
     }
 
     /** Проверка Bearer-токена: имя владельца или пусто. Вызывается без аутентификации. */
@@ -136,11 +157,17 @@ public class StudioTokenService {
     /** Обмен тикета на токен студии. Второй обмен и просроченный тикет — отказ. */
     @Transactional
     public Exchange exchangeTicket(@Nullable String plainTicket) {
-        return exchangeTicket(plainTicket, null);
+        return exchangeTicket(plainTicket, null, null, null);
     }
 
     @Transactional
     public Exchange exchangeTicket(@Nullable String plainTicket, @Nullable Integer studioPort) {
+        return exchangeTicket(plainTicket, studioPort, null, null);
+    }
+
+    @Transactional
+    public Exchange exchangeTicket(@Nullable String plainTicket, @Nullable Integer studioPort,
+                                   @Nullable String deviceName, @Nullable String existingToken) {
         if (plainTicket == null || !plainTicket.startsWith(TICKET_PREFIX)) throw new AccessException("Неверный тикет");
         String hash = LessonPackageReader.sha256(plainTicket.getBytes(StandardCharsets.UTF_8));
         StudioTicket ticket = dataManager.unconstrained().load(StudioTicket.class)
@@ -156,12 +183,33 @@ public class StudioTokenService {
             owner.setStudioLocalPort(studioPort);
             dataManager.unconstrained().save(owner);
         }
-        IssuedToken issued = issueFor(ticket.getOwner(), "Студия (по ссылке с платформы)", exchangedTokenTtl);
+        User owner = ticket.getOwner();
+        purgeInactiveFor(owner);
+        String device = sanitizeDeviceName(deviceName);
+        Optional<StudioToken> reused = findReusable(owner, existingToken);
+        String plain;
+        OffsetDateTime expiresAt;
+        if (reused.isPresent()) {
+            StudioToken token = reused.get();
+            token.setLastUsedAt(now());
+            if (device != null && isGenericName(token.getName())) {
+                token.setName(linkedTokenName(device));
+            }
+            dataManager.unconstrained().save(token);
+            plain = existingToken.trim();
+            expiresAt = token.getExpiresAt();
+        } else {
+            String name = linkedTokenName(device);
+            deleteTokensNamed(owner, name);
+            IssuedToken issued = issueFor(owner, name, exchangedTokenTtl);
+            plain = issued.plainText();
+            expiresAt = issued.token().getExpiresAt();
+        }
         Course course = ticket.getCourse();
-        return new Exchange(issued.plainText(), ticket.getOwner().getUsername(), personName(ticket.getOwner()),
+        return new Exchange(plain, owner.getUsername(), personName(owner),
                 course == null ? null : course.getId(), course == null ? null : course.getTitle(),
                 course == null ? null : course.getContainsSensitiveData(),
-                issued.token().getExpiresAt());
+                expiresAt);
     }
 
     static String personName(User user) {
@@ -169,6 +217,52 @@ public class StudioTokenService {
         String last = user.getLastName() == null ? "" : user.getLastName().trim();
         String name = (first + " " + last).trim();
         return name.isEmpty() ? user.getUsername() : name;
+    }
+
+    static @Nullable String sanitizeDeviceName(@Nullable String deviceName) {
+        if (deviceName == null) return null;
+        String cleaned = deviceName.replaceAll("\\p{Cntrl}", "").trim();
+        if (cleaned.isEmpty()) return null;
+        if (cleaned.length() > DEVICE_NAME_MAX) cleaned = cleaned.substring(0, DEVICE_NAME_MAX).trim();
+        return cleaned.isEmpty() ? null : cleaned;
+    }
+
+    static String linkedTokenName(@Nullable String deviceName) {
+        return deviceName == null || deviceName.isBlank() ? PLATFORM_LINK_TOKEN_NAME : "Студия (" + deviceName + ")";
+    }
+
+    static boolean isGenericName(@Nullable String name) {
+        if (name == null || name.isBlank()) return true;
+        String trimmed = name.trim();
+        return GENERIC_TOKEN_NAME.equals(trimmed) || PLATFORM_LINK_TOKEN_NAME.equals(trimmed);
+    }
+
+    private Optional<StudioToken> findReusable(User owner, @Nullable String plain) {
+        if (plain == null) return Optional.empty();
+        String tokenValue = plain.trim();
+        if (tokenValue.isEmpty() || !tokenValue.startsWith(TOKEN_PREFIX)) return Optional.empty();
+        String hash = LessonPackageReader.sha256(tokenValue.getBytes(StandardCharsets.UTF_8));
+        Optional<StudioToken> found = dataManager.unconstrained().load(StudioToken.class)
+                .query("select t from uic_StudioToken t where t.tokenHash = :h").parameter("h", hash)
+                .fetchPlan(fp -> fp.addFetchPlan("_base").add("owner", "_base")).optional();
+        if (found.isEmpty()) return Optional.empty();
+        StudioToken token = found.get();
+        if (!token.getOwner().getId().equals(owner.getId())) return Optional.empty();
+        if (Boolean.TRUE.equals(token.getRevoked())) return Optional.empty();
+        if (token.getExpiresAt() != null && token.getExpiresAt().isBefore(now())) return Optional.empty();
+        if (!Boolean.TRUE.equals(token.getOwner().getActive())) return Optional.empty();
+        return Optional.of(token);
+    }
+
+    private void deleteTokensNamed(User owner, String name) {
+        List<StudioToken> rows = dataManager.unconstrained().load(StudioToken.class)
+                .query("select t from uic_StudioToken t where t.owner.id = :o and t.name = :n")
+                .parameter("o", owner.getId())
+                .parameter("n", name)
+                .list();
+        if (!rows.isEmpty()) {
+            dataManager.unconstrained().remove(rows.toArray());
+        }
     }
 
     private User currentUser() {
