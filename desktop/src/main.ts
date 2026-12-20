@@ -77,11 +77,12 @@ async function askPort(busy: number): Promise<number | null> {
     webPreferences: { preload: path.join(__dirname, 'preload.cjs') },
   })
   const html = `<!doctype html><meta charset="utf-8"><title>Порт занят</title>
-  <body style="font-family:sans-serif;padding:16px">
-  <p>Порт ${busy} занят. Укажите другой (1024–65535).</p>
-  <form id="f"><input id="p" type="number" min="1024" max="65535" value="${busy + 1}" required>
-  <button type="submit">Запустить</button>
-  <button type="button" id="c">Отмена</button></form>
+  <body style="margin:0;font-family:Inter,'Segoe UI',system-ui,sans-serif;background:#F4F7F8;color:#182931;padding:20px">
+  <p style="margin:0 0 12px">Порт ${busy} занят. Укажите другой (1024–65535).</p>
+  <form id="f"><input id="p" type="number" min="1024" max="65535" value="${busy + 1}" required
+    style="width:100%;box-sizing:border-box;min-height:36px;border:1px solid #DCE5E9;border-radius:8px;padding:8px 12px;margin-bottom:12px">
+  <button type="submit" style="background:#00A59C;color:#fff;border:0;border-radius:8px;min-height:36px;padding:0 16px;font-weight:600">Запустить</button>
+  <button type="button" id="c" style="background:transparent;color:#008982;border:0;border-radius:8px;min-height:36px;padding:0 16px;font-weight:600">Отмена</button></form>
   <script>
     document.getElementById('f').onsubmit = (e) => {
       e.preventDefault()
@@ -217,6 +218,8 @@ async function createWindow(): Promise<void> {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 900,
+    title: 'Тренажёр FinXXI · Студия',
+    backgroundColor: '#F4F7F8',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
