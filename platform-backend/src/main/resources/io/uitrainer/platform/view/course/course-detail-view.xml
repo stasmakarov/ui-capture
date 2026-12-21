@@ -7,7 +7,7 @@
                   class="io.uitrainer.platform.entity.Course">
             <fetchPlan extends="_base">
                 <property name="lessons" fetchPlan="_base">
-                    <property name="currentVersion" fetchPlan="_instance_name"/>
+                    <property name="currentVersion" fetchPlan="_base"/>
                 </property>
                 <property name="owner" fetchPlan="_instance_name"/>
                 <property name="coauthors" fetchPlan="_base">
@@ -100,6 +100,7 @@
                         <button action="lessonsDataGrid.removeAction"/>
                         <button id="moveUpButton" text="msg://io.uitrainer.platform.view.group/moveUp"/>
                         <button id="moveDownButton" text="msg://io.uitrainer.platform.view.group/moveDown"/>
+                        <button id="previewLessonButton" text="Превью" icon="EYE"/>
                     </hbox>
                     <dataGrid id="lessonsDataGrid" dataContainer="lessonsDc" width="100%" minHeight="20em">
                         <actions>

@@ -7,6 +7,7 @@ import io.jmix.authserver.service.mapper.JdbcOAuth2AuthorizationServiceObjectMap
 import io.jmix.core.JmixSecurityFilterChainOrder;
 import io.jmix.security.util.JmixHttpSecurityUtils;
 import io.uitrainer.platform.entity.User;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -31,7 +32,11 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Resource Server для {@code /api/v1/**}: проверка Bearer JWT.
@@ -71,19 +76,70 @@ public class PortalSecurityConfiguration {
     }
 
     @Bean
-    CorsConfigurationSource corsConfigurationSource(PortalProperties properties) {
+    CorsConfigurationSource corsConfigurationSource(PortalProperties properties,
+                                                    @Value("${uitrainer.portal.url:}") String portalUrl) {
         CorsConfiguration cors = new CorsConfiguration();
-        cors.setAllowedOrigins(properties.getCorsAllowedOrigins());
+        cors.setAllowedOrigins(corsOrigins(properties, portalUrl));
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "OPTIONS"));
         cors.setAllowedHeaders(List.of("*"));
         cors.setExposedHeaders(List.of("ETag", "X-Asset-Token", "X-Asset-Token-Exp", "X-Asset-User", "Location"));
         cors.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/v1/**", cors);
+        source.registerCorsConfiguration("/api/preview/**", cors);
         source.registerCorsConfiguration("/oauth2/**", cors);
         source.registerCorsConfiguration("/.well-known/**", cors);
         source.registerCorsConfiguration("/as-login", cors);
         return source;
+    }
+
+    static List<String> corsOrigins(PortalProperties properties, String portalUrl) {
+        Set<String> origins = new LinkedHashSet<>();
+        if (properties.getCorsAllowedOrigins() != null) {
+            origins.addAll(properties.getCorsAllowedOrigins());
+        }
+        String origin = originOf(portalUrl);
+        if (origin != null) {
+            origins.add(origin);
+        }
+        return new ArrayList<>(origins);
+    }
+
+    private static String originOf(String portalUrl) {
+        if (portalUrl == null || portalUrl.isBlank()) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(portalUrl.trim());
+            if (uri.getScheme() == null || uri.getHost() == null) {
+                return null;
+            }
+            String origin = uri.getScheme() + "://" + uri.getHost();
+            if (uri.getPort() > 0) {
+                origin += ":" + uri.getPort();
+            }
+            return origin;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Предпросмотр урока {@code /api/preview/**}: без JWT, доступ по короткоживущему токену в пути.
+     */
+    @Bean
+    @Order(JmixSecurityFilterChainOrder.AUTHSERVER_RESOURCE_SERVER - 7)
+    SecurityFilterChain previewApiFilterChain(HttpSecurity http) throws Exception {
+        http.securityMatcher("/api/preview/**")
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.OPTIONS, "/api/preview/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/preview/**").permitAll()
+                        .anyRequest().denyAll())
+                .csrf(csrf -> csrf.disable())
+                .cors(Customizer.withDefaults())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
+        JmixHttpSecurityUtils.configureAnonymous(http);
+        return http.build();
     }
 
     /**

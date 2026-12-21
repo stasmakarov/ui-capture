@@ -4,6 +4,7 @@ import io.jmix.core.DataManager;
 import io.jmix.core.EntityStates;
 import io.jmix.flowui.component.combobox.EntityComboBox;
 import io.jmix.flowui.component.textfield.TypedTextField;
+import io.jmix.flowui.kit.component.button.JmixButton;
 import io.jmix.flowui.view.EditedEntityContainer;
 import io.jmix.flowui.view.StandardDetailView;
 import io.jmix.flowui.view.Subscribe;
@@ -16,7 +17,9 @@ import io.uitrainer.platform.entity.User;
 import io.uitrainer.platform.security.PlatformViews;
 import io.uitrainer.platform.service.CourseAccessService;
 import io.uitrainer.platform.service.CurrentUserAccess;
+import io.uitrainer.platform.service.LessonPreviewService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 
 /** Диалог урока внутри курса. Карточка ЖЦ остаётся на {@code uic_Lesson.detail}. */
 @ViewController(id = PlatformViews.LESSON_EDIT)
@@ -32,11 +35,23 @@ public class LessonEditView extends StandardDetailView<Lesson> {
     private CurrentUserAccess access;
     @Autowired
     private CourseAccessService courseAccess;
+    @Autowired
+    private LessonPreviewService lessonPreview;
+    @Value("${uitrainer.portal.url:}")
+    private String portalUrl;
 
     @ViewComponent
     private TypedTextField<String> externalIdField;
     @ViewComponent
     private EntityComboBox<User> authorField;
+    @ViewComponent
+    private JmixButton previewLessonButton;
+
+    @Subscribe
+    public void onInit(InitEvent event) {
+        previewLessonButton.addClickListener(e -> LessonPortalPreview.open(
+                lessonPreview, portalUrl, getEditedEntity(), getEditedEntity().getCurrentVersion()));
+    }
 
     @Subscribe
     public void onInitEntity(InitEntityEvent<Lesson> event) {
@@ -63,6 +78,9 @@ public class LessonEditView extends StandardDetailView<Lesson> {
                 && getEditedEntity().getCourse().getStatus() == io.uitrainer.platform.entity.CourseStatus.ARCHIVED) {
             setReadOnly(true);
         }
+        Lesson lesson = getEditedEntity();
+        boolean canPreview = !entityStates.isNew(lesson) && lesson.getCurrentVersion() != null;
+        previewLessonButton.setEnabled(canPreview);
     }
 
     private User currentUser() {

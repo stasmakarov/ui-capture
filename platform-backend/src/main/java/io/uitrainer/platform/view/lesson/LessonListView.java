@@ -23,9 +23,11 @@ import io.uitrainer.platform.entity.LessonStatus;
 import io.uitrainer.platform.security.PlatformViews;
 import io.uitrainer.platform.service.CurrentUserAccess;
 import io.uitrainer.platform.service.LessonCopyService;
+import io.uitrainer.platform.service.LessonPreviewService;
 import io.uitrainer.platform.view.main.MainView;
 import io.uitrainer.platform.view.studio.StudioLaunch;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.util.List;
 
@@ -42,6 +44,10 @@ public class LessonListView extends StandardView {
     private CurrentUserAccess access;
     @Autowired
     private LessonCopyService lessonCopy;
+    @Autowired
+    private LessonPreviewService lessonPreview;
+    @Value("${uitrainer.portal.url:}")
+    private String portalUrl;
 
     private final Grid<Lesson> grid = new Grid<>(Lesson.class, false);
     private final ComboBox<LessonStatus> statusFilter = new ComboBox<>("Статус");
@@ -88,6 +94,12 @@ public class LessonListView extends StandardView {
             duplicate.setId("duplicateLesson");
             toolbar.add(duplicate);
         }
+        Button preview = new Button("Превью", VaadinIcon.EYE.create(), e -> openPreview());
+        preview.setId("previewLesson");
+        preview.setEnabled(false);
+        grid.addSelectionListener(e -> preview.setEnabled(
+                e.getFirstSelectedItem().map(lesson -> lesson.getCurrentVersion() != null).orElse(false)));
+        toolbar.add(preview);
         Button refresh = new Button("Обновить", VaadinIcon.REFRESH.create(), e -> reload());
         refresh.setId("refreshLessons");
         toolbar.add(refresh);
@@ -115,6 +127,12 @@ public class LessonListView extends StandardView {
 
         getContent().add(toolbar, grid);
         reload();
+    }
+
+    private void openPreview() {
+        Lesson selected = grid.asSingleSelect().getValue();
+        LessonPortalPreview.open(lessonPreview, portalUrl, selected,
+                selected == null ? null : selected.getCurrentVersion());
     }
 
     private void openLesson(Lesson lesson) {

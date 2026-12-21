@@ -384,4 +384,53 @@ describe('PortalApp', () => {
       expect(screen.getByRole('heading', { name: 'Уроки курса' })).toBeTruthy()
     })
   })
+
+  it('открывает превью без входа и не создаёт попытку', async () => {
+    window.history.replaceState({}, '', '/preview/demo-token')
+    const auth = new AuthClient({
+      apiBaseUrl: 'https://platform.test',
+      storage: memoryStorage(),
+    })
+    const calls: string[] = []
+    const fetchImpl = (async (input) => {
+      const url = String(input)
+      calls.push(url)
+      if (url.endsWith('/api/preview/demo-token')) {
+        return jsonResponse({
+          lessonId: 'l1',
+          title: 'Черновик закупки',
+          status: 'DRAFT',
+          statusLabel: 'Черновик',
+          currentVersionId: 'v2',
+          publishedVersionId: 'v1',
+          initialVersionId: 'v2',
+          expiresAt: '2026-12-21T15:00:00Z',
+          versions: [
+            { id: 'v1', versionNo: 1, publishedFlag: true, createdAt: '2026-12-01T00:00:00Z' },
+            { id: 'v2', versionNo: 2, publishedFlag: false, createdAt: '2026-12-20T00:00:00Z' },
+          ],
+        })
+      }
+      return jsonResponse({ error: `unexpected ${url}` }, 404)
+    }) as typeof fetch
+    const api = new PortalApi({
+      apiBaseUrl: 'https://platform.test',
+      auth,
+      fetchImpl,
+    })
+    try {
+      render(<PortalApp auth={auth} api={api} player={StubPlayer} previewFetch={fetchImpl} />)
+      expect(await screen.findByText('Черновик закупки')).toBeTruthy()
+      expect(screen.getByText('Превью')).toBeTruthy()
+      expect(screen.getByText('Черновик')).toBeTruthy()
+      expect(screen.getByRole('tab', { name: 'v1' })).toBeTruthy()
+      expect(screen.getByRole('tab', { name: 'v2' })).toBeTruthy()
+      expect(screen.getByRole('tab', { name: 'Покажи' })).toBeTruthy()
+      expect(screen.getByLabelText('Подсветить мишень')).toBeTruthy()
+      expect(screen.getByText(/Плеер\s+· try/)).toBeTruthy()
+      expect(calls.some((item) => item.includes('/api/v1/attempts'))).toBe(false)
+    } finally {
+      cleanup()
+    }
+  })
 })

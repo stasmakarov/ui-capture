@@ -38,11 +38,14 @@ import io.uitrainer.platform.service.CourseRevisionService;
 import io.uitrainer.platform.service.CourseTeacherAccessService;
 import io.uitrainer.platform.service.CurrentUserAccess;
 import io.uitrainer.platform.service.LessonOrderService;
+import io.uitrainer.platform.service.LessonPreviewService;
 import io.uitrainer.platform.service.SortOrders;
+import io.uitrainer.platform.view.lesson.LessonPortalPreview;
 import io.uitrainer.platform.view.lesson.StatusBadges;
 import io.uitrainer.platform.view.main.MainView;
 import io.uitrainer.platform.view.studio.StudioLaunch;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -76,6 +79,10 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private CourseTeacherAccessService teacherAccess;
     @Autowired
     private DialogWindows dialogWindows;
+    @Autowired
+    private LessonPreviewService lessonPreview;
+    @Value("${uitrainer.portal.url:}")
+    private String portalUrl;
 
     @ViewComponent
     private JmixButton recordInStudio;
@@ -91,6 +98,8 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private JmixButton moveUpButton;
     @ViewComponent
     private JmixButton moveDownButton;
+    @ViewComponent
+    private JmixButton previewLessonButton;
     @ViewComponent
     private io.jmix.flowui.component.radiobuttongroup.JmixRadioButtonGroup<Boolean> containsSensitiveDataField;
     @ViewComponent
@@ -145,7 +154,11 @@ public class CourseDetailView extends StandardDetailView<Course> {
         recordInStudioLocal.addClickListener(e -> record(true));
         moveUpButton.addClickListener(e -> moveLesson(-1));
         moveDownButton.addClickListener(e -> moveLesson(1));
-        lessonsDataGrid.addSelectionListener(e -> refreshMoveButtons());
+        previewLessonButton.addClickListener(e -> openLessonPreview());
+        lessonsDataGrid.addSelectionListener(e -> {
+            refreshMoveButtons();
+            refreshPreviewButton();
+        });
         var lessonStatusColumn = lessonsDataGrid.getColumnByKey("status");
         if (lessonStatusColumn != null) {
             lessonsDataGrid.removeColumn(lessonStatusColumn);
@@ -234,6 +247,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
             hideTeacherMutations();
             reloadRevisions();
             refreshLifecycleButtons();
+            refreshPreviewButton();
             return;
         }
         availableToAllTeachersField.setReadOnly(!manage);
@@ -243,6 +257,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
         recordInStudio.setVisible(true);
         recordInStudioLocal.setVisible(true);
         refreshMoveButtons();
+        refreshPreviewButton();
         reloadRevisions();
         refreshRevisionButtons();
         refreshLifecycleButtons();
@@ -279,6 +294,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
             replaceLessons(ordered);
         }
         refreshMoveButtons();
+        refreshPreviewButton();
         refreshLifecycleButtons();
     }
 
@@ -316,6 +332,18 @@ public class CourseDetailView extends StandardDetailView<Course> {
         boolean editor = canMutateContent();
         moveUpButton.setEnabled(editor && index > 0);
         moveDownButton.setEnabled(editor && index >= 0 && index < ordered.size() - 1);
+        refreshPreviewButton();
+    }
+
+    private void refreshPreviewButton() {
+        Lesson selected = lessonsDataGrid.getSingleSelectedItem();
+        previewLessonButton.setEnabled(selected != null && selected.getCurrentVersion() != null);
+    }
+
+    private void openLessonPreview() {
+        Lesson selected = lessonsDataGrid.getSingleSelectedItem();
+        LessonPortalPreview.open(lessonPreview, portalUrl, selected,
+                selected == null ? null : selected.getCurrentVersion());
     }
 
     private void hideLessonMutations() {

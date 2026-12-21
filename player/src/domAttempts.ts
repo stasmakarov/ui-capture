@@ -37,7 +37,7 @@ export function bindDocument(
   if (!doc.documentElement || doc.documentElement.dataset.trainerBound === 'yes') return;
   doc.documentElement.dataset.trainerBound = 'yes';
   const style = doc.createElement('style');
-  style.textContent = '.trainer-target{outline:3px solid #e0a800 !important;outline-offset:2px !important;box-shadow:0 0 0 6px rgba(255,214,70,.45) !important}';
+  style.textContent = '.trainer-target{outline:3px solid #e0a800 !important;outline-offset:2px !important;box-shadow:0 0 0 6px rgba(255,214,70,.45) !important}.trainer-target-preview{outline:3px solid #00a59c !important;outline-offset:3px !important;box-shadow:0 0 0 8px rgba(0,165,156,.38) !important}';
   doc.head.appendChild(style);
   doc.addEventListener('submit', (event) => event.preventDefault(), true);
   doc.addEventListener('click', (event) => {

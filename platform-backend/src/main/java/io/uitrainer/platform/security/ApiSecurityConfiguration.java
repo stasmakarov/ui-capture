@@ -26,6 +26,9 @@ public class ApiSecurityConfiguration {
                     if (context != null && !context.isEmpty() && path.startsWith(context)) {
                         path = path.substring(context.length());
                     }
+                    if (path.startsWith("/api/preview/")) {
+                        return false;
+                    }
                     if (path.startsWith("/api/v1/public/")) {
                         return true;
                     }
