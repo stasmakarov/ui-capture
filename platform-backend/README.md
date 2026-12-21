@@ -66,7 +66,7 @@ docker compose up -d                                        # из корня р
 - `service/`:
   - `LessonPackageReader` проверяет `.lesson.zip` по тому же контракту, что `tools/package/lessonPackage.ts`.
   - `LessonImportService` создаёт черновик или новую версию.
-  - `LessonLifecycleService` ведёт ЖЦ: из черновика можно опубликовать сразу или отправить на проверку; с проверки — публикация или возврат в черновик с комментарием.
+  - `LessonLifecycleService` ведёт ЖЦ: из черновика можно опубликовать сразу или отправить на проверку; с проверки — публикация или возврат в черновик с комментарием. Опубликованный урок можно снять с публикации: статус снова «Черновик», `publishedVersion` сохраняется.
   - `StudioTokenService` выпускает токены и тикеты.
   - `GroupLifecycleService`, `GroupProgressService`, `LessonProgressService` — активация группы, прогресс и отметки по урокам.
 - `api/StudioApiController`: REST `/api/lessons/import`, `/api/studio/exchange`, `/api/studio/whoami`. Работает без сессии и CSRF, вызывающий определяется по Bearer-токену.

@@ -20,7 +20,9 @@ import java.util.UUID;
 /**
  * ЖЦ урока. Основной путь: черновик → опубликован, без проверки.
  * Проверка необязательна: черновик → на проверке → опубликован, либо возврат в черновик с комментарием.
- * Опубликованный урок можно архивировать. Каждый переход пишется в LifecycleTransition.
+ * Опубликованный урок можно снять с публикации (обратно в черновик) или архивировать.
+ * При снятии с публикации {@code publishedVersion} сохраняется, чтобы закреплённые редакции курса
+ * и история попыток продолжали ссылаться на прежнюю версию. Каждый переход пишется в LifecycleTransition.
  */
 @Service
 public class LessonLifecycleService {
@@ -56,7 +58,7 @@ public class LessonLifecycleService {
         return switch (from) {
             case DRAFT -> to == LessonStatus.PUBLISHED || to == LessonStatus.REVIEW;
             case REVIEW -> to == LessonStatus.PUBLISHED || to == LessonStatus.DRAFT;
-            case PUBLISHED -> to == LessonStatus.ARCHIVED;
+            case PUBLISHED -> to == LessonStatus.ARCHIVED || to == LessonStatus.DRAFT;
             case ARCHIVED -> false;
         };
     }
@@ -90,6 +92,7 @@ public class LessonLifecycleService {
         }
         lesson.setStatus(to);
         if (to == LessonStatus.PUBLISHED) lesson.setPublishedVersion(lesson.getCurrentVersion());
+        // PUBLISHED → DRAFT: publishedVersion не очищаем — старые CourseRevisionLesson и попытки остаются валидными.
 
         LifecycleTransition transition = dataManager.create(LifecycleTransition.class);
         transition.setLesson(lesson);
@@ -169,6 +172,9 @@ public class LessonLifecycleService {
         }
         if (from == LessonStatus.PUBLISHED && to == LessonStatus.ARCHIVED) {
             return reviewer || trainerAuthor ? null : "Архивировать может проверяющий или автор";
+        }
+        if (from == LessonStatus.PUBLISHED && to == LessonStatus.DRAFT) {
+            return trainerAuthor ? null : "Снять урок с публикации может администратор, автор или соавтор курса";
         }
         return "Переход недоступен";
     }
