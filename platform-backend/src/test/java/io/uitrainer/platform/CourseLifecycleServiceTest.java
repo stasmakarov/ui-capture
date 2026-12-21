@@ -6,14 +6,17 @@ import io.jmix.core.security.SystemAuthenticator;
 import io.uitrainer.platform.app.DemoDataInitializer;
 import io.uitrainer.platform.entity.Course;
 import io.uitrainer.platform.entity.CourseRevision;
+import io.uitrainer.platform.entity.CourseRevisionLesson;
 import io.uitrainer.platform.entity.CourseRevisionStatus;
 import io.uitrainer.platform.entity.CourseStatus;
 import io.uitrainer.platform.entity.GroupAccessMode;
 import io.uitrainer.platform.entity.GroupCourse;
 import io.uitrainer.platform.entity.GroupStatus;
+import io.uitrainer.platform.entity.Lesson;
 import io.uitrainer.platform.entity.LessonStatus;
 import io.uitrainer.platform.entity.StudyGroup;
 import io.uitrainer.platform.entity.User;
+import io.uitrainer.platform.service.CoursePublishPlan;
 import io.uitrainer.platform.service.ConflictException;
 import io.uitrainer.platform.service.CourseLifecycleService;
 import io.uitrainer.platform.service.CourseRevisionService;
@@ -124,6 +127,129 @@ class CourseLifecycleServiceTest {
     }
 
     @Test
+    void publishWithPartialDraftSelectionPublishesOnlyChosenLessons() {
+        Course course = course("Частичная публикация черновиков");
+        UUID first = draftLesson(course, "sel-a");
+        UUID second = draftLesson(course, "sel-b");
+        CoursePublishPlan plan = auth.withUser("trainer", () -> lifecycle.publishPlan(reload(course.getId())));
+        assertThat(plan.draftLessons()).extracting(CoursePublishPlan.LessonItem::id).containsExactlyInAnyOrder(first, second);
+        assertThat(plan.needsConfirmationDialog()).isTrue();
+
+        Course published = auth.withUser("trainer", () -> lifecycle.publish(reload(course.getId()), List.of(first), List.of()));
+        assertThat(published.getStatus()).isEqualTo(CourseStatus.PUBLISHED);
+        assertThat(lesson(first).getStatus()).isEqualTo(LessonStatus.PUBLISHED);
+        assertThat(lesson(second).getStatus()).isEqualTo(LessonStatus.DRAFT);
+        CourseRevision latest = revisions.latestPublished(course.getId());
+        assertThat(revisions.lessonCount(latest.getId())).isEqualTo(1);
+        assertThat(revisionLessonIds(latest.getId())).containsExactly(first);
+    }
+
+    @Test
+    void publishRequiresExplicitConfirmationForNewerLessonVersion() {
+        Course course = course("Новая версия урока");
+        String externalId = TestPackages.uniqueId("ver-a");
+        UUID lessonId = auth.withUser("trainer", () -> {
+            UUID id = importService.importPackage(TestPackages.validZip(externalId, "Версия 1"), course.getId(), "test")
+                    .lesson().getId();
+            lessonLifecycle.transition(id, LessonStatus.PUBLISHED, null);
+            return id;
+        });
+        auth.withUser("trainer", () -> lifecycle.publish(reload(course.getId())));
+        CourseRevision first = revisions.latestPublished(course.getId());
+        UUID publishedV1 = lesson(lessonId).getPublishedVersion().getId();
+
+        auth.withUser("trainer", () -> importService.importPackage(TestPackages.validZip(externalId, "Версия 2"), course.getId(), "test"));
+        assertThat(lifecycle.publishPlan(reload(course.getId())).newerVersions())
+                .extracting(CoursePublishPlan.LessonItem::id)
+                .containsExactly(lessonId);
+        assertThat(lifecycle.canPublishUpdate(reload(course.getId()))).isTrue();
+
+        assertThatThrownBy(() -> auth.withUser("trainer", () -> lifecycle.publishUpdate(reload(course.getId()), List.of(), List.of())))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("совпадают");
+        assertThat(lesson(lessonId).getPublishedVersion().getId()).isEqualTo(publishedV1);
+        assertThat(revisions.latestPublished(course.getId()).getId()).isEqualTo(first.getId());
+
+        auth.withUser("trainer", () -> lifecycle.publishUpdate(reload(course.getId()), List.of(), List.of(lessonId)));
+        Lesson updated = lesson(lessonId);
+        assertThat(updated.getPublishedVersion().getVersionNo()).isEqualTo(2);
+        CourseRevision second = revisions.latestPublished(course.getId());
+        assertThat(second.getRevisionNumber()).isEqualTo(first.getRevisionNumber() + 1);
+        assertThat(revisionVersionIds(second.getId())).containsExactly(updated.getPublishedVersion().getId());
+        assertThat(revisionVersionIds(first.getId())).containsExactly(publishedV1);
+    }
+
+    @Test
+    void publishSkipsReviewAndLessonsWithoutPackage() {
+        Course course = course("Пропуск проверки и пустых");
+        UUID publishedId = publishLesson(course, "skip-pub");
+        UUID reviewId = draftLesson(course, "skip-rev");
+        auth.withUser("trainer", () -> lessonLifecycle.transition(reviewId, LessonStatus.REVIEW, null));
+        UUID emptyId = emptyLesson(course, "skip-empty");
+
+        CoursePublishPlan plan = auth.withUser("trainer", () -> lifecycle.publishPlan(reload(course.getId())));
+        assertThat(plan.skippedInReview()).extracting(CoursePublishPlan.LessonItem::id).containsExactly(reviewId);
+        assertThat(plan.skippedWithoutPackage()).extracting(CoursePublishPlan.LessonItem::id).containsExactly(emptyId);
+        assertThat(plan.draftLessons()).isEmpty();
+
+        Course published = auth.withUser("trainer", () -> lifecycle.publish(
+                reload(course.getId()), List.of(reviewId, emptyId), List.of()));
+        assertThat(published.getStatus()).isEqualTo(CourseStatus.PUBLISHED);
+        assertThat(lesson(reviewId).getStatus()).isEqualTo(LessonStatus.REVIEW);
+        assertThat(lesson(emptyId).getStatus()).isEqualTo(LessonStatus.DRAFT);
+        assertThat(lesson(publishedId).getStatus()).isEqualTo(LessonStatus.PUBLISHED);
+        assertThat(revisions.lessonCount(revisions.latestPublished(course.getId()).getId())).isEqualTo(1);
+    }
+
+    @Test
+    void publishFailsWhenNoPublishedLessonsRemainAndRollsBack() {
+        Course course = course("Ноль опубликованных");
+        UUID draftId = draftLesson(course, "zero-draft");
+        UUID emptyId = emptyLesson(course, "zero-empty");
+
+        assertThatThrownBy(() -> auth.withUser("trainer", () -> lifecycle.publish(reload(course.getId()), List.of(), List.of())))
+                .isInstanceOf(ValidationException.class)
+                .hasMessage(CourseLifecycleService.PUBLISH_NEEDS_LESSON);
+        assertThat(reload(course.getId()).getStatus()).isEqualTo(CourseStatus.DRAFT);
+        assertThat(lesson(draftId).getStatus()).isEqualTo(LessonStatus.DRAFT);
+        assertThat(lesson(emptyId).getStatus()).isEqualTo(LessonStatus.DRAFT);
+        assertThat(revisions.latestPublished(course.getId())).isNull();
+    }
+
+    @Test
+    void publishUpdatePublishesSelectedDraftsAndKeepsUnselected() {
+        Course course = course("Обновление с черновиком");
+        UUID first = publishLesson(course, "upd-keep");
+        auth.withUser("trainer", () -> lifecycle.publish(reload(course.getId())));
+        UUID draftId = draftLesson(course, "upd-new");
+        assertThat(lifecycle.canPublishUpdate(reload(course.getId()))).isTrue();
+
+        auth.withUser("trainer", () -> lifecycle.publishUpdate(reload(course.getId()), List.of(draftId), List.of()));
+        assertThat(lesson(draftId).getStatus()).isEqualTo(LessonStatus.PUBLISHED);
+        CourseRevision latest = revisions.latestPublished(course.getId());
+        assertThat(revisions.lessonCount(latest.getId())).isEqualTo(2);
+        assertThat(revisionLessonIds(latest.getId())).containsExactlyInAnyOrder(first, draftId);
+        assertThat(lifecycle.canPublishUpdate(reload(course.getId()))).isFalse();
+    }
+
+    @Test
+    void unpublishKeepsLessonStatusesAndPinnedGroup() throws Exception {
+        Course course = publicCourse("Мягкое снятие курса");
+        UUID lessonId = publishLesson(course, "soft-a");
+        auth.withUser("trainer", () -> lifecycle.publish(reload(course.getId())));
+        StudyGroup group = assign(reload(course.getId()));
+        GroupCourse line = groupCourse(group, course);
+
+        Course draft = auth.withUser("trainer", () -> lifecycle.unpublish(reload(course.getId())));
+        assertThat(draft.getStatus()).isEqualTo(CourseStatus.DRAFT);
+        assertThat(lesson(lessonId).getStatus()).isEqualTo(LessonStatus.PUBLISHED);
+        assertThat(lesson(lessonId).getPublishedVersion()).isNotNull();
+        assertThat(groupCourse(group, course).getCourseRevision().getId())
+                .isEqualTo(line.getCourseRevision().getId());
+        assertThat(revisions.resolveEffectiveLessons(groupCourse(group, course))).isNotEmpty();
+    }
+
+    @Test
     void archiveIsReadOnlyAndRestoreReturnsDraft() {
         Course course = course("Архив курса");
         publishLesson(course, "arc-c");
@@ -199,6 +325,53 @@ class CourseLifecycleServiceTest {
             lessonLifecycle.transition(id, LessonStatus.PUBLISHED, null);
             return id;
         });
+    }
+
+    private UUID draftLesson(Course course, String prefix) {
+        return auth.withUser("trainer", () -> importService.importPackage(
+                TestPackages.validZip(TestPackages.uniqueId(prefix), prefix), course.getId(), "test").lesson().getId());
+    }
+
+    private UUID emptyLesson(Course course, String prefix) {
+        return auth.withUser("trainer", () -> {
+            Lesson lesson = dataManager.create(Lesson.class);
+            lesson.setExternalId(TestPackages.uniqueId(prefix));
+            lesson.setTitle(prefix);
+            lesson.setAuthor(user("trainer"));
+            lesson.setCourse(course);
+            lesson.setStatus(LessonStatus.DRAFT);
+            lesson.setSortOrder(99);
+            return dataManager.save(lesson).getId();
+        });
+    }
+
+    private Lesson lesson(UUID id) {
+        return dataManager.unconstrained().load(Lesson.class).id(id)
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE)
+                        .add("publishedVersion", FetchPlan.BASE)
+                        .add("currentVersion", FetchPlan.BASE))
+                .one();
+    }
+
+    private List<UUID> revisionLessonIds(UUID revisionId) {
+        return revisionLessons(revisionId).stream()
+                .map(row -> row.getLessonVersion().getLesson().getId())
+                .toList();
+    }
+
+    private List<UUID> revisionVersionIds(UUID revisionId) {
+        return revisionLessons(revisionId).stream()
+                .map(row -> row.getLessonVersion().getId())
+                .toList();
+    }
+
+    private List<CourseRevisionLesson> revisionLessons(UUID revisionId) {
+        return dataManager.unconstrained().load(CourseRevisionLesson.class)
+                .query("select l from uic_CourseRevisionLesson l where l.courseRevision.id = :r order by l.sortOrder")
+                .parameter("r", revisionId)
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE)
+                        .add("lessonVersion", vp -> vp.addFetchPlan(FetchPlan.BASE).add("lesson", FetchPlan.BASE)))
+                .list();
     }
 
     private StudyGroup assign(Course course) {

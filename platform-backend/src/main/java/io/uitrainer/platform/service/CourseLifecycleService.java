@@ -8,18 +8,25 @@ import io.uitrainer.platform.entity.CourseRevisionLesson;
 import io.uitrainer.platform.entity.CourseStatus;
 import io.uitrainer.platform.entity.Lesson;
 import io.uitrainer.platform.entity.LessonStatus;
+import io.uitrainer.platform.entity.LessonVersion;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * Жизненный цикл курса: черновик → опубликован → архив.
  * Публикация курса снимает редакцию из текущих опубликованных уроков, если состав изменился.
+ * По выбору автора вместе с курсом можно опубликовать черновики и подтвердить новые версии уроков.
  */
 @Service
 public class CourseLifecycleService {
@@ -33,13 +40,16 @@ public class CourseLifecycleService {
     private final DataManager dataManager;
     private final CourseAccessService courseAccess;
     private final CourseRevisionService courseRevisions;
+    private final LessonLifecycleService lessonLifecycle;
     private final CurrentUserAccess access;
 
     public CourseLifecycleService(DataManager dataManager, CourseAccessService courseAccess,
-                                  CourseRevisionService courseRevisions, CurrentUserAccess access) {
+                                  CourseRevisionService courseRevisions, LessonLifecycleService lessonLifecycle,
+                                  CurrentUserAccess access) {
         this.dataManager = dataManager;
         this.courseAccess = courseAccess;
         this.courseRevisions = courseRevisions;
+        this.lessonLifecycle = lessonLifecycle;
         this.access = access;
     }
 
@@ -76,12 +86,54 @@ public class CourseLifecycleService {
         return !current.equals(revisionSnaps(latest.getId()));
     }
 
+    public boolean canPublishUpdate(Course course) {
+        Course loaded = load(course);
+        if (loaded == null || loaded.getId() == null || loaded.getStatus() != CourseStatus.PUBLISHED) {
+            return false;
+        }
+        return hasUnpublishedLessonChanges(loaded) || publishPlan(loaded).hasPublishableLessonWork();
+    }
+
+    public CoursePublishPlan publishPlan(Course course) {
+        Course loaded = load(course);
+        if (loaded == null || loaded.getId() == null) {
+            return new CoursePublishPlan(List.of(), List.of(), List.of(), List.of());
+        }
+        List<CoursePublishPlan.LessonItem> drafts = new ArrayList<>();
+        List<CoursePublishPlan.LessonItem> newer = new ArrayList<>();
+        List<CoursePublishPlan.LessonItem> noPackage = new ArrayList<>();
+        List<CoursePublishPlan.LessonItem> review = new ArrayList<>();
+        for (Lesson lesson : courseLessons(loaded.getId())) {
+            CoursePublishPlan.LessonItem item = toItem(lesson);
+            if (lesson.getStatus() == LessonStatus.REVIEW) {
+                review.add(item);
+                continue;
+            }
+            if (lesson.getCurrentVersion() == null) {
+                noPackage.add(item);
+                continue;
+            }
+            if (lesson.getStatus() == LessonStatus.DRAFT) {
+                drafts.add(item);
+            } else if (hasNewerUnpublishedVersion(lesson)) {
+                newer.add(item);
+            }
+        }
+        return new CoursePublishPlan(List.copyOf(drafts), List.copyOf(newer), List.copyOf(noPackage), List.copyOf(review));
+    }
+
     @Transactional
     public Course publish(Course course) {
+        return publish(course, List.of(), List.of());
+    }
+
+    @Transactional
+    public Course publish(Course course, Collection<UUID> draftLessonIds, Collection<UUID> newerVersionLessonIds) {
         Course loaded = requireEditable(course);
         if (loaded.getStatus() != CourseStatus.DRAFT) {
             throw new ConflictException("Опубликовать можно только курс в статусе «Черновик»");
         }
+        applyLessonSelections(loaded, draftLessonIds, newerVersionLessonIds);
         requirePublishedLesson(loaded);
         snapshotIfNeeded(loaded);
         loaded.setStatus(CourseStatus.PUBLISHED);
@@ -90,10 +142,16 @@ public class CourseLifecycleService {
 
     @Transactional
     public Course publishUpdate(Course course) {
+        return publishUpdate(course, List.of(), List.of());
+    }
+
+    @Transactional
+    public Course publishUpdate(Course course, Collection<UUID> draftLessonIds, Collection<UUID> newerVersionLessonIds) {
         Course loaded = requireEditable(course);
         if (loaded.getStatus() != CourseStatus.PUBLISHED) {
             throw new ConflictException("Обновление можно опубликовать только у опубликованного курса");
         }
+        applyLessonSelections(loaded, draftLessonIds, newerVersionLessonIds);
         requirePublishedLesson(loaded);
         if (!hasUnpublishedLessonChanges(loaded)) {
             throw new ConflictException("Опубликованные уроки совпадают с последней редакцией");
@@ -130,6 +188,42 @@ public class CourseLifecycleService {
         }
         loaded.setStatus(CourseStatus.DRAFT);
         return saveLifecycle(loaded);
+    }
+
+    private void applyLessonSelections(Course course, Collection<UUID> draftLessonIds,
+                                       Collection<UUID> newerVersionLessonIds) {
+        Map<UUID, Lesson> byId = new LinkedHashMap<>();
+        for (Lesson lesson : courseLessons(course.getId())) {
+            byId.put(lesson.getId(), lesson);
+        }
+        for (UUID lessonId : ids(draftLessonIds)) {
+            Lesson lesson = requireCourseLesson(byId, lessonId);
+            if (lesson.getStatus() == LessonStatus.REVIEW || lesson.getCurrentVersion() == null) {
+                continue;
+            }
+            if (lesson.getStatus() != LessonStatus.DRAFT) {
+                continue;
+            }
+            lessonLifecycle.transition(lessonId, LessonStatus.PUBLISHED, null);
+        }
+        for (UUID lessonId : ids(newerVersionLessonIds)) {
+            Lesson lesson = requireCourseLesson(byId, lessonId);
+            if (lesson.getStatus() == LessonStatus.REVIEW || lesson.getCurrentVersion() == null) {
+                continue;
+            }
+            if (!hasNewerUnpublishedVersion(lesson)) {
+                continue;
+            }
+            lessonLifecycle.publishCurrentVersion(lessonId);
+        }
+    }
+
+    private Lesson requireCourseLesson(Map<UUID, Lesson> byId, UUID lessonId) {
+        Lesson lesson = lessonId == null ? null : byId.get(lessonId);
+        if (lesson == null) {
+            throw new ValidationException("Выбранный урок не принадлежит этому курсу");
+        }
+        return lesson;
     }
 
     private void snapshotIfNeeded(Course course) {
@@ -185,6 +279,18 @@ public class CourseLifecycleService {
                 .one();
     }
 
+    private List<Lesson> courseLessons(UUID courseId) {
+        return dataManager.unconstrained().load(Lesson.class)
+                .query("select l from uic_Lesson l where l.course.id = :c order by l.sortOrder, l.createdDate")
+                .parameter("c", courseId)
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE)
+                        .add("currentVersion", FetchPlan.BASE)
+                        .add("publishedVersion", FetchPlan.BASE)
+                        .add("author", FetchPlan.BASE)
+                        .add("course", FetchPlan.BASE))
+                .list();
+    }
+
     private List<LessonSnap> publishedLessonSnaps(UUID courseId) {
         List<Lesson> lessons = dataManager.unconstrained().load(Lesson.class)
                 .query("select l from uic_Lesson l where l.course.id = :c and l.status = :st "
@@ -226,6 +332,40 @@ public class CourseLifecycleService {
         }
         snaps.sort(Comparator.comparingInt(LessonSnap::sortOrder).thenComparing(LessonSnap::lessonId));
         return snaps;
+    }
+
+    static boolean hasNewerUnpublishedVersion(Lesson lesson) {
+        if (lesson == null || lesson.getStatus() != LessonStatus.PUBLISHED) {
+            return false;
+        }
+        LessonVersion current = lesson.getCurrentVersion();
+        LessonVersion published = lesson.getPublishedVersion();
+        if (current == null || published == null) {
+            return false;
+        }
+        if (current.getVersionNo() != null && published.getVersionNo() != null) {
+            return current.getVersionNo() > published.getVersionNo();
+        }
+        return current.getId() != null && !current.getId().equals(published.getId());
+    }
+
+    private static CoursePublishPlan.LessonItem toItem(Lesson lesson) {
+        Integer currentNo = lesson.getCurrentVersion() == null ? null : lesson.getCurrentVersion().getVersionNo();
+        Integer publishedNo = lesson.getPublishedVersion() == null ? null : lesson.getPublishedVersion().getVersionNo();
+        return new CoursePublishPlan.LessonItem(lesson.getId(), lesson.getTitle(), currentNo, publishedNo);
+    }
+
+    private static Set<UUID> ids(Collection<UUID> values) {
+        if (values == null || values.isEmpty()) {
+            return Set.of();
+        }
+        Set<UUID> result = new LinkedHashSet<>();
+        for (UUID id : values) {
+            if (id != null) {
+                result.add(id);
+            }
+        }
+        return result;
     }
 
     private record LessonSnap(UUID lessonId, UUID versionId, int sortOrder) {
