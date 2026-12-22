@@ -630,7 +630,7 @@ function FitFrame({
     const node = ref.current;
     if (!node) return;
     const apply = () => {
-      const available = Math.max(0, node.clientWidth - (fillWidth ? 0 : 8));
+      const available = Math.max(0, Math.floor(node.clientWidth) - (fillWidth ? 0 : 8));
       const next = fillWidth
         ? Math.max(0.2, available / width)
         : Math.min(1, Math.max(0.2, available / width));
@@ -643,7 +643,7 @@ function FitFrame({
   }, [fillWidth, width]);
   return (
     <div className={fillWidth ? 'stage-wrap stage-wrap-fill' : 'stage-wrap'} ref={ref}>
-      <div className="scaler" style={{ width: width * scale, height: height * scale }}>
+      <div className="scaler" style={{ width: fillWidth ? Math.floor(width * scale) : width * scale, height: height * scale }}>
         <div className="scaled" style={{ transform: `scale(${scale})`, width, height }}>{children}</div>
       </div>
     </div>
