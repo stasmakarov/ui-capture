@@ -645,6 +645,83 @@ body:has(.studio-gate) {
   color: var(--fx-text);
 }
 
+.browser-pick {
+  display: grid;
+  gap: 8px;
+}
+
+.browser-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--fx-border);
+  border-radius: var(--fx-radius-s);
+  background: #fff;
+  cursor: pointer;
+  color: var(--fx-text);
+  font-weight: 500;
+}
+
+.browser-card.selected {
+  border-color: var(--fx-accent);
+  background: var(--fx-accent-soft);
+  box-shadow: var(--fx-accent-glow);
+}
+
+.browser-card.unavailable {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.browser-card strong {
+  display: block;
+  font-size: 15px;
+}
+
+.browser-card .hint {
+  margin-top: 2px;
+}
+
+.browser-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.tab-pick {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+.tab-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  border: 1px solid var(--fx-border);
+  border-radius: var(--fx-radius-s);
+  background: #fff;
+  color: var(--fx-text);
+}
+
+.tab-card.selected {
+  border-color: var(--fx-accent);
+  background: var(--fx-accent-soft);
+}
+
+.tab-card span {
+  color: var(--fx-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .studio input:focus,
 .studio select:focus,
 .studio textarea:focus,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { detectBrowsers, gostBrowserHint, resolveBrowserLaunch, resolveHeadlessLaunch, resolveRecordingRequest, settingsFromSaved } from './browsers.ts'
+import { detectBrowsers, gostBrowserHint, resolveBrowserLaunch, resolveHeadlessLaunch, resolveRecordingRequest, settingsFromSaved, windowsBrowserPaths } from './browsers.ts'
+import type { WindowsRegistry } from './windowsRegistry.ts'
 
 describe('detectBrowsers', () => {
   it('находит Chrome и Яндекс Браузер по путям в /Applications', () => {
@@ -91,8 +92,79 @@ describe('resolveRecordingRequest', () => {
 })
 
 describe('gostBrowserHint', () => {
-  it('объясняет выбор Яндекс Браузера простыми словами', () => {
-    expect(gostBrowserHint).toContain('российские сертификаты ГОСТ')
+  it('объясняет выбор Chromium-Gost и Яндекс Браузера простыми словами', () => {
+    expect(gostBrowserHint).toContain('ГОСТ')
+    expect(gostBrowserHint).toContain('Chromium-Gost')
     expect(gostBrowserHint).toContain('Яндекс Браузер')
+  })
+})
+
+describe('обнаружение браузеров Windows', () => {
+  const env = {
+    LOCALAPPDATA: 'C:\\Users\\teacher\\AppData\\Local',
+    ProgramFiles: 'C:\\Program Files',
+    'ProgramFiles(x86)': 'C:\\Program Files (x86)',
+  }
+  const paths = windowsBrowserPaths(env, 'C:\\Users\\teacher')
+
+  function detect(present: Iterable<string>, registry: WindowsRegistry | null = null) {
+    const files = new Set(present)
+    return detectBrowsers({
+      exists: (file) => files.has(file),
+      chromiumReady: () => true,
+      platform: 'win32',
+      env,
+      homedir: 'C:\\Users\\teacher',
+      registry,
+    })
+  }
+
+  it('находит Chromium-Gost, Яндекс Браузер и Chrome в стандартных папках', () => {
+    const options = detect([
+      paths.gost[0]!,
+      paths.yandex[0]!,
+      paths.chrome[0]!,
+    ])
+    expect(options.find((item) => item.id === 'chromium-gost')).toMatchObject({ available: true, executablePath: paths.gost[0], gostSuitable: true })
+    expect(options.find((item) => item.id === 'yandex')).toMatchObject({ available: true, executablePath: paths.yandex[0], gostSuitable: true })
+    expect(options.find((item) => item.id === 'chrome')).toMatchObject({ available: true, executablePath: paths.chrome[0] })
+  })
+
+  it('находит корпоративный Яндекс Браузер', () => {
+    const corp = paths.yandex.find((item) => item.includes('YandexBrowserCorp'))
+    expect(corp).toBeTruthy()
+    const options = detect([corp!])
+    expect(options.find((item) => item.id === 'yandex')?.executablePath).toBe(corp)
+  })
+
+  it('берёт путь из реестра, если файла нет в стандартной папке', () => {
+    const gost = 'D:\\Apps\\Chromium-Gost\\Application\\chrome.exe'
+    const yandex = 'D:\\Corp\\YandexBrowserCorp\\Application\\browser.exe'
+    const chrome = 'D:\\Chrome\\Application\\chrome.exe'
+    const registry: WindowsRegistry = {
+      readValue(key, name) {
+        if (key.endsWith('App Paths\\chrome.exe') && name === '') return gost
+        if (key.endsWith('\\Uninstall\\YandexCorp') && name === 'DisplayName') return 'Яндекс Браузер для организаций'
+        if (key.endsWith('\\Uninstall\\YandexCorp') && name === 'DisplayIcon') return `"${yandex}",0`
+        if (key.endsWith('\\Uninstall\\GoogleChrome') && name === 'DisplayName') return 'Google Chrome'
+        if (key.endsWith('\\Uninstall\\GoogleChrome') && name === 'InstallLocation') return 'D:\\Chrome\\Application'
+        return null
+      },
+      listSubkeys(key) {
+        if (key.endsWith('\\Uninstall')) return ['YandexCorp', 'GoogleChrome']
+        return []
+      },
+    }
+    const options = detect([gost, yandex, chrome], registry)
+    expect(options.find((item) => item.id === 'chromium-gost')?.executablePath).toBe(gost)
+    expect(options.find((item) => item.id === 'yandex')?.executablePath).toBe(yandex)
+    expect(options.find((item) => item.id === 'chrome')?.executablePath).toBe(chrome)
+  })
+
+  it('для chromium-gost не принимает чужой путь из запроса', () => {
+    const options = detect([paths.gost[2]!])
+    const saved = { browser: 'chromium' as const, executablePath: '', autoRenderMatchThreshold: 85, persistentProfile: true }
+    expect(resolveRecordingRequest({ browser: 'chromium-gost' }, saved, options).browser).toBe('chromium-gost')
+    expect(() => resolveRecordingRequest({ browser: 'chromium-gost', executablePath: 'C:\\evil.exe' }, saved, options)).toThrow(/нельзя передать/)
   })
 })

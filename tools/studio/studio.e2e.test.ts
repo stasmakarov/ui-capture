@@ -51,7 +51,7 @@ describe('студия', () => {
     await writeFile(path.join(siteDir, 'index.html'), `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><link rel="stylesheet" href="app.css"><title>Поиск</title></head><body>
       <img src="mark.svg" alt="метка"><h1>Поиск извещения</h1>
       <form action="results.html"><input id="q" name="q"><button type="submit">Найти</button></form>
-      <script>if (location.search.includes('drive=1')) setTimeout(() => { document.querySelector('#q').value = '0123456789'; document.querySelector('button').click() }, 2500)</script>
+      <script>if (location.search.includes('drive=1')) setTimeout(() => { document.querySelector('#q').value = '0123456789'; document.querySelector('button').click() }, 8000)</script>
     </body></html>`)
     await writeFile(path.join(siteDir, 'results.html'), `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><link rel="stylesheet" href="app.css"><title>Карточка</title></head><body>
       <h1 id="card">Карточка</h1><button id="tab-docs" type="button">Документы</button><div id="panel">Общие</div>
@@ -74,10 +74,9 @@ describe('студия', () => {
       await page.screenshot({ path: path.join(shots, '00-home-disconnected.png') })
       await page.getByRole('button', { name: 'Новый урок' }).click()
       await page.waitForFunction(() => {
-        const select = document.querySelector('select[name="browser"]')
-        return !!select && Array.from((select as HTMLSelectElement).options).some((option) => option.textContent?.includes('Встроенный Chromium'))
+        return !!document.querySelector('input[name="browser"][value="chromium"]')
       })
-      await page.getByText('Если сайт не открывается из-за сертификата (российские сертификаты ГОСТ), выберите Яндекс Браузер.').waitFor()
+      await page.getByText('Для порталов с сертификатами ГОСТ и электронной подписью выберите Chromium-Gost или Яндекс Браузер.').waitFor()
       await page.screenshot({ path: path.join(shots, '01-mic-permission.png') })
       await page.getByRole('button', { name: 'Разрешить микрофон' }).click()
       const micSelect = page.locator('select[name="mic"]')
@@ -91,7 +90,7 @@ describe('студия', () => {
       })
       await page.locator('input[name="url"]').fill(`${site.url}/index.html?drive=1`)
       await page.locator('input[name="lessonName"]').fill('Найти извещение')
-      await page.locator('select[name="browser"]').selectOption('chromium')
+      await page.locator('input[name="browser"][value="chromium"]').check()
       await page.screenshot({ path: path.join(shots, '01-new-lesson.png') })
       await page.getByRole('button', { name: /Установить распознавание речи/ }).click()
       await page.getByRole('button', { name: /Загрузка \d+%/ }).waitFor()
@@ -111,7 +110,8 @@ describe('студия', () => {
       }
       await page.locator('input[name="url"]').fill(`${site.url}/index.html?drive=1`)
       await page.locator('input[name="lessonName"]').fill('Найти извещение')
-      await page.getByRole('checkbox', { name: 'Пауза перед записью (для входа в систему)' }).uncheck()
+      await page.getByRole('button', { name: 'Открыть браузер' }).click()
+      await page.getByRole('option').first().waitFor({ timeout: 30000 })
       await page.getByRole('button', { name: 'Начать запись' }).click()
       await page.getByRole('heading', { name: 'Запись' }).waitFor({ timeout: 30000 })
       await page.getByText('Найти').first().waitFor({ timeout: 20000 })

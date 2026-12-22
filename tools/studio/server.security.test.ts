@@ -106,6 +106,8 @@ describe('локальный сервер студии', () => {
       ['POST', 'api/lessons/demo/publish'],
       ['POST', 'api/platform/link'],
       ['POST', 'api/record/start'],
+      ['POST', 'api/record/begin'],
+      ['POST', 'api/record/stop'],
       ['POST', 'api/record/recoveries/demo/restore'],
       ['DELETE', 'api/record/recoveries/demo'],
     ] as const
@@ -167,6 +169,31 @@ describe('локальный сервер студии', () => {
     })
     expect(evilBrowser.status).toBe(400)
     expect(await readFile(savedSettings, 'utf8')).not.toContain(EVIL_PATH)
+
+    const evilGost = await fetch(`${base}api/record/start`, {
+      method: 'POST',
+      headers: { 'X-Studio-Secret': secret, Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: '', browser: 'chromium-gost', executablePath: EVIL_PATH }),
+    })
+    expect(evilGost.status).toBe(400)
+    expect(await evilGost.text()).toContain('нельзя передать')
+    expect(await readFile(savedSettings, 'utf8')).not.toContain(EVIL_PATH)
+
+    const evilBegin = await fetch(`${base}api/record/begin`, {
+      method: 'POST',
+      headers: { 'X-Studio-Secret': secret, Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tabId: 'tab-1', executablePath: EVIL_PATH }),
+    })
+    expect(evilBegin.status).toBe(400)
+    expect(await evilBegin.text()).toContain('нельзя передать')
+
+    const evilBeginProfile = await fetch(`${base}api/record/begin`, {
+      method: 'POST',
+      headers: { 'X-Studio-Secret': secret, Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tabId: 'tab-1', profilePath: EVIL_PATH }),
+    })
+    expect(evilBeginProfile.status).toBe(400)
+    expect(await evilBeginProfile.text()).toContain('профил')
 
     const dotfile = await fetch(`${base}lessons/.studio-platform.json`)
     expect(dotfile.status).toBe(404)

@@ -11,13 +11,13 @@ export function explainOpenError(error: unknown, url: string): string {
     lines.push(
       'Сайт не открылся из-за сертификата (российские сертификаты ГОСТ). Встроенный Chromium их не понимает.',
       gostBrowserHint,
-      'В студии откройте «Браузер для записи», выберите Яндекс Браузер и начните запись снова.',
+      'В студии откройте «Какой браузер открыть», выберите Chromium-Gost или Яндекс Браузер и откройте браузер снова.',
       'Из терминала:',
       '  npx uitrainer <url> --channel chrome',
       '  npx uitrainer <url> --executable-path "/Applications/Yandex.app/Contents/MacOS/Yandex"',
     );
   } else {
-    lines.push('Проверьте адрес и сеть. Если сайт не открывается из-за сертификата, в студии выберите Яндекс Браузер в списке «Браузер для записи».');
+    lines.push('Проверьте адрес и сеть. Если сайт не открывается из-за сертификата, в студии выберите Chromium-Gost или Яндекс Браузер.');
   }
   return lines.join('\n');
 }

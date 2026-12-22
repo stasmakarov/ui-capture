@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('uitrainerDesktop', {
   isDesktop: true,
   getConfig: () => ipcRenderer.invoke('desktop:getConfig'),
   pickDataDir: () => ipcRenderer.invoke('desktop:pickDataDir'),
+  pickBrowserExe: () => ipcRenderer.invoke('desktop:pickBrowserExe'),
   saveSettings: (payload: { dataDir: string; port: number; migrate: 'move' | 'switch' | null }) =>
     ipcRenderer.invoke('desktop:saveSettings', payload),
   checkUpdates: () => ipcRenderer.invoke('desktop:checkUpdates'),

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Lesson } from '../../shared/lesson.ts'
 import { recordingElapsedMs } from '../../shared/recordingTime.ts'
-import { normalizeStartUrl } from '../../shared/startUrl.ts'
+import { normalizeStartUrl, normalizeStudioStartUrl } from '../../shared/startUrl.ts'
 import { mergeAutoNarrationBaseline, pendingForLesson } from '../../shared/transcribeUi.ts'
 import { sliceRecording, type StepMark } from './sliceAudio.ts'
 import { downloadLabel } from '../../tools/studio/downloadProgress.ts'
@@ -65,8 +65,9 @@ type Whisper = {
   error: string
   modelBytes: number
 }
-type BrowserChoice = 'chromium' | 'chrome' | 'yandex' | 'custom'
-type BrowserOption = { id: BrowserChoice; label: string; available: boolean }
+type BrowserChoice = 'chromium' | 'chrome' | 'yandex' | 'chromium-gost' | 'custom'
+type BrowserOption = { id: BrowserChoice; label: string; available: boolean; gostSuitable?: boolean }
+type RecordingTab = { id: string; title: string; url: string }
 type ChromiumStatus = { phase: 'idle' | 'installing' | 'ready' | 'error'; installed: boolean; error: string }
 type BrowsersPayload = { options: BrowserOption[]; hint: string; chromium: ChromiumStatus }
 
@@ -81,7 +82,7 @@ function ruCount(count: number, one: string, few: string, many: string): string 
 
 const MIC_KEY = 'uitrainer-mic'
 const MIC_READY = 'uitrainer-mic-ready'
-const GOST_HINT = 'Если сайт не открывается из-за сертификата (российские сертификаты ГОСТ), выберите Яндекс Браузер.'
+const GOST_HINT = 'Для порталов с сертификатами ГОСТ и электронной подписью выберите Chromium-Gost или Яндекс Браузер.'
 
 export function StudioApp() {
   const [view, setView] = useState<View>('catalog')
@@ -619,7 +620,7 @@ export function StudioApp() {
                 onWhisper={setWhisper}
                 onStarted={(next) => {
                   setDraft(next)
-                  setRecordingWait(next.waitForStart)
+                  setRecordingWait(true)
                   setError(null)
                   setRecordingKey((value) => value + 1)
                   setView('recording')
@@ -1046,7 +1047,7 @@ function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, select
   onPublish: (id: string) => void
   transcribe: Record<string, Record<string, StepTranscribeState>>
 }) {
-  const systemBrowser = browsers?.options.find((item) => (item.id === 'chrome' || item.id === 'yandex') && item.available)
+  const systemBrowser = browsers?.options.find((item) => (item.id === 'chrome' || item.id === 'yandex' || item.id === 'chromium-gost') && item.available)
   const noBrowser = browsers != null && !browsers.chromium.installed && !systemBrowser
   return (
     <section>
@@ -1187,8 +1188,8 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
   const [level, setLevel] = useState(0)
   const [busy, setBusy] = useState(false)
   const [startError, setStartError] = useState('')
-  const [waitForStart, setWaitForStart] = useState(true)
   const [persistentProfile, setPersistentProfile] = useState(false)
+  const desktop = window.uitrainerDesktop
   const [profileBusy, setProfileBusy] = useState(false)
   const [profileNote, setProfileNote] = useState('')
   const startErrorRef = useRef<HTMLParagraphElement | null>(null)
@@ -1226,7 +1227,7 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
       }
       setBrowser(settings.browser)
       setCustomPath(settings.executablePath)
-      setPersistentProfile(settings.persistentProfile === true)
+      setPersistentProfile(settings.persistentProfile === true || settings.browser === 'chromium-gost' || settings.browser === 'yandex')
       if (typeof settings.autoRenderMatchThreshold === 'number') {
         setMatchThreshold(String(settings.autoRenderMatchThreshold))
       }
@@ -1289,7 +1290,7 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
 
   const missing: string[] = []
   if (!lessonName.trim()) missing.push('название урока')
-  if (!url.trim()) missing.push('адрес стартовой страницы')
+  if (browser === 'custom' && !customPath.trim()) missing.push('файл браузера')
   return (
     <section>
       <h1>Новый урок</h1>
@@ -1300,13 +1301,13 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
         setStartError('')
         onError('')
         try {
-          const normalized = normalizeStartUrl(url)
+          const normalized = normalizeStudioStartUrl(url)
           if ('error' in normalized) {
             setStartError(normalized.error)
             requestAnimationFrame(() => startErrorRef.current?.scrollIntoView({ block: 'nearest' }))
             return
           }
-          setUrl(normalized.url)
+          if (normalized.url !== 'about:blank') setUrl(normalized.url)
           const threshold = Number(matchThreshold)
           if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100) {
             setStartError('Порог сходства для режима «Авто» должен быть от 0 до 100')
@@ -1335,7 +1336,7 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
               mode,
               autoRenderMatchThreshold: Math.round(threshold),
               browser,
-              waitForStart,
+              waitForStart: true,
               persistentProfile,
             }),
           })
@@ -1353,7 +1354,7 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
             return
           }
           if (micId) localStorage.setItem(MIC_KEY, micId)
-          onStarted({ lessonName, url: normalized.url, mode, waitForStart })
+          onStarted({ lessonName, url: normalized.url === 'about:blank' ? '' : normalized.url, mode, waitForStart: true })
         } catch {
           setStartError('Студия не отвечает. Перезапустите её.')
           requestAnimationFrame(() => startErrorRef.current?.scrollIntoView({ block: 'nearest' }))
@@ -1370,13 +1371,14 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             onBlur={() => {
+              if (!url.trim()) return
               const normalized = normalizeStartUrl(url)
               if ('url' in normalized) setUrl(normalized.url)
             }}
-            placeholder="Например: example.com"
+            placeholder="Можно не заполнять"
           />
         </label>
-        <p className="hint">Если сайт открывается по http://, укажите это явно.</p>
+        <p className="hint">Адрес можно не указывать: сначала откроется браузер, войти на портал можно уже в нём. Если сайт открывается по http://, укажите это явно.</p>
         <label>Режим захвата
           <select name="mode" value={mode} onChange={(event) => setMode(event.target.value as CaptureMode)}>
             <option value="auto">Авто</option>
@@ -1399,30 +1401,76 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
         {mode === 'auto' && (
           <p className="hint wide">Среднее сходство повторов по экранам ниже порога — урок соберётся со скриншотами. По умолчанию 85.</p>
         )}
-        <label>Браузер для записи
-          <select name="browser" value={browser} onChange={(event) => setBrowser(event.target.value as BrowserChoice)}>
+        <div className="field wide">
+          <span>Какой браузер открыть</span>
+          <div className="browser-pick" role="radiogroup" aria-label="Какой браузер открыть">
             {browsers.map((item) => (
-              <option key={item.id} value={item.id} disabled={!item.available}>
-                {item.label}{item.available ? '' : ' (не найден)'}
-              </option>
+              <label
+                key={item.id}
+                className={`browser-card${browser === item.id ? ' selected' : ''}${item.available ? '' : ' unavailable'}`}
+              >
+                <input
+                  type="radio"
+                  name="browser"
+                  value={item.id}
+                  checked={browser === item.id}
+                  disabled={!item.available}
+                  onChange={() => {
+                    setBrowser(item.id)
+                    const nextPersistent = item.gostSuitable ? true : persistentProfile
+                    if (item.gostSuitable) setPersistentProfile(true)
+                    void studioFetch('/api/settings', {
+                      method: 'PUT',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        browser: item.id,
+                        executablePath: item.id === 'custom' ? customPath : '',
+                        persistentProfile: nextPersistent,
+                      }),
+                    }).catch(() => undefined)
+                  }}
+                />
+                <span>
+                  <strong>{item.label}{item.available ? '' : ' — не установлен'}</strong>
+                  {item.gostSuitable && <span className="hint">Подходит для российских порталов с ГОСТ и электронной подписью</span>}
+                  {item.id === 'chromium' && <span className="hint">Обычные сайты без ГОСТ</span>}
+                </span>
+              </label>
             ))}
-          </select>
-        </label>
+          </div>
+        </div>
         {browser === 'custom' && (
-          <label className="wide">Путь к браузеру
-            <input name="executablePath" value={customPath} onChange={(event) => setCustomPath(event.target.value)} placeholder="/Applications/Yandex.app/Contents/MacOS/Yandex" />
-          </label>
+          <div className="field wide">
+            <span>Файл браузера</span>
+            {desktop?.pickBrowserExe ? (
+              <div className="browser-file-row">
+                <button
+                  type="button"
+                  className="tertiary"
+                  onClick={() => {
+                    void desktop.pickBrowserExe?.().then((picked) => {
+                      if (!picked) return
+                      setCustomPath(picked)
+                      void studioFetch('/api/settings', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ browser: 'custom', executablePath: picked, persistentProfile }),
+                      }).catch(() => undefined)
+                    }).catch(() => setStartError('Не удалось выбрать файл браузера'))
+                  }}
+                >
+                  Выбрать файл…
+                </button>
+                <span className="hint">{customPath ? customPath.split(/[/\\]/).at(-1) : 'Файл ещё не выбран'}</span>
+              </div>
+            ) : (
+              <label className="wide">Путь к браузеру
+                <input name="executablePath" value={customPath} onChange={(event) => setCustomPath(event.target.value)} placeholder="Выберите browser.exe или chrome.exe" />
+              </label>
+            )}
+          </div>
         )}
         <p className="hint wide">{browserHint}</p>
-        <label className="check wide">
-          <input
-            type="checkbox"
-            name="waitForStart"
-            checked={waitForStart}
-            onChange={(event) => setWaitForStart(event.target.checked)}
-          />
-          Пауза перед записью (для входа в систему)
-        </label>
         <label className="check wide">
           <input
             type="checkbox"
@@ -1513,7 +1561,7 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
         )}
         {whisper?.error && <p className="error wide" role="alert">{whisper.error}</p>}
         <div className="action-bar">
-          <button type="submit" className="primary" disabled={busy || missing.length > 0}>{busy ? 'Открываю браузер…' : 'Начать запись'}</button>
+          <button type="submit" className="primary" disabled={busy || missing.length > 0}>{busy ? 'Открываю браузер…' : 'Открыть браузер'}</button>
           <button type="button" className="tertiary" onClick={onCancel}>Отмена</button>
           {missing.length > 0 && <p className="hint">Заполните: {missing.join(', ')}</p>}
           {busy && <p className="hint">Первый запуск браузера может занять до минуты</p>}
@@ -1551,6 +1599,9 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
   const [micOn, setMicOn] = useState(false)
   const [undoing, setUndoing] = useState(false)
   const [stopped, setStopped] = useState(false)
+  const [tabs, setTabs] = useState<RecordingTab[]>([])
+  const [tabId, setTabId] = useState('')
+  const [tabsBusy, setTabsBusy] = useState(false)
   const marks = useRef<StepMark[]>([])
   const onResetFailedRef = useRef(onResetFailed)
   useEffect(() => {
@@ -1704,6 +1755,26 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
     }
   }, [onError])
 
+  async function refreshTabs() {
+    try {
+      const response = await fetch('/api/record/tabs')
+      if (!response.ok) return
+      const payload = await response.json() as { tabs?: RecordingTab[] }
+      const next = payload.tabs ?? []
+      setTabs(next)
+      setTabId((current) => (next.some((tab) => tab.id === current) ? current : next[0]?.id ?? ''))
+    } catch {
+      /* список вкладок обновится при следующем опросе */
+    }
+  }
+
+  useEffect(() => {
+    if (phase !== 'waiting' || stopped) return
+    void refreshTabs()
+    const timer = window.setInterval(() => { void refreshTabs() }, 1500)
+    return () => window.clearInterval(timer)
+  }, [phase, stopped])
+
   const clock = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 
   async function stopRecording() {
@@ -1793,7 +1864,11 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
     if (busy) return
     setBeginning(true)
     try {
-      const response = await studioFetch('/api/record/begin', { method: 'POST' })
+      const response = await studioFetch('/api/record/begin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tabId }),
+      })
       const payload = await response.json() as { error?: string }
       if (!response.ok) {
         onError(payload.error ?? 'Не удалось начать запись')
@@ -1811,12 +1886,12 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
 
   const stopButton = (
     <button type="button" className={phase === 'waiting' ? 'tertiary' : 'danger'} disabled={busy} onClick={() => void stopRecording()}>
-      {busy && stopping ? stopLabel : 'Стоп'}
+      {busy && stopping ? stopLabel : phase === 'waiting' ? 'Закрыть браузер' : 'Стоп'}
     </button>
   )
 
   const beginButton = (
-    <button type="button" className="primary" disabled={busy} onClick={() => void begin()}>
+    <button type="button" className="primary" disabled={busy || !tabId} onClick={() => void begin()}>
       {beginning ? 'Начинаю…' : 'Начать запись'}
     </button>
   )
@@ -1830,7 +1905,41 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
         {!stopped && <div className="level" aria-hidden="true"><span style={{ width: `${level}%` }} /></div>}
       </div>
       {stopped && <p>{status || 'Собираю урок…'}</p>}
-      {!stopped && phase === 'waiting' && <p>Войдите в систему в открывшемся браузере и нажмите „Начать запись“</p>}
+      {!stopped && phase === 'waiting' && (
+        <>
+          <p>Сначала войдите на портал в открывшемся браузере. Затем выберите вкладку и начните запись.</p>
+          <div className="tab-pick" role="listbox" aria-label="Открытые вкладки">
+            <div className="row">
+              <strong>Выбрать вкладку и начать запись</strong>
+              <button
+                type="button"
+                className="tertiary"
+                disabled={tabsBusy}
+                onClick={() => {
+                  setTabsBusy(true)
+                  void refreshTabs().finally(() => setTabsBusy(false))
+                }}
+              >
+                {tabsBusy ? 'Обновляю…' : 'Обновить список'}
+              </button>
+            </div>
+            {tabs.length === 0 && <p className="hint">Открытых вкладок пока нет. Подождите или обновите список.</p>}
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="option"
+                aria-selected={tab.id === tabId}
+                className={`tab-card${tab.id === tabId ? ' selected' : ''}`}
+                onClick={() => setTabId(tab.id)}
+              >
+                <strong>{tab.title || 'Вкладка без названия'}</strong>
+                <span>{tab.url === 'about:blank' ? 'Пустая вкладка' : tab.url}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {!stopped && phase === 'recording' && <p>Сайт открыт в отдельном окне. Комментируйте действия вслух. После последнего шага подождите секунду.</p>}
       <ol className="live-steps">
         {steps.length === 0 && phase === 'waiting' && <li>Запись ещё не начата.</li>}

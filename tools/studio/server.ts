@@ -13,7 +13,7 @@ import {
   type Lesson,
   type LessonStep,
 } from '../../shared/lesson.ts'
-import { normalizeStartUrl } from '../../shared/startUrl.ts'
+import { normalizeStudioStartUrl } from '../../shared/startUrl.ts'
 import { lessonIdFromName, recordInteractive, type RecordingControls } from '../capture/interactive.ts'
 import { discardInterruptedCapture, isLessonPublished, listInterruptedCaptures, markLessonPublished, RecoveryHttpError, restoreInterruptedCapture } from './recovery.ts'
 import {
@@ -32,7 +32,7 @@ import { buildCapture, writeCatalog } from '../builder/build.ts'
 import { serveLessons } from '../builder/staticServer.ts'
 import { packHtml } from '../pack/packHtml.ts'
 import { exportLessonPackage, importLessonPackage } from '../package/lessonPackage.ts'
-import { assertRecordingBrowser, chromiumInstalled, detectBrowsers, gostBrowserHint, launchHeadless, rejectClientProfilePath, resolveRecordingRequest, settingsFromSaved, type BrowserId, type BrowserLaunch, type StudioSettings } from './browsers.ts'
+import { assertRecordingBrowser, chromiumInstalled, detectBrowsers, gostBrowserHint, isBrowserId, launchHeadless, rejectClientExecutablePath, rejectClientProfilePath, resolveRecordingRequest, settingsFromSaved, type BrowserId, type BrowserLaunch, type StudioSettings } from './browsers.ts'
 import { createStudioSecret, isLoopbackHost, isMutatingMethod, isStudioLoopbackOrigin, rejectUnauthenticatedMutation } from './localAuth.ts'
 import { exchangeTicket, forgetPlatformLink, listPlatformCourses, migratePlatformFile, normalizeServer, publicLink, publishLesson, readPlatformLink } from './platform.ts'
 import { hasDotSegment, isInsideRoot } from './safePath.ts'
@@ -164,6 +164,7 @@ export function setActiveRecordingForTests(lessonId: string | null): void {
       setPaused: () => undefined,
       undoLast: async () => ({ undone: false, removedScreenId: null, recapturedScreenId: null }),
       beginRecording: async () => undefined,
+      listTabs: async () => [],
     },
     done: Promise.resolve(lessonId),
     steps: [],
@@ -206,7 +207,7 @@ async function writeSettings(lessonsDir: string, settings: StudioSettings, ffmpe
 }
 
 function browserChoice(value: string | undefined): BrowserId {
-  if (value === 'chrome' || value === 'yandex' || value === 'custom' || value === 'chromium') return value
+  if (isBrowserId(value)) return value
   return 'chromium'
 }
 
@@ -1033,7 +1034,7 @@ async function handleApi(
       persistentProfile?: unknown
       profilePath?: unknown
     }
-    const normalized = normalizeStartUrl(body.url ?? '')
+    const normalized = normalizeStudioStartUrl(body.url ?? '')
     if ('error' in normalized) {
       sendJson(response, 400, { error: normalized.error })
       return
@@ -1054,7 +1055,8 @@ async function handleApi(
     }
     await writeSettings(lessonsDir, settings)
     const launch = assertRecordingBrowser(settings.browser, settings.executablePath)
-    const lessonName = body.lessonName?.trim() || new URL(normalized.url).hostname
+    const lessonName = body.lessonName?.trim()
+      || (normalized.url === 'about:blank' ? 'Урок' : new URL(normalized.url).hostname)
     const waitForStart = body.waitForStart !== false
     const persistentProfile = settings.persistentProfile === true
     const startedAt = Date.now()
@@ -1081,9 +1083,28 @@ async function handleApi(
     }
     return
   }
+  if (request.method === 'GET' && url.pathname === '/api/record/tabs') {
+    if (!session) {
+      sendJson(response, 409, { error: 'Браузер ещё не открыт' })
+      return
+    }
+    const tabs = await session.controls.listTabs()
+    sendJson(response, 200, { tabs, state: session.state })
+    return
+  }
   if (request.method === 'POST' && url.pathname === '/api/record/begin') {
+    const raw = await readBody(request)
+    const body = raw.trim() ? JSON.parse(raw) as { tabId?: unknown; executablePath?: unknown; profilePath?: unknown } : {}
+    try {
+      rejectClientProfilePath(body)
+      rejectClientExecutablePath(body)
+    } catch (error) {
+      sendJson(response, 400, { error: error instanceof Error ? error.message : String(error) })
+      return
+    }
     if (!session) throw new Error('Запись не идёт')
-    await session.controls.beginRecording()
+    const tabId = typeof body.tabId === 'string' ? body.tabId : undefined
+    await session.controls.beginRecording(tabId)
     session.state = 'recording'
     session.paused = false
     broadcast(session, { type: 'recording', state: 'recording', steps: session.steps, paused: false })

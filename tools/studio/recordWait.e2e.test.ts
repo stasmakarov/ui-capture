@@ -17,7 +17,7 @@ describe('форма записи студии', () => {
     await rm(root, { recursive: true, force: true })
   })
 
-  it('показывает паузу перед записью и кнопку «Начать запись»', async () => {
+  it('открывает браузер, показывает вкладки и начинает запись с выбранной', async () => {
     process.env.UITRAINER_HEADLESS = '1'
     const siteDir = path.join(root, 'site')
     await mkdir(siteDir, { recursive: true })
@@ -46,15 +46,14 @@ describe('форма записи студии', () => {
     try {
       await page.goto(studio.url)
       await page.getByRole('button', { name: 'Новый урок' }).click()
-      const pause = page.getByRole('checkbox', { name: 'Пауза перед записью (для входа в систему)' })
-      await pause.waitFor()
-      expect(await pause.isChecked()).toBe(true)
       expect(await page.getByRole('checkbox', { name: 'Постоянный профиль браузера' }).isVisible()).toBe(true)
       expect(await page.getByRole('button', { name: 'Сбросить сессию браузера' }).isVisible()).toBe(true)
       await page.locator('input[name="lessonName"]').fill('Вход в систему')
       await page.locator('input[name="url"]').fill(site.url)
-      await page.getByRole('button', { name: 'Начать запись' }).click()
-      await page.getByText('Войдите в систему в открывшемся браузере и нажмите „Начать запись“').waitFor({ timeout: 30000 })
+      await page.getByRole('button', { name: 'Открыть браузер' }).click()
+      await page.getByText('Сначала войдите на портал в открывшемся браузере').waitFor({ timeout: 30000 })
+      await page.getByRole('option').first().waitFor({ timeout: 30000 })
+      await page.getByRole('button', { name: 'Обновить список' }).click()
       await page.getByRole('button', { name: 'Начать запись' }).click()
       await page.getByText('Сайт открыт в отдельном окне').waitFor({ timeout: 30000 })
       expect(await page.getByRole('button', { name: 'Пауза' }).isVisible()).toBe(true)
