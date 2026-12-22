@@ -8,6 +8,7 @@
             <fetchPlan extends="_base">
                 <property name="lessons" fetchPlan="_base">
                     <property name="currentVersion" fetchPlan="_base"/>
+                    <property name="publishedVersion" fetchPlan="_instance_name"/>
                 </property>
                 <property name="owner" fetchPlan="_instance_name"/>
                 <property name="coauthors" fetchPlan="_base">
@@ -98,6 +99,8 @@
                         <button action="lessonsDataGrid.createAction"/>
                         <button action="lessonsDataGrid.editAction"/>
                         <button action="lessonsDataGrid.removeAction"/>
+                        <button id="publishLessonButton" text="msg://publishLesson" themeNames="primary"/>
+                        <button id="unpublishLessonButton" text="msg://unpublishLesson"/>
                         <button id="moveUpButton" text="msg://io.uitrainer.platform.view.group/moveUp"/>
                         <button id="moveDownButton" text="msg://io.uitrainer.platform.view.group/moveDown"/>
                         <button id="previewLessonButton" text="Превью" icon="EYE"/>

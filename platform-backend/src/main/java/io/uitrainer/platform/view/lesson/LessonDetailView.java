@@ -161,7 +161,14 @@ public class LessonDetailView extends StandardView {
         } else if (!available.isEmpty()) {
             actions.add(comment);
             for (LessonStatus to : available) {
-                Button button = new Button(StatusBadges.action(lesson.getStatus(), to), e -> doTransition(to));
+                LessonStatus from = lesson.getStatus();
+                Button button = new Button(StatusBadges.action(from, to), e -> {
+                    if (from == LessonStatus.PUBLISHED && to == LessonStatus.DRAFT) {
+                        confirmUnpublish();
+                    } else {
+                        doTransition(to);
+                    }
+                });
                 button.setId("transition-" + to.getId().toLowerCase());
                 if (to == LessonStatus.PUBLISHED) button.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
                 else if (to == LessonStatus.REVIEW) button.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
@@ -221,6 +228,17 @@ public class LessonDetailView extends StandardView {
             Notification.show(e.getMessage(), 5000, Notification.Position.MIDDLE)
                     .addThemeVariants(NotificationVariant.LUMO_ERROR);
         }
+    }
+
+    private void confirmUnpublish() {
+        ConfirmDialog dialog = new ConfirmDialog();
+        dialog.setHeader("Снять с публикации");
+        dialog.setText("Урок вернётся в черновик. Уже назначенные группы продолжат видеть его в закреплённой редакции курса, пока курс не будет обновлён.");
+        dialog.setCancelable(true);
+        dialog.setCancelText("Отмена");
+        dialog.setConfirmText("Снять с публикации");
+        dialog.addConfirmListener(e -> doTransition(LessonStatus.DRAFT));
+        dialog.open();
     }
 
     private void doTransition(LessonStatus to) {

@@ -30,7 +30,8 @@ public final class StatusBadges {
         return switch (to) {
             case REVIEW -> "Отправить на проверку";
             case PUBLISHED -> "Опубликовать";
-            case DRAFT -> from == LessonStatus.REVIEW ? "Вернуть на доработку" : "В черновик";
+            case DRAFT -> from == LessonStatus.REVIEW ? "Вернуть на доработку"
+                    : from == LessonStatus.PUBLISHED ? "Снять с публикации" : "В черновик";
             case ARCHIVED -> "В архив";
         };
     }

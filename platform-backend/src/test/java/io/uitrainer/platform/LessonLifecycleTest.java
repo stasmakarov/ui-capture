@@ -5,6 +5,8 @@ import io.jmix.core.security.SystemAuthenticator;
 import io.uitrainer.platform.app.DemoDataInitializer;
 import io.uitrainer.platform.entity.*;
 import io.uitrainer.platform.service.AccessException;
+import io.uitrainer.platform.service.CourseLifecycleService;
+import io.uitrainer.platform.service.CourseRevisionService;
 import io.uitrainer.platform.service.LessonImportService;
 import io.uitrainer.platform.service.LessonLifecycleService;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +29,10 @@ class LessonLifecycleTest {
     LessonImportService importService;
     @Autowired
     LessonLifecycleService lifecycle;
+    @Autowired
+    CourseLifecycleService courseLifecycle;
+    @Autowired
+    CourseRevisionService revisions;
     @Autowired
     SystemAuthenticator auth;
     @Autowired
@@ -211,6 +217,152 @@ class LessonLifecycleTest {
             return dataManager.save(lesson);
         })).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("не предусмотрен");
+    }
+
+    @Test
+    void unpublishPublishedLessonKeepsPublishedVersionAndJournal() {
+        Course course = course("Снятие урока");
+        UUID lessonId = importInto(course, "unpub-keep");
+        Lesson published = move("trainer", lessonId, LessonStatus.PUBLISHED, null);
+        UUID publishedVersionId = published.getPublishedVersion().getId();
+
+        Lesson draft = move("trainer", lessonId, LessonStatus.DRAFT, null);
+        assertThat(draft.getStatus()).isEqualTo(LessonStatus.DRAFT);
+        assertThat(draft.getPublishedVersion()).isNotNull();
+        assertThat(draft.getPublishedVersion().getId()).isEqualTo(publishedVersionId);
+
+        List<LifecycleTransition> entries = journal(lessonId);
+        LifecycleTransition last = entries.get(entries.size() - 1);
+        assertThat(last.getFromStatus()).isEqualTo(LessonStatus.PUBLISHED);
+        assertThat(last.getToStatus()).isEqualTo(LessonStatus.DRAFT);
+        assertThat(last.getActor()).isEqualTo("trainer");
+    }
+
+    @Test
+    void unpublishAllowedForAdminOwnerAndCoauthorDeniedForOthers() {
+        Course course = course("Права снятия");
+        addCoauthor(course, "trainer2");
+        UUID ownerLesson = importInto(course, "unpub-owner");
+        move("trainer", ownerLesson, LessonStatus.PUBLISHED, null);
+        assertThat(move("trainer", ownerLesson, LessonStatus.DRAFT, null).getStatus()).isEqualTo(LessonStatus.DRAFT);
+
+        UUID coauthorLesson = importInto(course, "unpub-coa");
+        move("trainer", coauthorLesson, LessonStatus.PUBLISHED, null);
+        assertThat(move("trainer2", coauthorLesson, LessonStatus.DRAFT, null).getStatus()).isEqualTo(LessonStatus.DRAFT);
+
+        UUID adminLesson = importInto(course, "unpub-admin");
+        move("trainer", adminLesson, LessonStatus.PUBLISHED, null);
+        assertThat(move("admin", adminLesson, LessonStatus.DRAFT, null).getStatus()).isEqualTo(LessonStatus.DRAFT);
+
+        UUID deniedLesson = importInto(course, "unpub-deny");
+        move("trainer", deniedLesson, LessonStatus.PUBLISHED, null);
+        assertThatThrownBy(() -> move("reviewer", deniedLesson, LessonStatus.DRAFT, null))
+                .isInstanceOf(AccessException.class);
+        assertThatThrownBy(() -> move("student", deniedLesson, LessonStatus.DRAFT, null))
+                .isInstanceOf(AccessException.class);
+
+        UUID orphan = importAs("trainer", TestPackages.uniqueId("unpub-orphan"));
+        move("trainer", orphan, LessonStatus.PUBLISHED, null);
+        assertThatThrownBy(() -> move("trainer2", orphan, LessonStatus.DRAFT, null))
+                .isInstanceOf(AccessException.class);
+        assertThat(move("trainer", orphan, LessonStatus.DRAFT, null).getStatus()).isEqualTo(LessonStatus.DRAFT);
+    }
+
+    @Test
+    void unpublishDeniedWhenCourseArchived() {
+        Course course = course("Архив нельзя снимать");
+        UUID lessonId = importInto(course, "unpub-arc");
+        move("trainer", lessonId, LessonStatus.PUBLISHED, null);
+        auth.withUser("trainer", () -> courseLifecycle.publish(reloadCourse(course.getId())));
+        auth.withUser("trainer", () -> courseLifecycle.archive(reloadCourse(course.getId())));
+
+        assertThatThrownBy(() -> move("trainer", lessonId, LessonStatus.DRAFT, null))
+                .isInstanceOf(AccessException.class)
+                .hasMessageContaining("Архивный курс");
+        Lesson stillPublished = auth.withSystem(() -> dataManager.load(Lesson.class).id(lessonId)
+                .fetchPlan(fp -> fp.addFetchPlan("_base").add("publishedVersion", "_base")).one());
+        assertThat(stillPublished.getStatus()).isEqualTo(LessonStatus.PUBLISHED);
+        assertThat(stillPublished.getPublishedVersion()).isNotNull();
+    }
+
+    @Test
+    void unpublishLeavesPinnedCourseRevisionLessonIntact() {
+        Course course = course("Редакция после снятия");
+        UUID lessonId = importInto(course, "unpub-rev");
+        move("trainer", lessonId, LessonStatus.PUBLISHED, null);
+        auth.withUser("trainer", () -> courseLifecycle.publish(reloadCourse(course.getId())));
+        CourseRevision revision = revisions.latestPublished(course.getId());
+        List<CourseRevisionLesson> before = revisionLessons(revision.getId());
+        assertThat(before).hasSize(1);
+        UUID versionId = before.get(0).getLessonVersion().getId();
+
+        move("trainer", lessonId, LessonStatus.DRAFT, null);
+
+        List<CourseRevisionLesson> after = revisionLessons(revision.getId());
+        assertThat(after).hasSize(1);
+        assertThat(after.get(0).getId()).isEqualTo(before.get(0).getId());
+        assertThat(after.get(0).getLessonVersion().getId()).isEqualTo(versionId);
+        Lesson unpublished = auth.withSystem(() -> dataManager.load(Lesson.class).id(lessonId)
+                .fetchPlan(fp -> fp.addFetchPlan("_base").add("publishedVersion", "_base")).one());
+        assertThat(unpublished.getPublishedVersion().getId()).isEqualTo(versionId);
+
+        CourseRevision nextDraft = auth.withUser("trainer", () -> revisions.createDraftFromCourse(reloadCourse(course.getId())));
+        assertThat(revisionLessons(nextDraft.getId())).isEmpty();
+    }
+
+    @Test
+    void publishedLessonOffersUnpublishTransition() {
+        UUID lessonId = importAs("trainer", TestPackages.uniqueId("lc-unpub-available"));
+        move("trainer", lessonId, LessonStatus.PUBLISHED, null);
+        Lesson lesson = auth.withSystem(() -> dataManager.load(Lesson.class).id(lessonId).one());
+        assertThat(auth.withUser("trainer", () -> lifecycle.availableTransitions(lesson)))
+                .containsExactly(LessonStatus.DRAFT, LessonStatus.ARCHIVED);
+        assertThat(auth.withUser("reviewer", () -> lifecycle.availableTransitions(lesson)))
+                .containsExactly(LessonStatus.ARCHIVED);
+    }
+
+    private Course course(String title) {
+        return auth.withUser("trainer", () -> {
+            Course course = dataManager.create(Course.class);
+            course.setCode(TestPackages.uniqueId("lc"));
+            course.setTitle(title);
+            course.setOwner(user("trainer"));
+            course.setContainsSensitiveData(false);
+            return dataManager.save(course);
+        });
+    }
+
+    private UUID importInto(Course course, String prefix) {
+        return auth.withUser("trainer", () -> importService.importPackage(
+                TestPackages.validZip(TestPackages.uniqueId(prefix), prefix), course.getId(), "test").lesson().getId());
+    }
+
+    private void addCoauthor(Course course, String username) {
+        auth.withUser("trainer", () -> {
+            CourseCoauthor row = dataManager.create(CourseCoauthor.class);
+            row.setCourse(course);
+            row.setTrainer(user(username));
+            return dataManager.save(row);
+        });
+    }
+
+    private Course reloadCourse(UUID id) {
+        return dataManager.unconstrained().load(Course.class).id(id).one();
+    }
+
+    private User user(String username) {
+        return dataManager.unconstrained().load(User.class)
+                .query("select u from User u where u.username = :u")
+                .parameter("u", username)
+                .one();
+    }
+
+    private List<CourseRevisionLesson> revisionLessons(UUID revisionId) {
+        return auth.withSystem(() -> dataManager.load(CourseRevisionLesson.class)
+                .query("select l from uic_CourseRevisionLesson l where l.courseRevision.id = :r order by l.sortOrder")
+                .parameter("r", revisionId)
+                .fetchPlan(fp -> fp.addFetchPlan("_base").add("lessonVersion", "_base"))
+                .list());
     }
 
     @Test
