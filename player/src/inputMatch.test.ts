@@ -212,7 +212,7 @@ describe('Stage: файл и любое значение', () => {
   });
 });
 
-describe('LessonPlayer: Моё задание', () => {
+describe('LessonPlayer: Задание', () => {
   async function mountPlayer(lesson: Lesson) {
     const host = document.createElement('div');
     document.body.appendChild(host);
@@ -240,8 +240,10 @@ describe('LessonPlayer: Моё задание', () => {
   it('показывает кнопку и открывает панель без сброса шага', async () => {
     const view = await mountPlayer(lessonFixture({ taskDescription: 'Соберите полный пакет закрывающих документов.' }));
     try {
-      const toggle = [...view.host.querySelectorAll('button')].find((node) => node.textContent === 'Моё задание');
+      const toggle = [...view.host.querySelectorAll('button')].find((node) => node.textContent === 'Задание');
       expect(toggle).toBeTruthy();
+      expect([...view.host.querySelectorAll('button')].some((node) => node.textContent === 'Разметка')).toBe(false);
+      expect([...view.host.querySelectorAll('button')].some((node) => node.textContent === 'Скриншот')).toBe(false);
       expect(view.host.textContent).toContain('Шаг 1 из 1');
       await act(async () => {
         toggle?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -258,7 +260,7 @@ describe('LessonPlayer: Моё задание', () => {
   it('берёт description, если taskDescription нет, и прячет кнопку при пустом тексте', async () => {
     const withDescription = await mountPlayer(lessonFixture());
     try {
-      const toggle = [...withDescription.host.querySelectorAll('button')].find((node) => node.textContent === 'Моё задание');
+      const toggle = [...withDescription.host.querySelectorAll('button')].find((node) => node.textContent === 'Задание');
       expect(toggle).toBeTruthy();
       await act(async () => {
         toggle?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -270,7 +272,7 @@ describe('LessonPlayer: Моё задание', () => {
 
     const empty = await mountPlayer(lessonFixture({ description: '', taskDescription: '' }));
     try {
-      const toggle = [...empty.host.querySelectorAll('button')].find((node) => node.textContent === 'Моё задание');
+      const toggle = [...empty.host.querySelectorAll('button')].find((node) => node.textContent === 'Задание');
       expect(toggle).toBeUndefined();
     } finally {
       await empty.unmount();
@@ -284,7 +286,7 @@ describe('LessonPlayer: Моё задание', () => {
       attachments: [{ id: 'att-1', name: 'Макет.pdf', path: 'assets/attachments/maket.pdf' }],
     }));
     try {
-      const toggle = [...view.host.querySelectorAll('button')].find((node) => node.textContent === 'Моё задание');
+      const toggle = [...view.host.querySelectorAll('button')].find((node) => node.textContent === 'Задание');
       expect(toggle).toBeTruthy();
       await act(async () => {
         toggle?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -293,6 +295,69 @@ describe('LessonPlayer: Моё задание', () => {
       expect(link?.textContent).toBe('Макет.pdf');
       expect(link?.getAttribute('href')).toContain('assets/attachments/maket.pdf');
       expect(link?.getAttribute('download')).toBe('Макет.pdf');
+    } finally {
+      await view.unmount();
+    }
+  });
+});
+
+describe('LessonPlayer: автопоказ разметки', () => {
+  async function mount(lesson: Lesson, props: Partial<Parameters<typeof LessonPlayer>[0]> = {}) {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root: Root = createRoot(host);
+    const source = new InlineSource({
+      lesson,
+      documents: { s1: fileHtml },
+      screenshots: { s1: PNG },
+    });
+    await act(async () => {
+      root.render(createElement(LessonPlayer, { source, initialMode: 'try', ...props }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    return {
+      host,
+      async unmount() {
+        await act(async () => root.unmount());
+        host.remove();
+      },
+    };
+  }
+
+  it('для экрана с HTML показывает iframe и не рисует переключатель Разметка', async () => {
+    const view = await mount(lessonFixture({
+      meta: { ...lessonFixture().meta, sourceKind: 'recording', defaultRenderMode: 'dom' },
+      screens: [fileScreen()],
+    }));
+    try {
+      expect(view.host.querySelector('iframe.frame')).toBeTruthy();
+      expect([...view.host.querySelectorAll('button')].some((node) => node.textContent === 'Разметка')).toBe(false);
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('без HTML остаётся на скриншоте', async () => {
+    const view = await mount(lessonFixture({
+      screens: [{ ...fileScreen(), html: '' }],
+    }));
+    try {
+      expect(view.host.querySelector('.shot-frame')).toBeTruthy();
+      expect(view.host.querySelector('iframe.frame')).toBeNull();
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it('в режиме превью не показывает Покажи / Попробуй / Проверь', async () => {
+    const view = await mount(lessonFixture(), { inspect: true, hideModeSwitch: true, initialMode: 'show' });
+    try {
+      expect([...view.host.querySelectorAll('button')].some((node) => node.textContent === 'Покажи')).toBe(false);
+      expect([...view.host.querySelectorAll('button')].some((node) => node.textContent === 'Попробуй')).toBe(false);
+      expect([...view.host.querySelectorAll('button')].some((node) => node.textContent === 'Проверь')).toBe(false);
+      expect(view.host.textContent).toContain('Шаг 1 из 1');
     } finally {
       await view.unmount();
     }

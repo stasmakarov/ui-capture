@@ -50,7 +50,6 @@ await frame.locator('#ca-talk a').click();
 await page.getByRole('heading', { name: 'Урок пройден' }).waitFor();
 await shot(page, '05-wiki-try-done.png');
 
-await page.getByRole('button', { name: 'Скриншот', exact: true }).click();
 await page.getByRole('button', { name: 'Сначала' }).click();
 await page.locator('.shot-input').waitFor();
 await shot(page, '06-wiki-try-screenshot.png');
@@ -70,7 +69,6 @@ await shot(page, '08-wiki-show.png');
 
 await page.getByRole('tab', { name: 'Проверь' }).click();
 await page.locator('.shot-frame, iframe').first().waitFor();
-await page.getByRole('button', { name: 'Разметка', exact: true }).click();
 await frame.locator('#searchInput').fill('ошибка');
 await frame.locator('#searchInput').press('Enter');
 await page.getByRole('alert').waitFor();
