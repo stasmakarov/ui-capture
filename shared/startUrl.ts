@@ -1,3 +1,8 @@
+export function normalizeStudioStartUrl(input: string): { url: string } | { error: string } {
+  if (!input.trim()) return { url: 'about:blank' }
+  return normalizeStartUrl(input)
+}
+
 export function normalizeStartUrl(input: string): { url: string } | { error: string } {
   const trimmed = input.trim()
   if (!trimmed) return { error: 'Укажите адрес сайта' }

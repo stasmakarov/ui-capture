@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeStartUrl } from './startUrl.ts'
+import { normalizeStartUrl, normalizeStudioStartUrl } from './startUrl.ts'
 
 describe('normalizeStartUrl', () => {
   it('добавляет https', () => {
@@ -24,6 +24,11 @@ describe('normalizeStartUrl', () => {
 
   it('пусто', () => {
     expect(normalizeStartUrl('  ')).toEqual({ error: 'Укажите адрес сайта' })
+  })
+
+  it('в студии пустой адрес открывает пустую вкладку', () => {
+    expect(normalizeStudioStartUrl('  ')).toEqual({ url: 'about:blank' })
+    expect(normalizeStudioStartUrl('example.com')).toEqual({ url: 'https://example.com/' })
   })
 
   it('запрещённые схемы', () => {

@@ -276,6 +276,17 @@ ipcMain.handle('desktop:pickDataDir', async () => {
   })
   return result.canceled ? null : result.filePaths[0]
 })
+ipcMain.handle('desktop:pickBrowserExe', async () => {
+  const result = await dialog.showOpenDialog(mainWindow ?? undefined, {
+    title: 'Выберите браузер',
+    properties: ['openFile'],
+    filters: [{ name: 'Программы', extensions: ['exe'] }],
+  })
+  if (result.canceled) return null
+  const picked = result.filePaths[0] ?? ''
+  if (!picked.toLowerCase().endsWith('.exe')) return null
+  return picked
+})
 ipcMain.handle('desktop:saveSettings', async (_event, payload: { dataDir: string; port: number; migrate: 'move' | 'switch' | null }) => {
   const port = Number(payload.port)
   if (!Number.isInteger(port) || port < 1024 || port > 65535) return { error: 'Порт должен быть от 1024 до 65535' }

@@ -23,6 +23,59 @@ const LAUNCH_ARGS = [
   '--disable-breakpad',
 ];
 
+/** Playwright по умолчанию отключает расширения — для ГОСТ/ЭЦП это ломает плагины. */
+export const EXTENSION_DEFAULT_ARGS = [
+  '--disable-extensions',
+  '--disable-component-extensions-with-background-pages',
+];
+
+export function keepBrowserExtensions(options: { persistentProfile?: boolean; executablePath?: string; channel?: string }): boolean {
+  if (options.executablePath || options.channel) return true;
+  return options.persistentProfile === true;
+}
+
+export function recordingLaunchArgs(options: { persistentProfile?: boolean; executablePath?: string; channel?: string }): {
+  args: string[];
+  ignoreDefaultArgs?: string[];
+} {
+  if (keepBrowserExtensions(options)) {
+    return { args: LAUNCH_ARGS, ignoreDefaultArgs: [...EXTENSION_DEFAULT_ARGS] };
+  }
+  return { args: LAUNCH_ARGS };
+}
+
+export type RecordingTab = { id: string; title: string; url: string };
+
+export function isNoiseRecordingTab(url: string, title: string, hasContentTab: boolean): boolean {
+  const href = url.trim().toLowerCase();
+  if (
+    href.startsWith('chrome://')
+    || href.startsWith('chrome-extension://')
+    || href.startsWith('devtools://')
+    || href.startsWith('edge://')
+    || href.startsWith('browser://')
+    || href.startsWith('yandex://')
+  ) {
+    return true;
+  }
+  const blank = href === '' || href === 'about:blank' || href === 'about:newtab' || href === 'about:newtab/';
+  if (blank && hasContentTab) return true;
+  if (!title.trim() && blank && hasContentTab) return true;
+  return false;
+}
+
+function sourceFromStartUrl(url: string): { origin: string; href: string } {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return { origin: parsed.origin, href: parsed.href };
+    }
+  } catch {
+    /* стартовый адрес может быть пустым до выбора вкладки */
+  }
+  return { origin: '', href: url || 'about:blank' };
+}
+
 type TrainerApi = {
   describe: (el: Element) => DescribedElement;
   listInteractive: () => DescribedElement[];
@@ -300,18 +353,25 @@ function trackAssets(context: BrowserContext, netDir: string, assets: SavedAsset
 }
 
 async function launchBrowser(choice: LaunchChoice): Promise<Browser> {
+  const launch = recordingLaunchArgs(choice);
   try {
     if (choice.executablePath) {
-      return await chromium.launch({ headless: choice.headless, executablePath: choice.executablePath, args: LAUNCH_ARGS });
+      return await chromium.launch({
+        headless: choice.headless,
+        executablePath: choice.executablePath,
+        args: launch.args,
+        ignoreDefaultArgs: launch.ignoreDefaultArgs,
+      });
     }
     if (choice.channel) {
       return await chromium.launch({
         headless: choice.headless,
         channel: choice.channel as 'chrome',
-        args: LAUNCH_ARGS,
+        args: launch.args,
+        ignoreDefaultArgs: launch.ignoreDefaultArgs,
       });
     }
-    return await chromium.launch({ headless: choice.headless, args: LAUNCH_ARGS });
+    return await chromium.launch({ headless: choice.headless, args: launch.args, ignoreDefaultArgs: launch.ignoreDefaultArgs });
   } catch (error) {
     throw new Error(explainLaunchError(error));
   }
@@ -330,6 +390,7 @@ async function launchRecordingHost(options: RecordOptions): Promise<RecordingHos
     if (!profileDir) throw new Error('Не задан каталог профиля браузера');
     try {
       await mkdir(profileDir, { recursive: true });
+      const launch = recordingLaunchArgs(options);
       const context = await chromium.launchPersistentContext(profileDir, {
         viewport: VIEWPORT,
         locale: 'ru-RU',
@@ -337,7 +398,8 @@ async function launchRecordingHost(options: RecordOptions): Promise<RecordingHos
         headless: options.headless,
         channel: options.channel,
         executablePath: options.executablePath,
-        args: LAUNCH_ARGS,
+        args: launch.args,
+        ignoreDefaultArgs: launch.ignoreDefaultArgs,
       });
       let open = true;
       context.on('close', () => {
@@ -508,7 +570,8 @@ export type RecordingControls = {
   setPaused: (paused: boolean) => void;
   undoLast: () => Promise<UndoResult>;
   /** Снимает s1 и включает запись. Повторный вызов ничего не делает. */
-  beginRecording: () => Promise<void>;
+  beginRecording: (tabId?: string) => Promise<void>;
+  listTabs: () => Promise<RecordingTab[]>;
 };
 
 export async function prepareCaptureDir(capturesDir: string, lessonId: string): Promise<string> {
@@ -533,12 +596,15 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
   const screens: CaptureScreen[] = [];
   const actions: CaptureAction[] = [];
   const pages = new Set<Page>();
+  const pageIds = new WeakMap<Page, string>();
+  let pageSeq = 0;
   let current: CaptureScreen | null = null;
   let currentPage: Page | null = null;
   let currentPrint = '';
   let active: Page | null = null;
   let paused = options.waitForStart === true;
   let recordingStarted = false;
+  let recordedStart = sourceFromStartUrl(options.url);
   let polling = true;
   let pulls = 0;
   let timer: NodeJS.Timeout | undefined;
@@ -547,9 +613,9 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
   const bundleNow = (): CaptureBundle => ({
     id: options.lessonId,
     title: options.lessonName,
-    description: `Запись ${options.url}. Пройдите шаги так же, как при записи.`,
-    sourceSite: new URL(options.url).origin,
-    startUrl: options.url,
+    description: `Запись ${recordedStart.href}. Пройдите шаги так же, как при записи.`,
+    sourceSite: recordedStart.origin,
+    startUrl: recordedStart.href,
     viewport: VIEWPORT,
     capturedAt: new Date().toISOString(),
     screens,
@@ -595,6 +661,8 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
   const watchPage = (next: Page) => {
     if (pages.has(next)) return;
     pages.add(next);
+    pageSeq += 1;
+    pageIds.set(next, `tab-${pageSeq}`);
     active = next;
     next.on('framenavigated', (frame) => {
       if (frame === next.mainFrame()) active = next;
@@ -762,16 +830,49 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
     currentPage = target;
     currentPrint = await fingerprint(target).catch(() => target.url());
     prints.set(screen.id, currentPrint);
+    recordedStart = sourceFromStartUrl(target.url() || recordedStart.href);
     console.log(`Стартовый экран: «${screen.title}»`);
   };
 
-  const beginRecording = (): Promise<void> => {
+  const listTabs = async (): Promise<RecordingTab[]> => {
+    const open = [...pages].filter((item) => !item.isClosed());
+    const described: RecordingTab[] = [];
+    for (const item of open) {
+      const id = pageIds.get(item);
+      if (!id) continue;
+      const url = item.url();
+      const title = await item.title().catch(() => '');
+      described.push({ id, title: title.trim(), url });
+    }
+    const hasContentTab = described.some((tab) => {
+      const href = tab.url.trim().toLowerCase();
+      return href !== '' && href !== 'about:blank' && href !== 'about:newtab' && href !== 'about:newtab/'
+        && !href.startsWith('chrome://')
+        && !href.startsWith('chrome-extension://')
+        && !href.startsWith('devtools://')
+        && !href.startsWith('browser://')
+        && !href.startsWith('yandex://');
+    });
+    return described.filter((tab) => !isNoiseRecordingTab(tab.url, tab.title, hasContentTab));
+  };
+
+  const pageByTabId = (tabId: string): Page | null => {
+    for (const item of pages) {
+      if (!item.isClosed() && pageIds.get(item) === tabId) return item;
+    }
+    return null;
+  };
+
+  const beginRecording = (tabId?: string): Promise<void> => {
     const run = async () => {
       if (recordingStarted) return;
       await settlePulls();
       try {
-        const target = await focusedOpenPage();
+        const selected = tabId?.trim() ? pageByTabId(tabId.trim()) : null;
+        if (tabId?.trim() && !selected) throw new Error('Выбранная вкладка уже закрыта. Обновите список и выберите другую.');
+        const target = selected ?? await focusedOpenPage();
         if (!target) throw new Error('Браузер закрыт до начала записи');
+        await target.bringToFront().catch(() => undefined);
         await discardQueues();
         await captureStartScreen(target);
         recordingStarted = true;
@@ -788,10 +889,11 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
   };
 
   try {
+    const startUrl = options.url.trim() || 'about:blank';
     try {
-      await page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await page.goto(startUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
     } catch (error) {
-      throw new Error(explainOpenError(error, options.url));
+      throw new Error(explainOpenError(error, startUrl));
     }
     await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => undefined);
     if (!options.waitForStart) {
@@ -847,6 +949,7 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
         return queued;
       },
       beginRecording,
+      listTabs,
     });
 
     const finished = new Promise<void>((resolve) => {

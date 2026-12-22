@@ -90,6 +90,66 @@ describe('пауза перед записью', () => {
     }
   })
 
+  it('начинает запись с выбранной вкладки без перезагрузки и без адреса', async () => {
+    const site = path.join(root, 'tabs')
+    await mkdir(site)
+    await writeFile(path.join(site, 'login.html'), `<!DOCTYPE html><html lang="ru"><body>
+      <h1>Вход</h1>
+      <a href="cabinet.html" target="_blank" id="go">Кабинет</a>
+    </body></html>`)
+    await writeFile(path.join(site, 'cabinet.html'), `<!DOCTYPE html><html lang="ru"><body>
+      <h1>Кабинет</h1>
+      <button type="button" id="work">Создать</button>
+    </body></html>`)
+    const server = await siteServer(site)
+    let controls: RecordingControls | null = null
+    try {
+      const captureDir = await recordInteractive({
+        url: '',
+        lessonName: 'Вкладки',
+        lessonId: 'vkladki',
+        mode: 'dom',
+        capturesDir: path.join(root, 'captures-tabs'),
+        headless: true,
+        waitForStart: true,
+        onSession: (value) => {
+          controls = value
+        },
+        onReady: async (page) => {
+          await page.goto(`${server.url}/login.html`)
+          const popupPromise = page.waitForEvent('popup')
+          await page.getByRole('link', { name: 'Кабинет' }).click()
+          const popup = await popupPromise
+          await popup.getByRole('heading', { name: 'Кабинет' }).waitFor()
+          await popup.evaluate(() => {
+            ;(window as Window & { stayed?: boolean }).stayed = true
+          })
+          if (!controls) throw new Error('нет управления записью')
+          const tabs = await controls.listTabs()
+          const cabinet = tabs.find((tab) => tab.url.includes('cabinet.html'))
+          expect(cabinet).toBeTruthy()
+          expect(tabs.some((tab) => tab.url === 'about:blank')).toBe(false)
+          await controls.beginRecording(cabinet!.id)
+          expect(await popup.evaluate(() => (window as Window & { stayed?: boolean }).stayed)).toBe(true)
+          await popup.getByRole('button', { name: 'Создать' }).click()
+          await popup.waitForTimeout(1200)
+          await popup.close()
+          await page.close()
+        },
+      })
+      const bundle = JSON.parse(await readFile(path.join(captureDir, 'capture.json'), 'utf8')) as {
+        screens: Array<{ id: string; url: string }>
+        actions: Array<{ label: string }>
+        startUrl: string
+      }
+      expect(bundle.screens[0]?.url).toContain('cabinet.html')
+      expect(bundle.startUrl).toContain('cabinet.html')
+      expect(bundle.actions.map((action) => action.label)).toContain('Создать')
+    } finally {
+      await server.close()
+    }
+  })
+
   it('закрытие браузера до beginRecording не пишет урок и не падает', async () => {
     const site = path.join(root, 'closed')
     await mkdir(site)

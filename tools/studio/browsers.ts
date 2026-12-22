@@ -4,8 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Browser } from 'playwright'
 import { parseAutoRenderMatchThreshold } from '../../shared/lesson.ts'
+import { createWindowsRegistry, executableFromRegistryPath, type WindowsRegistry } from './windowsRegistry.ts'
 
-export type BrowserId = 'chromium' | 'chrome' | 'yandex' | 'custom'
+export type BrowserId = 'chromium' | 'chrome' | 'yandex' | 'chromium-gost' | 'custom'
 
 export type BrowserOption = {
   id: BrowserId
@@ -13,6 +14,16 @@ export type BrowserOption = {
   available: boolean
   executablePath: string
   channel: string
+  gostSuitable: boolean
+}
+
+export type DetectBrowsersDeps = {
+  exists?: (file: string) => boolean
+  chromiumReady?: (existsFn: (file: string) => boolean) => boolean
+  platform?: string
+  env?: NodeJS.ProcessEnv
+  homedir?: string
+  registry?: WindowsRegistry | null
 }
 
 const home = os.homedir()
@@ -47,6 +58,12 @@ export const browserCandidates: Array<{ id: Exclude<BrowserId, 'chromium' | 'cus
   },
 ]
 
+const KNOWN_BROWSER_IDS: BrowserId[] = ['chromium', 'chrome', 'yandex', 'chromium-gost', 'custom']
+
+export function isBrowserId(value: string | undefined): value is BrowserId {
+  return Boolean(value && KNOWN_BROWSER_IDS.includes(value as BrowserId))
+}
+
 export function playwrightChromiumPath(): string {
   const require = createRequire(typeof __filename === 'string' ? __filename : import.meta.url)
   const playwright = require('playwright') as { chromium: { executablePath: () => string } }
@@ -65,24 +82,165 @@ export function chromiumInstalled(
   }
 }
 
+function windowsRoots(env: NodeJS.ProcessEnv, homedir: string): { local: string; pf: string; pf86: string } {
+  return {
+    local: env.LOCALAPPDATA || path.win32.join(homedir, 'AppData', 'Local'),
+    pf: env.ProgramFiles || env.PROGRAMFILES || 'C:\\Program Files',
+    pf86: env['ProgramFiles(x86)'] || env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)',
+  }
+}
+
+function winJoin(root: string, ...parts: string[]): string {
+  return path.win32.join(root, ...parts)
+}
+
+export function windowsBrowserPaths(env: NodeJS.ProcessEnv = process.env, homedir: string = os.homedir()): {
+  chrome: string[]
+  yandex: string[]
+  gost: string[]
+} {
+  const { local, pf, pf86 } = windowsRoots(env, homedir)
+  return {
+    chrome: [
+      winJoin(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      winJoin(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      winJoin(local, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    ],
+    yandex: [
+      winJoin(local, 'Yandex', 'YandexBrowser', 'Application', 'browser.exe'),
+      winJoin(pf, 'Yandex', 'YandexBrowser', 'Application', 'browser.exe'),
+      winJoin(pf86, 'Yandex', 'YandexBrowser', 'Application', 'browser.exe'),
+      winJoin(local, 'Yandex', 'YandexBrowserCorp', 'Application', 'browser.exe'),
+      winJoin(pf, 'Yandex', 'YandexBrowserCorp', 'Application', 'browser.exe'),
+      winJoin(pf86, 'Yandex', 'YandexBrowserCorp', 'Application', 'browser.exe'),
+    ],
+    gost: [
+      winJoin(pf, 'Chromium-Gost', 'Application', 'chrome.exe'),
+      winJoin(pf86, 'Chromium-Gost', 'Application', 'chrome.exe'),
+      winJoin(local, 'Chromium-Gost', 'Application', 'chrome.exe'),
+      winJoin(pf, 'Chromium-Gost', 'chrome.exe'),
+      winJoin(pf86, 'Chromium-Gost', 'chrome.exe'),
+      winJoin(local, 'Chromium-Gost', 'chrome.exe'),
+      winJoin(pf, 'Chromium', 'Application', 'chrome.exe'),
+      winJoin(pf86, 'Chromium', 'Application', 'chrome.exe'),
+      winJoin(local, 'Chromium', 'Application', 'chrome.exe'),
+    ],
+  }
+}
+
+const UNINSTALL_ROOTS = [
+  'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+  'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+  'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+]
+
+const APP_PATH_KEYS = [
+  'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\chrome.exe',
+  'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\chrome.exe',
+  'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\browser.exe',
+  'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\browser.exe',
+]
+
+function firstExisting(paths: string[], exists: (file: string) => boolean): string {
+  return paths.find((file) => file && exists(file)) ?? ''
+}
+
+function classifyExecutable(file: string): Exclude<BrowserId, 'chromium' | 'custom'> | null {
+  const lower = file.replace(/\//g, '\\').toLowerCase()
+  if (lower.includes('chromium-gost') || lower.includes('chromium\\application\\chrome.exe')) return 'chromium-gost'
+  if (lower.includes('yandexbrowsercorp') || lower.includes('yandexbrowser') || lower.includes('\\yandex\\')) return 'yandex'
+  if (lower.includes('\\google\\chrome\\')) return 'chrome'
+  return null
+}
+
+function uninstallMatch(displayName: string): Exclude<BrowserId, 'chromium' | 'custom'> | null {
+  const name = displayName.toLowerCase()
+  if (name.includes('gost') || name.includes('гост')) return 'chromium-gost'
+  if (name.includes('яндекс') || name.includes('yandex')) return 'yandex'
+  if (name.includes('google chrome') || name === 'chrome') return 'chrome'
+  return null
+}
+
+function registryCandidates(registry: WindowsRegistry, exists: (file: string) => boolean): Record<'chrome' | 'yandex' | 'chromium-gost', string> {
+  const found = { chrome: '', yandex: '', 'chromium-gost': '' }
+  const consider = (file: string, hint?: Exclude<BrowserId, 'chromium' | 'custom'> | null) => {
+    const exe = executableFromRegistryPath(file)
+    if (!exe || !exists(exe)) return
+    const id = hint ?? classifyExecutable(exe)
+    if (!id || found[id]) return
+    found[id] = exe
+  }
+  for (const key of APP_PATH_KEYS) {
+    consider(registry.readValue(key, '') ?? '')
+  }
+  for (const root of UNINSTALL_ROOTS) {
+    for (const sub of registry.listSubkeys(root)) {
+      const key = `${root}\\${sub}`
+      const display = registry.readValue(key, 'DisplayName') ?? ''
+      const hint = uninstallMatch(display)
+      if (!hint) continue
+      const icon = executableFromRegistryPath(registry.readValue(key, 'DisplayIcon'))
+      if (icon) consider(icon, hint)
+      const location = (registry.readValue(key, 'InstallLocation') ?? '').trim()
+      if (!location) continue
+      const guesses = hint === 'yandex'
+        ? [winJoin(location, 'browser.exe'), winJoin(location, 'Application', 'browser.exe')]
+        : [winJoin(location, 'chrome.exe'), winJoin(location, 'Application', 'chrome.exe')]
+      for (const guess of guesses) consider(guess, hint)
+    }
+  }
+  return found
+}
+
+function resolveDeps(
+  existsOrDeps: ((file: string) => boolean) | DetectBrowsersDeps,
+  chromiumReady?: (existsFn: (file: string) => boolean) => boolean,
+): Required<Pick<DetectBrowsersDeps, 'exists' | 'platform' | 'env' | 'homedir'>> & {
+  chromiumReady: (existsFn: (file: string) => boolean) => boolean
+  registry: WindowsRegistry | null
+} {
+  const deps: DetectBrowsersDeps = typeof existsOrDeps === 'function' ? { exists: existsOrDeps, chromiumReady } : existsOrDeps
+  const exists = deps.exists ?? existsSync
+  const platform = deps.platform ?? process.platform
+  return {
+    exists,
+    platform,
+    env: deps.env ?? process.env,
+    homedir: deps.homedir ?? os.homedir(),
+    chromiumReady: deps.chromiumReady ?? chromiumReady ?? ((existsFn) => chromiumInstalled(existsFn)),
+    registry: deps.registry === undefined ? createWindowsRegistry(platform) : deps.registry,
+  }
+}
+
 export function detectBrowsers(
-  exists: (file: string) => boolean = existsSync,
+  existsOrDeps: ((file: string) => boolean) | DetectBrowsersDeps = existsSync,
   chromiumReady: (existsFn: (file: string) => boolean) => boolean = (existsFn) => chromiumInstalled(existsFn),
 ): BrowserOption[] {
-  const found = browserCandidates.map((candidate) => {
-    const executablePath = candidate.paths.find((file) => exists(file)) ?? ''
-    return {
-      id: candidate.id,
-      label: candidate.label,
-      available: executablePath.length > 0,
-      executablePath,
-      channel: candidate.channel,
-    }
-  })
+  const deps = resolveDeps(existsOrDeps, chromiumReady)
+  const windows = windowsBrowserPaths(deps.env, deps.homedir)
+  const registryFound = deps.registry ? registryCandidates(deps.registry, deps.exists) : { chrome: '', yandex: '', 'chromium-gost': '' }
+
+  const chromePath = firstExisting([
+    ...browserCandidates.find((item) => item.id === 'chrome')!.paths,
+    ...windows.chrome,
+    registryFound.chrome,
+  ], deps.exists)
+  const yandexPath = firstExisting([
+    ...browserCandidates.find((item) => item.id === 'yandex')!.paths,
+    ...windows.yandex,
+    registryFound.yandex,
+  ], deps.exists)
+  const gostPath = firstExisting([
+    ...windows.gost,
+    registryFound['chromium-gost'],
+  ], deps.exists)
+
   return [
-    { id: 'chromium', label: 'Встроенный Chromium', available: chromiumReady(exists), executablePath: '', channel: '' },
-    ...found,
-    { id: 'custom', label: 'Другой (путь)', available: true, executablePath: '', channel: '' },
+    { id: 'chromium-gost', label: 'Chromium-Gost', available: gostPath.length > 0, executablePath: gostPath, channel: '', gostSuitable: true },
+    { id: 'yandex', label: 'Яндекс Браузер', available: yandexPath.length > 0, executablePath: yandexPath, channel: '', gostSuitable: true },
+    { id: 'chrome', label: 'Google Chrome', available: chromePath.length > 0, executablePath: chromePath, channel: 'chrome', gostSuitable: false },
+    { id: 'chromium', label: 'Встроенный Chromium', available: deps.chromiumReady(deps.exists), executablePath: '', channel: '', gostSuitable: false },
+    { id: 'custom', label: 'Другой браузер', available: true, executablePath: '', channel: '', gostSuitable: false },
   ]
 }
 
@@ -91,12 +249,12 @@ export type BrowserLaunch = { channel?: string; executablePath?: string }
 export function resolveBrowserLaunch(choice: BrowserId, customPath: string, options = detectBrowsers()): BrowserLaunch {
   if (choice === 'chromium') return {}
   if (choice === 'custom') {
-    if (!customPath.trim()) throw new Error('Укажите путь к браузеру.')
+    if (!customPath.trim()) throw new Error('Выберите файл браузера.')
     return { executablePath: customPath.trim() }
   }
   const match = options.find((item) => item.id === choice)
   if (!match?.available || !match.executablePath) {
-    throw new Error(`${match?.label ?? 'Браузер'} не найден в /Applications. Выберите «Другой» и укажите путь вручную.`)
+    throw new Error(`${match?.label ?? 'Браузер'} не найден. Выберите другой браузер или укажите файл программы.`)
   }
   return { executablePath: match.executablePath }
 }
@@ -141,7 +299,7 @@ export function resolveHeadlessLaunch(
 }
 
 function requestedBrowser(value: string | undefined): BrowserId {
-  if (value === 'chrome' || value === 'yandex' || value === 'custom' || value === 'chromium') return value
+  if (isBrowserId(value)) return value
   return 'chromium'
 }
 
@@ -154,9 +312,17 @@ export function rejectClientProfilePath(requested: { profilePath?: unknown }): v
   throw new Error('Путь к профилю браузера нельзя передать в запросе.')
 }
 
+export function rejectClientExecutablePath(requested: { executablePath?: unknown }): void {
+  if (!Object.prototype.hasOwnProperty.call(requested, 'executablePath')) return
+  const value = requested.executablePath
+  if (value == null) return
+  if (typeof value === 'string' && value.trim() === '') return
+  throw new Error('Путь к браузеру нельзя передать в запросе.')
+}
+
 /**
  * Путь к браузеру для записи не берётся произвольно из тела HTTP-запроса.
- * Для chrome/yandex/chromium — только путь из списка найденных браузеров.
+ * Для chrome/yandex/chromium-gost/chromium — только путь из списка найденных браузеров.
  * Для «другого» — только путь, уже записанный в локальных настройках.
  * Если в запросе передан путь найденного браузера, выбирается этот браузер из списка.
  */
@@ -186,18 +352,22 @@ export function resolveRecordingRequest(
   throw new Error('Путь к браузеру нельзя передать в запросе. Укажите его в локальных настройках студии или выберите найденный браузер.')
 }
 
+export function isSystemRecordingBrowser(id: BrowserId): boolean {
+  return id === 'chrome' || id === 'yandex' || id === 'chromium-gost'
+}
+
 export function assertRecordingBrowser(
   choice: BrowserId,
   customPath: string,
   options = detectBrowsers(),
   chromiumReady = chromiumInstalled(),
 ): BrowserLaunch {
-  const system = options.some((item) => (item.id === 'chrome' || item.id === 'yandex') && item.available)
+  const system = options.some((item) => isSystemRecordingBrowser(item.id) && item.available)
   if (!chromiumReady && !system && choice !== 'custom') {
-    throw new Error('Не найден браузер для записи. Установите Chromium или Google Chrome.')
+    throw new Error('Не найден браузер для записи. Установите Chromium, Google Chrome, Яндекс Браузер или Chromium-Gost.')
   }
   if (choice === 'chromium' && !chromiumReady) {
-    throw new Error('Chromium не установлен. Выберите Google Chrome или установите Chromium.')
+    throw new Error('Chromium не установлен. Выберите Google Chrome, Яндекс Браузер или Chromium-Gost, либо установите Chromium.')
   }
   return resolveBrowserLaunch(choice, customPath, options)
 }
@@ -228,7 +398,7 @@ export async function launchHeadless(
   )
 }
 
-export const gostBrowserHint = 'Если сайт не открывается из-за сертификата (российские сертификаты ГОСТ), выберите Яндекс Браузер.'
+export const gostBrowserHint = 'Для порталов с сертификатами ГОСТ и электронной подписью выберите Chromium-Gost или Яндекс Браузер.'
 
 export type StudioSettings = {
   browser: BrowserId
@@ -249,8 +419,11 @@ export function settingsFromSaved(
 ): StudioSettings {
   const autoRenderMatchThreshold = parseAutoRenderMatchThreshold(parsed.autoRenderMatchThreshold)
   const persistentProfile = parsed.persistentProfile === true
-  if (parsed.browser === 'chromium' || parsed.browser === 'chrome' || parsed.browser === 'yandex' || parsed.browser === 'custom') {
+  if (isBrowserId(parsed.browser) && parsed.browser !== 'custom') {
     return { browser: parsed.browser, executablePath: parsed.executablePath ?? '', autoRenderMatchThreshold, persistentProfile }
+  }
+  if (parsed.browser === 'custom') {
+    return { browser: 'custom', executablePath: parsed.executablePath ?? '', autoRenderMatchThreshold, persistentProfile }
   }
   const executablePath = parsed.executablePath ?? ''
   if (executablePath) {
