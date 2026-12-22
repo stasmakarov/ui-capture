@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { Lesson, Mode } from '../../shared/lesson.ts'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import type { Lesson, RenderMode } from '../../shared/lesson.ts'
 import { LessonPlayer, type LessonPlayerProps } from '../../player/src/LessonPlayer.tsx'
+import { isScreenshotOnlyLesson } from '../../player/src/screenshotLesson.ts'
 import type { PlayerComponent } from './LessonPlayView.tsx'
 import {
   loadPreviewMetadata,
@@ -9,12 +10,9 @@ import {
 } from './previewLessonSource.ts'
 
 const defaultFetch = fetch.bind(globalThis)
-
-const MODES: { id: Mode; label: string }[] = [
-  { id: 'show', label: 'Покажи' },
-  { id: 'try', label: 'Попробуй' },
-  { id: 'test', label: 'Проверь' },
-]
+const SIDEBAR_MIN = 168
+const SIDEBAR_MAX = 480
+const SIDEBAR_DEFAULT = 240
 
 type PreviewPlayViewProps = {
   token: string
@@ -33,13 +31,15 @@ export function PreviewPlayView({
   const [metadata, setMetadata] = useState<PreviewMetadata | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [versionId, setVersionId] = useState<string | null>(null)
-  const [mode, setMode] = useState<Mode>('try')
   const [highlight, setHighlight] = useState(true)
   const [thumbsOpen, setThumbsOpen] = useState(true)
   const [lesson, setLesson] = useState<Lesson | null>(null)
   const [stepIndex, setStepIndex] = useState(0)
   const [seekNonce, setSeekNonce] = useState<number | undefined>(undefined)
   const [seekStep, setSeekStep] = useState(0)
+  const [renderMode, setRenderMode] = useState<RenderMode>('dom')
+  const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT)
+  const dragRef = useRef<{ startX: number; startWidth: number } | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -68,6 +68,7 @@ export function PreviewPlayView({
   const onLessonReady = useCallback((next: Lesson) => {
     setLesson(next)
     setStepIndex(0)
+    setRenderMode(isScreenshotOnlyLesson(next) ? 'screenshot' : 'dom')
   }, [])
 
   const onStepChange = useCallback((index: number) => {
@@ -80,12 +81,38 @@ export function PreviewPlayView({
     setStepIndex(index)
   }
 
+  function closePreview() {
+    window.close()
+  }
+
+  function onSplitterPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault()
+    dragRef.current = { startX: event.clientX, startWidth: sidebarWidth }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function onSplitterPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current
+    if (!drag) return
+    const next = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, drag.startWidth + (event.clientX - drag.startX)))
+    setSidebarWidth(next)
+  }
+
+  function onSplitterPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    dragRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+  }
+
   if (error) {
     return (
       <div className="portal preview-shell">
-        <header className="preview-toolbar">
-          <span className="preview-badge">Превью</span>
-          <strong>Предпросмотр недоступен</strong>
+        <header className="preview-header">
+          <div className="preview-header-info">
+            <span className="preview-badge">Превью</span>
+            <strong>Предпросмотр недоступен</strong>
+          </div>
         </header>
         <p className="error-banner page" role="alert">{error}</p>
       </div>
@@ -95,91 +122,114 @@ export function PreviewPlayView({
   if (!metadata || !source || !versionId) {
     return (
       <div className="portal preview-shell">
-        <header className="preview-toolbar">
-          <span className="preview-badge">Превью</span>
-          <strong>Загрузка урока…</strong>
+        <header className="preview-header">
+          <div className="preview-header-info">
+            <span className="preview-badge">Превью</span>
+            <strong>Загрузка урока…</strong>
+          </div>
         </header>
       </div>
     )
   }
 
+  const screenshotOnly = lesson ? isScreenshotOnlyLesson(lesson) : false
+  const showRenderToggle = Boolean(lesson) && !screenshotOnly
+
   const playerProps: LessonPlayerProps = {
     source,
-    initialMode: mode,
+    initialMode: 'try',
     embedded: true,
     hideModeSwitch: true,
+    hideExit: true,
+    inspect: true,
+    fillWidth: true,
+    renderMode,
     highlightHotspot: highlight,
     seekStepIndex: seekStep,
     seekNonce,
     onLessonReady,
     onStepChange,
-    onExit: () => window.close(),
+    onExit: closePreview,
     exitLabel: 'Закрыть превью',
   }
 
   return (
     <div className={highlight ? 'portal preview-shell highlight-hotspot' : 'portal preview-shell'}>
-      <header className="preview-toolbar">
-        <span className="preview-badge">Превью</span>
-        <div className="preview-title">
-          <strong>{metadata.title}</strong>
+      <header className="preview-header">
+        <div className="preview-header-info">
+          <span className="preview-badge">Превью</span>
+          <strong className="preview-lesson-title">{metadata.title}</strong>
+        </div>
+        <div className="preview-header-controls">
           <span className={`preview-status preview-status-${metadata.status.toLowerCase()}`}>
             {metadata.statusLabel}
           </span>
-        </div>
-        {metadata.versions.length > 1 && (
-          <div className="preview-versions" role="tablist" aria-label="Версия урока">
-            {metadata.versions.map((version) => (
+          <label className="preview-version-field">
+            <span className="preview-sr-only">Версия урока</span>
+            <select
+              aria-label="Версия урока"
+              value={versionId}
+              onChange={(event) => {
+                setVersionId(event.currentTarget.value)
+                setLesson(null)
+                setStepIndex(0)
+                setSeekNonce(undefined)
+                setSeekStep(0)
+              }}
+            >
+              {metadata.versions.map((version) => (
+                <option key={version.id} value={version.id}>
+                  v{version.versionNo}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="preview-toggle">
+            <input
+              type="checkbox"
+              checked={highlight}
+              onChange={(event) => setHighlight(event.currentTarget.checked)}
+            />
+            Подсветить мишень
+          </label>
+          {showRenderToggle ? (
+            <div className="preview-render-toggle" role="tablist" aria-label="Способ показа">
               <button
-                key={version.id}
                 type="button"
                 role="tab"
-                aria-selected={version.id === versionId}
-                className={version.id === versionId ? 'on' : ''}
-                onClick={() => {
-                  setVersionId(version.id)
-                  setLesson(null)
-                  setStepIndex(0)
-                  setSeekNonce(undefined)
-                  setSeekStep(0)
-                }}
+                aria-selected={renderMode === 'dom'}
+                className={renderMode === 'dom' ? 'on' : ''}
+                onClick={() => setRenderMode('dom')}
               >
-                v{version.versionNo}
+                Разметка
               </button>
-            ))}
-          </div>
-        )}
-        <div className="preview-modes" role="tablist" aria-label="Режим урока">
-          {MODES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={mode === item.id}
-              className={mode === item.id ? 'on' : ''}
-              onClick={() => setMode(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={renderMode === 'screenshot'}
+                className={renderMode === 'screenshot' ? 'on' : ''}
+                onClick={() => setRenderMode('screenshot')}
+              >
+                Скриншот
+              </button>
+            </div>
+          ) : null}
+          <button
+            type="button"
+            className="ghost preview-thumbs-toggle"
+            onClick={() => setThumbsOpen((value) => !value)}
+          >
+            {thumbsOpen ? 'Скрыть шаги' : 'Показать шаги'}
+          </button>
+          <button type="button" className="preview-close" onClick={closePreview}>
+            Закрыть превью
+          </button>
         </div>
-        <label className="preview-toggle">
-          <input
-            type="checkbox"
-            checked={highlight}
-            onChange={(event) => setHighlight(event.currentTarget.checked)}
-          />
-          Подсветить мишень
-        </label>
-        <button
-          type="button"
-          className="ghost preview-thumbs-toggle"
-          onClick={() => setThumbsOpen((value) => !value)}
-        >
-          {thumbsOpen ? 'Скрыть шаги' : 'Показать шаги'}
-        </button>
       </header>
-      <div className={thumbsOpen ? 'preview-body' : 'preview-body thumbs-collapsed'}>
+      <div
+        className={thumbsOpen ? 'preview-body' : 'preview-body thumbs-collapsed'}
+        style={thumbsOpen ? { gridTemplateColumns: `${sidebarWidth}px 6px minmax(0, 1fr)` } : undefined}
+      >
         {thumbsOpen && (
           <aside className="preview-thumbs" aria-label="Шаги урока">
             {(lesson?.steps ?? []).map((step, index) => {
@@ -209,9 +259,25 @@ export function PreviewPlayView({
             {!lesson && <p className="preview-thumbs-empty">Загрузка шагов…</p>}
           </aside>
         )}
+        {thumbsOpen ? (
+          <div
+            className="preview-splitter"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Изменить ширину списка шагов"
+            aria-valuemin={SIDEBAR_MIN}
+            aria-valuemax={SIDEBAR_MAX}
+            aria-valuenow={sidebarWidth}
+            tabIndex={0}
+            onPointerDown={onSplitterPointerDown}
+            onPointerMove={onSplitterPointerMove}
+            onPointerUp={onSplitterPointerUp}
+            onPointerCancel={onSplitterPointerUp}
+          />
+        ) : null}
         <div className="preview-stage player-stage">
           <Player
-            key={`${versionId}:${mode}`}
+            key={versionId}
             {...playerProps}
           />
         </div>

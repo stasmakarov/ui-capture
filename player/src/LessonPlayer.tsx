@@ -38,6 +38,10 @@ export type LessonPlayerProps = {
   exitLabel?: string;
   embedded?: boolean;
   hideModeSwitch?: boolean;
+  hideExit?: boolean;
+  inspect?: boolean;
+  fillWidth?: boolean;
+  renderMode?: RenderMode;
   highlightHotspot?: boolean;
   seekStepIndex?: number;
   seekNonce?: number;
@@ -60,6 +64,10 @@ export function LessonPlayer({
   exitLabel = 'К каталогу',
   embedded = false,
   hideModeSwitch = false,
+  hideExit = false,
+  inspect = false,
+  fillWidth = false,
+  renderMode: renderModeProp,
   highlightHotspot = false,
   seekStepIndex,
   seekNonce,
@@ -71,15 +79,17 @@ export function LessonPlayer({
   onLessonReady,
   onStepChange,
 }: LessonPlayerProps) {
+  const startMode: Mode = inspect ? 'try' : initialMode;
   const [lesson, setLesson] = useState<Lesson | null>(null);
   const [lessonError, setLessonError] = useState<string | null>(null);
-  const [mode, setMode] = useState<Mode>(initialMode);
-  const [renderMode, setRenderMode] = useState<RenderMode>('dom');
-  const [runtime, setRuntime] = useState<RuntimeState>(() => createState(initialMode));
+  const [mode, setMode] = useState<Mode>(startMode);
+  const [renderMode, setRenderMode] = useState<RenderMode>(renderModeProp ?? 'dom');
+  const [runtime, setRuntime] = useState<RuntimeState>(() => createState(startMode));
   const [paused, setPaused] = useState(false);
   const [readyToken, setReadyToken] = useState<string | null>(null);
   const [documentHtml, setDocumentHtml] = useState<string | null>(null);
   const [htmlReady, setHtmlReady] = useState(false);
+  const [htmlFailed, setHtmlFailed] = useState(false);
   const [screenshotSrc, setScreenshotSrc] = useState('');
   const [finishResult, setFinishResult] = useState<AttemptFinishResult | null>(null);
   const [localScore, setLocalScore] = useState<number | null>(null);
@@ -93,6 +103,10 @@ export function LessonPlayer({
   }, [onLoadError]);
 
   useEffect(() => {
+    if (renderModeProp) setRenderMode(renderModeProp);
+  }, [renderModeProp]);
+
+  useEffect(() => {
     let cancelled = false;
     setLesson(null);
     setLessonError(null);
@@ -100,13 +114,14 @@ export function LessonPlayer({
     setFinishResult(null);
     setLocalScore(null);
     setTaskOpen(false);
-    setMode(initialMode);
+    setHtmlFailed(false);
+    setMode(startMode);
     source.loadLesson()
       .then((parsed) => {
         if (cancelled) return;
         setLesson(parsed);
-        setRenderMode(isScreenshotOnlyLesson(parsed) ? 'screenshot' : parsed.meta.defaultRenderMode);
-        setRuntime(createState(initialMode));
+        setRenderMode(renderModeProp ?? (isScreenshotOnlyLesson(parsed) ? 'screenshot' : 'dom'));
+        setRuntime(createState(startMode));
         setPaused(false);
         telemetryRef.current = createTelemetry(parsed);
         telemetryRef.current.start();
@@ -121,7 +136,7 @@ export function LessonPlayer({
     return () => {
       cancelled = true;
     };
-    // initialMode is captured when a source is opened; later mode switches stay inside the player
+    // startMode is captured when a source is opened; later mode switches stay inside the player
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source]);
 
@@ -134,11 +149,11 @@ export function LessonPlayer({
       stepIndex: index,
       status: 'play',
     });
-    setPaused(true);
+    setPaused(inspect);
     setFinishResult(null);
     setLocalScore(null);
     finishingRef.current = false;
-  }, [lesson, mode, seekNonce, seekStepIndex]);
+  }, [inspect, lesson, mode, seekNonce, seekStepIndex]);
 
   useEffect(() => {
     onStepChange?.(runtime.stepIndex, runtime.status);
@@ -147,13 +162,25 @@ export function LessonPlayer({
   const screen = lesson ? currentScreen(lesson, runtime) : undefined;
   const step = lesson && runtime.status === 'play' ? lesson.steps[runtime.stepIndex] ?? null : null;
   const screenshotOnly = lesson ? isScreenshotOnlyLesson(lesson) : false;
-  const effectiveRenderMode: RenderMode = screenshotOnly ? 'screenshot' : renderMode;
+  const htmlUsable = Boolean(screen?.html) && Boolean(documentHtml) && !htmlFailed;
+  const requestedRenderMode: RenderMode = screenshotOnly
+    ? 'screenshot'
+    : inspect
+      ? (renderModeProp ?? renderMode)
+      : 'dom';
+  const effectiveRenderMode: RenderMode = screenshotOnly || !htmlUsable ? 'screenshot' : requestedRenderMode;
   const ready = readyToken === `${effectiveRenderMode}:${screen?.id ?? ''}`;
   const htmlCacheRef = useRef<Record<string, string | null>>({});
+  const playbackMode: Mode = inspect ? 'try' : mode;
 
   useEffect(() => {
     htmlCacheRef.current = {};
+    setHtmlFailed(false);
   }, [source, lesson]);
+
+  useEffect(() => {
+    setHtmlFailed(false);
+  }, [renderModeProp, screen?.id]);
 
   useEffect(() => {
     if (!lesson || !screen) return;
@@ -205,7 +232,7 @@ export function LessonPlayer({
     void attemptReporter.startAttempt({
       lessonVersionId,
       groupId,
-      mode,
+      mode: playbackMode,
       renderMode: effectiveRenderMode,
     }).then((started) => {
       if (!cancelled) onAttemptStarted?.(started);
@@ -213,17 +240,17 @@ export function LessonPlayer({
     return () => {
       cancelled = true;
     };
-  }, [attemptReporter, lesson, lessonVersionId, groupId, mode, effectiveRenderMode, onAttemptStarted]);
+  }, [attemptReporter, lesson, lessonVersionId, groupId, playbackMode, effectiveRenderMode, onAttemptStarted]);
 
   useEffect(() => {
-    if (!lesson || mode !== 'show' || runtime.status !== 'play' || !step?.audio) return;
+    if (!lesson || inspect || playbackMode !== 'show' || runtime.status !== 'play' || !step?.audio) return;
     const src = step.audio.startsWith('data:') ? step.audio : source.resolveAssetUrl(step.audio);
     const audio = new Audio(src);
     void audio.play().catch(() => undefined);
     return () => {
       audio.pause();
     };
-  }, [lesson, mode, runtime.status, step?.id, step?.audio, source]);
+  }, [inspect, lesson, playbackMode, runtime.status, step?.id, step?.audio, source]);
 
   const finishIfNeeded = useCallback(async (next: RuntimeState) => {
     if (next.status !== 'done' || finishingRef.current) return;
@@ -250,7 +277,7 @@ export function LessonPlayer({
   }, [attemptReporter]);
 
   useEffect(() => {
-    if (!lesson || mode !== 'show' || runtime.status !== 'play' || paused || !ready) return;
+    if (inspect || !lesson || playbackMode !== 'show' || runtime.status !== 'play' || paused || !ready) return;
     const current = lesson.steps[runtime.stepIndex];
     if (!current) return;
     const delay = current.action === 'input' ? 1800 : 1400;
@@ -263,11 +290,15 @@ export function LessonPlayer({
       });
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [lesson, mode, runtime.status, runtime.stepIndex, paused, ready, publishStep, finishIfNeeded]);
+  }, [inspect, lesson, playbackMode, runtime.status, runtime.stepIndex, paused, ready, publishStep, finishIfNeeded]);
 
   const onReady = useCallback((token: string) => setReadyToken(token), []);
+  const onHtmlFailed = useCallback(() => {
+    setHtmlFailed(true);
+    setReadyToken(null);
+  }, []);
   const onAttempt = useCallback((attempt: Attempt) => {
-    if (!lesson || mode === 'show') return;
+    if (!lesson || playbackMode === 'show') return;
     setRuntime((prev) => {
       if (prev.status === 'done') return prev;
       const next = reduceLesson(lesson, prev, { type: 'attempt', attempt });
@@ -275,9 +306,10 @@ export function LessonPlayer({
       void finishIfNeeded(next);
       return next;
     });
-  }, [lesson, mode, publishStep, finishIfNeeded]);
+  }, [lesson, playbackMode, publishStep, finishIfNeeded]);
 
   function switchMode(next: Mode) {
+    if (inspect) return;
     setMode(next);
     onModeChange?.(next);
     setRuntime(createState(next));
@@ -292,7 +324,7 @@ export function LessonPlayer({
   }
 
   function restart() {
-    setRuntime(createState(mode));
+    setRuntime(createState(playbackMode));
     setPaused(false);
     setFinishResult(null);
     setLocalScore(null);
@@ -306,7 +338,7 @@ export function LessonPlayer({
       void attemptReporter.startAttempt({
         lessonVersionId,
         groupId,
-        mode,
+        mode: playbackMode,
         renderMode: effectiveRenderMode,
       }).then((started) => onAttemptStarted?.(started)).catch(() => undefined);
     }
@@ -341,8 +373,7 @@ export function LessonPlayer({
         screenTitle={screen.title}
         step={step}
         runtime={runtime}
-        mode={mode}
-        renderMode={effectiveRenderMode}
+        mode={playbackMode}
         screenshotOnly={screenshotOnly}
         viewport={screen.viewport}
         paused={paused}
@@ -351,11 +382,12 @@ export function LessonPlayer({
         localScore={localScore}
         resolveAssetUrl={(relativePath) => source.resolveAssetUrl(relativePath)}
         exitLabel={exitLabel}
-        hideModeSwitch={hideModeSwitch}
+        hideModeSwitch={hideModeSwitch || inspect}
+        hideExit={hideExit || inspect}
+        fillWidth={fillWidth}
         taskOpen={taskOpen}
         onToggleTask={() => setTaskOpen((value) => !value)}
         onMode={switchMode}
-        onRender={setRenderMode}
         onPause={() => setPaused((value) => !value)}
         onNext={() => setRuntime((prev) => {
           const next = reduceLesson(lesson, prev, { type: 'show-advance' });
@@ -373,12 +405,14 @@ export function LessonPlayer({
           screenshotSrc={screenshotSrc || source.resolveAssetUrl(screen.screenshot)}
           step={step}
           renderMode={effectiveRenderMode}
-          interactive={mode !== 'show' && runtime.status === 'play'}
-          demoValue={mode === 'show' && step?.action === 'input' ? inputDemoValue(step) : null}
-          demoChecked={mode === 'show' && step ? expectedCheckedOf(step) ?? null : null}
+          interactive={playbackMode !== 'show' && runtime.status === 'play'}
+          demoValue={playbackMode === 'show' && step?.action === 'input' ? inputDemoValue(step) : null}
+          demoChecked={playbackMode === 'show' && step ? expectedCheckedOf(step) ?? null : null}
           highlightHotspot={highlightHotspot}
+          disableAutoScroll={inspect}
           onAttempt={onAttempt}
           onReady={onReady}
+          onHtmlFailed={onHtmlFailed}
         />
       </Player>
     </div>
@@ -403,7 +437,6 @@ function Player({
   step,
   runtime,
   mode,
-  renderMode,
   screenshotOnly,
   viewport,
   paused,
@@ -413,10 +446,11 @@ function Player({
   resolveAssetUrl,
   exitLabel,
   hideModeSwitch,
+  hideExit,
+  fillWidth,
   taskOpen,
   onToggleTask,
   onMode,
-  onRender,
   onPause,
   onNext,
   onRestart,
@@ -428,7 +462,6 @@ function Player({
   step: Lesson['steps'][number] | null;
   runtime: RuntimeState;
   mode: Mode;
-  renderMode: RenderMode;
   screenshotOnly: boolean;
   viewport: { width: number; height: number };
   paused: boolean;
@@ -438,10 +471,11 @@ function Player({
   resolveAssetUrl: (relativePath: string) => string;
   exitLabel: string;
   hideModeSwitch?: boolean;
+  hideExit?: boolean;
+  fillWidth?: boolean;
   taskOpen: boolean;
   onToggleTask: () => void;
   onMode: (mode: Mode) => void;
-  onRender: (mode: RenderMode) => void;
   onPause: () => void;
   onNext: () => void;
   onRestart: () => void;
@@ -456,7 +490,7 @@ function Player({
   const scorePercent = typeof localScore === 'number' ? localScore : finishResult?.score;
   return (
     <div className="workspace">
-      <FitFrame viewport={viewport}>{children}</FitFrame>
+      <FitFrame viewport={viewport} fillWidth={fillWidth}>{children}</FitFrame>
       <aside className="panel">
         <div className="panel-toolbar">
           <p className="screen-name">Экран: {screenTitle}</p>
@@ -468,7 +502,7 @@ function Player({
               aria-controls="lesson-task-panel"
               onClick={onToggleTask}
             >
-              Моё задание
+              Задание
             </button>
           ) : null}
         </div>
@@ -477,10 +511,10 @@ function Player({
             id="lesson-task-panel"
             className="task-panel"
             role="region"
-            aria-label="Моё задание"
+            aria-label="Задание"
           >
             <div className="task-panel-head">
-              <h2>Моё задание</h2>
+              <h2>Задание</h2>
               <button type="button" className="ghost" onClick={onToggleTask}>Закрыть</button>
             </div>
             {taskBrief ? <p className="task-panel-body">{taskBrief}</p> : null}
@@ -518,12 +552,7 @@ function Player({
         )}
         {screenshotOnly ? (
           <p className="mode-note">Режим: скриншот</p>
-        ) : (
-          <div className="switch" role="tablist" aria-label="Способ показа">
-            <button type="button" className={renderMode === 'dom' ? 'on' : ''} onClick={() => onRender('dom')}>Разметка</button>
-            <button type="button" className={renderMode === 'screenshot' ? 'on' : ''} onClick={() => onRender('screenshot')}>Скриншот</button>
-          </div>
-        )}
+        ) : null}
         {runtime.status === 'done' ? (
           <div className="result">
             <h2>{mode === 'test' ? 'Проверка завершена' : 'Урок пройден'}</h2>
@@ -541,12 +570,9 @@ function Player({
                 {typeof passScore === 'number' ? ` Порог: ${passScore}%.` : ''}
                 {finishResult?.passed === true ? ' Зачёт.' : ''}
                 {finishResult?.passed === false ? ' Незачёт.' : ''}
-                {mode !== 'test' && !screenshotOnly ? ' Можно переключить показ на скриншот и пройти тот же урок ещё раз.' : ''}
               </p>
-            ) : screenshotOnly ? (
-              <p>Все шаги выполнены.</p>
             ) : (
-              <p>Все шаги выполнены. Можно переключить показ на скриншот и пройти тот же урок ещё раз.</p>
+              <p>Все шаги выполнены.</p>
             )}
           </div>
         ) : (
@@ -580,7 +606,7 @@ function Player({
             </>
           )}
           <button type="button" onClick={onRestart}>Сначала</button>
-          <button type="button" className="ghost" onClick={onCatalog}>{exitLabel}</button>
+          {hideExit ? null : <button type="button" className="ghost" onClick={onCatalog}>{exitLabel}</button>}
         </div>
       </aside>
     </div>
@@ -589,9 +615,11 @@ function Player({
 
 function FitFrame({
   viewport,
+  fillWidth = false,
   children,
 }: {
   viewport: { width: number; height: number };
+  fillWidth?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -601,14 +629,20 @@ function FitFrame({
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
-    const apply = () => setScale(Math.min(1, Math.max(0.2, (node.clientWidth - 8) / width)));
+    const apply = () => {
+      const available = Math.max(0, node.clientWidth - (fillWidth ? 0 : 8));
+      const next = fillWidth
+        ? Math.max(0.2, available / width)
+        : Math.min(1, Math.max(0.2, available / width));
+      setScale(next);
+    };
     apply();
     const observer = new ResizeObserver(apply);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [width]);
+  }, [fillWidth, width]);
   return (
-    <div className="stage-wrap" ref={ref}>
+    <div className={fillWidth ? 'stage-wrap stage-wrap-fill' : 'stage-wrap'} ref={ref}>
       <div className="scaler" style={{ width: width * scale, height: height * scale }}>
         <div className="scaled" style={{ transform: `scale(${scale})`, width, height }}>{children}</div>
       </div>

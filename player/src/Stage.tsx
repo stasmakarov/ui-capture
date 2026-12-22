@@ -24,8 +24,10 @@ type StageProps = {
   demoValue: string | null;
   demoChecked?: boolean | null;
   highlightHotspot?: boolean;
+  disableAutoScroll?: boolean;
   onAttempt: (attempt: Attempt) => void;
   onReady: (token: string) => void;
+  onHtmlFailed?: () => void;
 };
 
 function boxStyle(box: LessonScreen['hotspots'][number]['box']): CSSProperties {
@@ -37,7 +39,7 @@ function boxStyle(box: LessonScreen['hotspots'][number]['box']): CSSProperties {
   };
 }
 
-export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, renderMode, interactive, demoValue, demoChecked = null, highlightHotspot = false, onAttempt, onReady }: StageProps) {
+export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, renderMode, interactive, demoValue, demoChecked = null, highlightHotspot = false, disableAutoScroll = false, onAttempt, onReady, onHtmlFailed }: StageProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const attemptRef = useRef(onAttempt);
   const interactiveRef = useRef(interactive);
@@ -45,12 +47,16 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
   const demoRef = useRef(demoValue);
   const demoCheckedRef = useRef(demoChecked);
   const highlightRef = useRef(highlightHotspot);
+  const autoScrollRef = useRef(!disableAutoScroll);
+  const htmlFailedRef = useRef(onHtmlFailed);
   attemptRef.current = onAttempt;
   interactiveRef.current = interactive;
   stepRef.current = step;
   demoRef.current = demoValue;
   demoCheckedRef.current = demoChecked;
   highlightRef.current = highlightHotspot;
+  autoScrollRef.current = !disableAutoScroll;
+  htmlFailedRef.current = onHtmlFailed;
   const token = `${renderMode}:${screen.id}`;
   const fetchKey = `${lessonId}/${screen.html}`;
   const [fetchedHtml, setFetchedHtml] = useState<{ key: string; html: string } | null>(null);
@@ -92,16 +98,22 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
       if (doc.documentElement.dataset.trainerBound === 'yes') return;
       bindDocument(doc, attemptRef, interactiveRef);
       restoreFrozenScroll(doc, pageScroll);
-      paintDom(doc, stepRef.current, demoRef.current, demoCheckedRef.current, highlightRef.current);
+      paintDom(doc, stepRef.current, demoRef.current, demoCheckedRef.current, highlightRef.current, autoScrollRef.current);
       onReady(token);
     };
     iframe.addEventListener('load', onLoad);
     const timer = window.setInterval(onLoad, 100);
     const stop = window.setTimeout(() => window.clearInterval(timer), 3000);
+    const fail = window.setTimeout(() => {
+      const doc = iframe.contentDocument;
+      if (doc?.documentElement?.dataset.trainerBound === 'yes') return;
+      htmlFailedRef.current?.();
+    }, 3200);
     return () => {
       iframe.removeEventListener('load', onLoad);
       window.clearInterval(timer);
       window.clearTimeout(stop);
+      window.clearTimeout(fail);
     };
   }, [documentHtml, lessonId, screen.html, scrollX, scrollY, renderMode, token, onReady]);
 
@@ -109,8 +121,8 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
     if (renderMode !== 'dom') return;
     const doc = iframeRef.current?.contentDocument;
     if (!doc) return;
-    return paintDom(doc, step, demoValue, demoChecked, highlightHotspot);
-  }, [renderMode, step, demoValue, demoChecked, token, highlightHotspot]);
+    return paintDom(doc, step, demoValue, demoChecked, highlightHotspot, !disableAutoScroll);
+  }, [renderMode, step, demoValue, demoChecked, token, highlightHotspot, disableAutoScroll]);
 
   useEffect(() => {
     if (renderMode === 'screenshot') onReady(token);
@@ -425,7 +437,7 @@ function ScreenshotField({
   );
 }
 
-function paintDom(doc: Document, step: LessonStep | null, demoValue: string | null, demoChecked: boolean | null = null, highlightHotspot = false) {
+function paintDom(doc: Document, step: LessonStep | null, demoValue: string | null, demoChecked: boolean | null = null, highlightHotspot = false, autoScroll = true) {
   doc.querySelectorAll('.trainer-target').forEach((node) => node.classList.remove('trainer-target'));
   doc.querySelectorAll('.trainer-target-preview').forEach((node) => node.classList.remove('trainer-target-preview'));
   if (!step) return;
@@ -434,7 +446,7 @@ function paintDom(doc: Document, step: LessonStep | null, demoValue: string | nu
   const node = target as HTMLElement;
   node.classList.add('trainer-target');
   if (highlightHotspot) node.classList.add('trainer-target-preview');
-  node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (autoScroll) node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (demoChecked !== null) {
     if (node.tagName === 'INPUT' && 'checked' in node) (node as HTMLInputElement).checked = demoChecked;
     else node.setAttribute('aria-checked', demoChecked ? 'true' : 'false');

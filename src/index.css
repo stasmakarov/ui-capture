@@ -335,6 +335,21 @@ select.shot-input option {
   font-size: 14px;
 }
 
+.task-toggle:hover {
+  background: #efe6d6;
+  color: #1c1915;
+}
+
+.task-toggle.on:hover {
+  background: #17375e;
+  color: #fff8ea;
+}
+
+.stage-wrap-fill {
+  padding: 0;
+  width: 100%;
+}
+
 .task-panel {
   margin-top: 12px;
   padding: 12px;
