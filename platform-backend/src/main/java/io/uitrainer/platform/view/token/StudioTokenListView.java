@@ -2,15 +2,8 @@ package io.uitrainer.platform.view.token;
 
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
-import com.vaadin.flow.component.combobox.ComboBox;
-import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.grid.Grid;
-import com.vaadin.flow.component.html.Paragraph;
-import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.notification.Notification;
-import com.vaadin.flow.component.orderedlayout.FlexComponent;
-import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
-import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.router.Route;
 import io.jmix.core.DataManager;
 import io.jmix.flowui.view.StandardView;
@@ -23,9 +16,7 @@ import io.uitrainer.platform.view.lesson.StatusBadges;
 import io.uitrainer.platform.view.main.MainView;
 import org.springframework.beans.factory.annotation.Autowired;
 
-import java.time.Duration;
-
-/** Токены студии: выпуск (токен показывается один раз) и отзыв; администратор видит токены всех пользователей. */
+/** Токены студии: просмотр и отзыв; администратор видит токены всех пользователей. */
 @Route(value = "studio-tokens", layout = MainView.class)
 @ViewController(id = PlatformViews.STUDIO_TOKENS)
 public class StudioTokenListView extends StandardView {
@@ -51,19 +42,6 @@ public class StudioTokenListView extends StandardView {
 
     @io.jmix.flowui.view.Subscribe
     public void onInit(InitEvent event) {
-        TextField name = new TextField("Название");
-        name.setPlaceholder("MacBook тренера");
-        name.setId("tokenName");
-        ComboBox<Integer> days = new ComboBox<>("Срок, дней");
-        days.setItems(30, 90, 365);
-        days.setValue(90);
-        days.setWidth("8em");
-        Button issue = new Button("Выпустить токен", VaadinIcon.PLUS.create(), e -> issue(name.getValue(), days.getValue()));
-        issue.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-        issue.setId("issueToken");
-        HorizontalLayout toolbar = new HorizontalLayout(name, days, issue);
-        toolbar.setDefaultVerticalComponentAlignment(FlexComponent.Alignment.END);
-
         boolean admin = access.isAdmin();
         if (admin) {
             grid.addColumn(t -> StudioTokenService.personName(t.getOwner())).setHeader("Владелец").setFlexGrow(1);
@@ -85,28 +63,7 @@ public class StudioTokenListView extends StandardView {
         grid.setSizeFull();
         grid.setId("tokensGrid");
 
-        getContent().add(new Paragraph("Токен связывает студию на вашем компьютере с платформой. "
-                + "Обычно он выпускается сам, когда вы нажимаете «Записать в студии». Здесь можно выпустить токен вручную "
-                + "(npx uitrainer platform-login) и отозвать потерянный."), toolbar, grid);
-        reload();
-    }
-
-    private void issue(String name, Integer days) {
-        StudioTokenService.IssuedToken issued = tokenService.issueToken(name, Duration.ofDays(days == null ? 90 : days));
-        Dialog dialog = new Dialog();
-        dialog.setHeaderTitle("Новый токен студии");
-        TextField value = new TextField();
-        value.setValue(issued.plainText());
-        value.setReadOnly(true);
-        value.setWidthFull();
-        value.addClassName("uic-token-plain");
-        value.setId("issuedTokenValue");
-        dialog.add(new Paragraph("Скопируйте токен сейчас — он показывается один раз, на сервере хранится только его хэш."), value);
-        Button close = new Button("Готово", e -> dialog.close());
-        close.setId("closeTokenDialog");
-        dialog.getFooter().add(close);
-        dialog.setWidth("44em");
-        dialog.open();
+        getContent().add(grid);
         reload();
     }
 

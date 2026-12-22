@@ -33,6 +33,16 @@ class UserViewsTest {
     }
 
     @Test
+    void userListHasCombinedNameWithoutSeparateNameOrTimeZoneColumns() throws Exception {
+        byte[] xml = getClass().getResourceAsStream("/io/uitrainer/platform/view/user/user-list-view.xml")
+                .readAllBytes();
+        String text = new String(xml, StandardCharsets.UTF_8);
+        assertThat(text).doesNotContain("property=\"firstName\"");
+        assertThat(text).doesNotContain("property=\"lastName\"");
+        assertThat(text).doesNotContain("property=\"timeZoneId\"");
+    }
+
+    @Test
     void userDetailHasTwoColumnProfileWithoutEmailOrTimeZone() throws Exception {
         byte[] xml = getClass().getResourceAsStream("/io/uitrainer/platform/view/user/user-detail-view.xml")
                 .readAllBytes();

@@ -8,6 +8,8 @@ import io.uitrainer.platform.security.PlatformViews;
 import io.uitrainer.platform.view.GridCheckboxes;
 import io.uitrainer.platform.view.main.MainView;
 
+import java.util.Comparator;
+
 @PrimaryListView(User.class)
 @Route(value = "users", layout = MainView.class)
 @ViewController(id = PlatformViews.USER_LIST)
@@ -21,6 +23,14 @@ public class UserListView extends StandardListView<User> {
 
     @Subscribe
     public void onInit(InitEvent event) {
+        usersDataGrid.addColumn(User::getLastFirstName)
+                .setHeader("Фамилия и имя")
+                .setKey("lastFirstName")
+                .setComparator(Comparator
+                        .comparing((User u) -> nullable(u.getLastName()), String.CASE_INSENSITIVE_ORDER)
+                        .thenComparing(u -> nullable(u.getFirstName()), String.CASE_INSENSITIVE_ORDER))
+                .setFlexGrow(1);
+
         var active = usersDataGrid.getColumnByKey("active");
         if (active != null) {
             usersDataGrid.removeColumn(active);
@@ -30,5 +40,15 @@ public class UserListView extends StandardListView<User> {
                 .setKey("activeCheckbox")
                 .setAutoWidth(true)
                 .setFlexGrow(0);
+
+        usersDataGrid.setColumnOrder(
+                usersDataGrid.getColumnByKey("username"),
+                usersDataGrid.getColumnByKey("lastFirstName"),
+                usersDataGrid.getColumnByKey("email"),
+                usersDataGrid.getColumnByKey("activeCheckbox"));
+    }
+
+    private static String nullable(String value) {
+        return value == null ? "" : value;
     }
 }

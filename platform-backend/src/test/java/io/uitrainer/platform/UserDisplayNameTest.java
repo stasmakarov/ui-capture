@@ -28,6 +28,26 @@ class UserDisplayNameTest {
     }
 
     @Test
+    void lastFirstNameTrimsGracefully() {
+        User full = new User();
+        full.setLastName(" Петров ");
+        full.setFirstName(" Иван ");
+        assertThat(full.getLastFirstName()).isEqualTo("Петров Иван");
+        assertThat(User.formatLastFirstName(full)).isEqualTo("Петров Иван");
+
+        User lastOnly = new User();
+        lastOnly.setLastName("Сидоров");
+        assertThat(lastOnly.getLastFirstName()).isEqualTo("Сидоров");
+
+        User firstOnly = new User();
+        firstOnly.setFirstName("Анна");
+        assertThat(firstOnly.getLastFirstName()).isEqualTo("Анна");
+
+        User empty = new User();
+        assertThat(empty.getLastFirstName()).isEmpty();
+    }
+
+    @Test
     void booleanGridCellIsReadOnlyCheckbox() {
         var checked = GridCheckboxes.readOnly(true);
         var unchecked = GridCheckboxes.readOnly(false);
