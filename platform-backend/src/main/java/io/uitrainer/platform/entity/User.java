@@ -257,6 +257,21 @@ public class User implements JmixUserDetails, HasTimeZone {
         return full.isEmpty() ? "—" : full;
     }
 
+    @DependsOnProperties({"firstName", "lastName"})
+    public String getLastFirstName() {
+        return formatLastFirstName(this);
+    }
+
+    /** Фамилия и имя для списков: «Петров Иван», без лишних пробелов при пустых полях. */
+    public static String formatLastFirstName(User user) {
+        if (user == null) {
+            return "";
+        }
+        String last = user.lastName == null ? "" : user.lastName.trim();
+        String first = user.firstName == null ? "" : user.firstName.trim();
+        return (last + " " + first).trim();
+    }
+
     @Override
     public String getTimeZoneId() {
         return timeZoneId;
