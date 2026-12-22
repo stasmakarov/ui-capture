@@ -7,6 +7,7 @@
             <fetchPlan extends="_base">
                 <property name="author" fetchPlan="_instance_name"/>
                 <property name="course" fetchPlan="_base"/>
+                <property name="currentVersion" fetchPlan="_base"/>
             </fetchPlan>
             <loader id="lessonDl"/>
         </instance>
@@ -43,6 +44,7 @@
             <entityComboBox id="authorField" property="author" itemsContainer="usersDc" required="true"/>
         </formLayout>
         <hbox id="detailActions">
+            <button id="previewLessonButton" text="Превью" icon="EYE"/>
             <button id="saveAndCloseButton" action="saveCloseAction"/>
             <button id="closeButton" action="closeAction"/>
         </hbox>

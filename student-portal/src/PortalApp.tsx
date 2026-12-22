@@ -9,6 +9,7 @@ import { Dashboard } from './Dashboard.tsx'
 import { FreeCatalog } from './FreeCatalog.tsx'
 import { FreeCourseView } from './FreeCourseView.tsx'
 import { LessonPlayView, type PlayerComponent } from './LessonPlayView.tsx'
+import { PreviewPlayView } from './PreviewPlayView.tsx'
 import { LoginScreen } from './LoginScreen.tsx'
 import { RegisterForm, type RegisterPayload } from './RegisterForm.tsx'
 import { PublicLessonSource } from './publicLessonSource.ts'
@@ -31,6 +32,7 @@ export type PortalAppProps = {
   auth?: AuthClient
   api?: PortalApi
   player?: PlayerComponent
+  previewFetch?: typeof fetch
 }
 
 type Route =
@@ -43,8 +45,9 @@ type Route =
   | { name: 'free' }
   | { name: 'free-course'; courseId: string }
   | { name: 'free-lesson'; lessonId: string; mode: LessonMode }
+  | { name: 'preview'; token: string }
 
-export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAppProps) {
+export function PortalApp({ auth = getAuth(), api = getApi(), player, previewFetch }: PortalAppProps) {
   const [route, setRoute] = useState<Route>(() => readRoute())
   const [authenticated, setAuthenticated] = useState(() => auth.isAuthenticated())
   const [loginError, setLoginError] = useState<string | null>(null)
@@ -118,7 +121,7 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
   }, [auth, loadDashboard, route.name])
 
   useEffect(() => {
-    if (!authenticated || route.name === 'callback' || isFreeRoute(route) || route.name === 'register') return
+    if (!authenticated || route.name === 'callback' || route.name === 'preview' || isFreeRoute(route) || route.name === 'register') return
     void loadDashboard()
   }, [authenticated, loadDashboard, route])
 
@@ -325,6 +328,10 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player }: PortalAp
     else navigate('/')
   }
 
+  if (route.name === 'preview') {
+    return <PreviewPlayView token={route.token} apiBaseUrl={api.apiBaseUrl} player={player} fetchImpl={previewFetch} />
+  }
+
   if (isFreeRoute(route)) {
     if (session?.publicAccess && (route.name === 'free-lesson' || attemptResult)) {
       return (
@@ -491,6 +498,10 @@ function readRoute(): Route {
   const path = window.location.pathname
   const params = new URLSearchParams(window.location.search)
   if (path === '/callback') return { name: 'callback' }
+  const previewMatch = /^\/preview\/([^/]+)$/.exec(path)
+  if (previewMatch) {
+    return { name: 'preview', token: decodeURIComponent(previewMatch[1] ?? '') }
+  }
   if (path === '/play') return { name: 'play' }
   if (path === '/register' || path === '/register/') {
     const courseId = params.get('courseId')

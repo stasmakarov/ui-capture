@@ -25,8 +25,10 @@ import io.uitrainer.platform.service.AccessException;
 import io.uitrainer.platform.service.CurrentUserAccess;
 import io.uitrainer.platform.service.LessonCopyService;
 import io.uitrainer.platform.service.LessonLifecycleService;
+import io.uitrainer.platform.service.LessonPreviewService;
 import io.uitrainer.platform.view.main.MainView;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.util.List;
 import java.util.UUID;
@@ -44,6 +46,10 @@ public class LessonDetailView extends StandardView {
     private LessonCopyService lessonCopy;
     @Autowired
     private CurrentUserAccess access;
+    @Autowired
+    private LessonPreviewService lessonPreview;
+    @Value("${uitrainer.portal.url:}")
+    private String portalUrl;
 
     private UUID lessonId;
     private final H2 title = new H2();
@@ -70,13 +76,8 @@ public class LessonDetailView extends StandardView {
         versions.addColumn(LessonVersion::getUploadedBy).setHeader("Загрузил").setFlexGrow(1);
         versions.addColumn(v -> StatusBadges.date(v.getCreatedDate())).setHeader("Загружена").setFlexGrow(1);
         versions.addColumn(v -> v.getContentSha256() == null ? "" : v.getContentSha256().substring(0, 12) + "…").setHeader("SHA-256 lesson.json").setFlexGrow(1);
-        versions.addComponentColumn(v -> {
-            Button preview = new Button("Предпросмотр", VaadinIcon.EYE.create(),
-                    e -> getUI().ifPresent(ui -> ui.navigate("lessons/preview/" + v.getId())));
-            preview.addThemeVariants(ButtonVariant.LUMO_SMALL);
-            preview.setId("preview-v" + v.getVersionNo());
-            return preview;
-        }).setHeader("").setFlexGrow(1);
+        versions.addComponentColumn(v -> LessonPortalPreview.smallButton(
+                lessonPreview, portalUrl, v.getLesson(), v)).setHeader("").setFlexGrow(1);
         versions.setId("versionsGrid");
 
         journal.addColumn(t -> StatusBadges.date(t.getAt())).setHeader("Когда").setFlexGrow(1);
@@ -137,6 +138,11 @@ public class LessonDetailView extends StandardView {
         info.getChildren().skip(1).forEach(c -> c.getElement().getStyle().set("color", "var(--lumo-secondary-text-color)"));
 
         actions.removeAll();
+        if (lesson.getCurrentVersion() != null) {
+            Button preview = LessonPortalPreview.button(lessonPreview, portalUrl, lesson, lesson.getCurrentVersion());
+            preview.setId("previewCurrentLesson");
+            actions.add(preview);
+        }
         if (access.isAdmin() || access.isTrainer()) {
             Button duplicate = new Button("Дублировать", VaadinIcon.COPY.create(), e -> confirmDuplicate(lesson));
             duplicate.setId("duplicateLesson");
@@ -173,7 +179,10 @@ public class LessonDetailView extends StandardView {
 
         versions.setItems(dataManager.load(LessonVersion.class)
                 .query("select v from uic_LessonVersion v where v.lesson.id = :l order by v.versionNo desc")
-                .parameter("l", lessonId).fetchPlan("_base").list());
+                .parameter("l", lessonId)
+                .fetchPlan(fp -> fp.addFetchPlan("_base").add("lesson", lp -> lp.addFetchPlan("_base")
+                        .add("currentVersion", "_base")))
+                .list());
         journal.setItems(dataManager.load(LifecycleTransition.class)
                 .query("select t from uic_LifecycleTransition t where t.lesson.id = :l order by t.at desc")
                 .parameter("l", lessonId)

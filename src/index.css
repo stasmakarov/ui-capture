@@ -266,6 +266,12 @@ button.on {
   z-index: 2;
 }
 
+.spot-preview, .highlight-hotspot .spot-on {
+  border-color: #00a59c !important;
+  box-shadow: 0 0 0 6px rgba(0, 165, 156, 0.42) !important;
+  background: rgba(0, 165, 156, 0.12);
+}
+
 .shot-input {
   box-sizing: border-box;
   background: rgba(255, 253, 248, 0.88);

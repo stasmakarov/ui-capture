@@ -23,6 +23,7 @@ type StageProps = {
   interactive: boolean;
   demoValue: string | null;
   demoChecked?: boolean | null;
+  highlightHotspot?: boolean;
   onAttempt: (attempt: Attempt) => void;
   onReady: (token: string) => void;
 };
@@ -36,18 +37,20 @@ function boxStyle(box: LessonScreen['hotspots'][number]['box']): CSSProperties {
   };
 }
 
-export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, renderMode, interactive, demoValue, demoChecked = null, onAttempt, onReady }: StageProps) {
+export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, renderMode, interactive, demoValue, demoChecked = null, highlightHotspot = false, onAttempt, onReady }: StageProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const attemptRef = useRef(onAttempt);
   const interactiveRef = useRef(interactive);
   const stepRef = useRef(step);
   const demoRef = useRef(demoValue);
   const demoCheckedRef = useRef(demoChecked);
+  const highlightRef = useRef(highlightHotspot);
   attemptRef.current = onAttempt;
   interactiveRef.current = interactive;
   stepRef.current = step;
   demoRef.current = demoValue;
   demoCheckedRef.current = demoChecked;
+  highlightRef.current = highlightHotspot;
   const token = `${renderMode}:${screen.id}`;
   const fetchKey = `${lessonId}/${screen.html}`;
   const [fetchedHtml, setFetchedHtml] = useState<{ key: string; html: string } | null>(null);
@@ -89,7 +92,7 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
       if (doc.documentElement.dataset.trainerBound === 'yes') return;
       bindDocument(doc, attemptRef, interactiveRef);
       restoreFrozenScroll(doc, pageScroll);
-      paintDom(doc, stepRef.current, demoRef.current, demoCheckedRef.current);
+      paintDom(doc, stepRef.current, demoRef.current, demoCheckedRef.current, highlightRef.current);
       onReady(token);
     };
     iframe.addEventListener('load', onLoad);
@@ -106,8 +109,8 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
     if (renderMode !== 'dom') return;
     const doc = iframeRef.current?.contentDocument;
     if (!doc) return;
-    return paintDom(doc, step, demoValue, demoChecked);
-  }, [renderMode, step, demoValue, demoChecked, token]);
+    return paintDom(doc, step, demoValue, demoChecked, highlightHotspot);
+  }, [renderMode, step, demoValue, demoChecked, token, highlightHotspot]);
 
   useEffect(() => {
     if (renderMode === 'screenshot') onReady(token);
@@ -125,7 +128,7 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
       : undefined;
     return (
       <div
-        className="frame shot-frame"
+        className={highlightHotspot ? 'frame shot-frame highlight-hotspot' : 'frame shot-frame'}
         style={{ width: screen.viewport.width, height: screen.viewport.height }}
       >
         <img
@@ -148,6 +151,7 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
                 label={hotspot.label}
                 style={boxStyle(hotspot.box)}
                 active={active}
+                highlightHotspot={highlightHotspot}
                 options={optionsForSelect(hotspot, pageHtml, step)}
                 interactive={interactive}
                 onAttempt={(value, text) => onAttempt(screenshotControlAttempt(
@@ -161,7 +165,7 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
             <button
               key={hotspot.id}
               type="button"
-              className={active ? 'spot spot-on' : 'spot'}
+              className={active ? (highlightHotspot ? 'spot spot-on spot-preview' : 'spot spot-on') : 'spot'}
               style={boxStyle(hotspot.box)}
               title={hotspot.label}
               data-hotspot={hotspot.id}
@@ -221,7 +225,7 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
     : undefined;
 
   return (
-    <div className="frame-wrap" style={{ width: screen.viewport.width, height: screen.viewport.height }}>
+    <div className={highlightHotspot ? 'frame-wrap highlight-hotspot' : 'frame-wrap'} style={{ width: screen.viewport.width, height: screen.viewport.height }}>
       <iframe
         ref={iframeRef}
         className="frame"
@@ -252,6 +256,7 @@ function ScreenshotSelect({
   label,
   style,
   active,
+  highlightHotspot = false,
   options,
   interactive,
   onAttempt,
@@ -260,13 +265,14 @@ function ScreenshotSelect({
   label: string;
   style: CSSProperties;
   active: boolean;
+  highlightHotspot?: boolean;
   options: { value: string; text: string }[];
   interactive: boolean;
   onAttempt: (value: string, text: string) => void;
 }) {
   return (
     <select
-      className={active ? 'shot-input spot-on' : 'shot-input'}
+      className={active ? (highlightHotspot ? 'shot-input spot-on spot-preview' : 'shot-input spot-on') : 'shot-input'}
       style={style}
       aria-label={label}
       data-hotspot={hotspotId}
@@ -419,13 +425,15 @@ function ScreenshotField({
   );
 }
 
-function paintDom(doc: Document, step: LessonStep | null, demoValue: string | null, demoChecked: boolean | null = null) {
+function paintDom(doc: Document, step: LessonStep | null, demoValue: string | null, demoChecked: boolean | null = null, highlightHotspot = false) {
   doc.querySelectorAll('.trainer-target').forEach((node) => node.classList.remove('trainer-target'));
+  doc.querySelectorAll('.trainer-target-preview').forEach((node) => node.classList.remove('trainer-target-preview'));
   if (!step) return;
   const target = querySelectorDeep(doc, `[data-hotspot="${CSS.escape(step.hotspotId)}"]`);
   if (!target || !('classList' in target)) return;
   const node = target as HTMLElement;
   node.classList.add('trainer-target');
+  if (highlightHotspot) node.classList.add('trainer-target-preview');
   node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (demoChecked !== null) {
     if (node.tagName === 'INPUT' && 'checked' in node) (node as HTMLInputElement).checked = demoChecked;

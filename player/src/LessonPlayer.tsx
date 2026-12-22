@@ -36,11 +36,18 @@ export type LessonPlayerProps = {
   initialMode?: Mode;
   passScore?: number;
   exitLabel?: string;
+  embedded?: boolean;
+  hideModeSwitch?: boolean;
+  highlightHotspot?: boolean;
+  seekStepIndex?: number;
+  seekNonce?: number;
   onModeChange?: (mode: Mode) => void;
   onAttemptStarted?: (attempt: AttemptStartResult) => void;
   onAttemptFinished?: (result: AttemptFinishResult) => void;
   onExit?: () => void;
   onLoadError?: (message: string) => void;
+  onLessonReady?: (lesson: Lesson) => void;
+  onStepChange?: (stepIndex: number, status: RuntimeState['status']) => void;
 };
 
 export function LessonPlayer({
@@ -51,11 +58,18 @@ export function LessonPlayer({
   initialMode = 'try',
   passScore,
   exitLabel = 'К каталогу',
+  embedded = false,
+  hideModeSwitch = false,
+  highlightHotspot = false,
+  seekStepIndex,
+  seekNonce,
   onModeChange,
   onAttemptStarted,
   onAttemptFinished,
   onExit,
   onLoadError,
+  onLessonReady,
+  onStepChange,
 }: LessonPlayerProps) {
   const [lesson, setLesson] = useState<Lesson | null>(null);
   const [lessonError, setLessonError] = useState<string | null>(null);
@@ -96,6 +110,7 @@ export function LessonPlayer({
         setPaused(false);
         telemetryRef.current = createTelemetry(parsed);
         telemetryRef.current.start();
+        onLessonReady?.(parsed);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -109,6 +124,25 @@ export function LessonPlayer({
     // initialMode is captured when a source is opened; later mode switches stay inside the player
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source]);
+
+  useEffect(() => {
+    if (!lesson || seekNonce == null || seekStepIndex == null) return;
+    const last = Math.max(0, lesson.steps.length - 1);
+    const index = Math.min(Math.max(0, seekStepIndex), last);
+    setRuntime({
+      ...createState(mode),
+      stepIndex: index,
+      status: 'play',
+    });
+    setPaused(true);
+    setFinishResult(null);
+    setLocalScore(null);
+    finishingRef.current = false;
+  }, [lesson, mode, seekNonce, seekStepIndex]);
+
+  useEffect(() => {
+    onStepChange?.(runtime.stepIndex, runtime.status);
+  }, [onStepChange, runtime.status, runtime.stepIndex]);
 
   const screen = lesson ? currentScreen(lesson, runtime) : undefined;
   const step = lesson && runtime.status === 'play' ? lesson.steps[runtime.stepIndex] ?? null : null;
@@ -281,7 +315,7 @@ export function LessonPlayer({
   if (lessonError) {
     return (
       <div className="app">
-        <PlayerBanner title="Каталог записанных уроков" />
+        {embedded ? null : <PlayerBanner title="Каталог записанных уроков" />}
         <main className="catalog">
           <p className="banner-error">{lessonError}</p>
           {onExit && <button type="button" onClick={onExit}>{exitLabel}</button>}
@@ -293,15 +327,15 @@ export function LessonPlayer({
   if (!lesson || !screen || !htmlReady) {
     return (
       <div className="app">
-        <PlayerBanner title={lesson?.title ?? 'Каталог записанных уроков'} />
+        {embedded ? null : <PlayerBanner title={lesson?.title ?? 'Каталог записанных уроков'} />}
         <main className="catalog"><p className="muted">Загрузка урока…</p></main>
       </div>
     );
   }
 
   return (
-    <div className="app">
-      <PlayerBanner title={lesson.title} />
+    <div className={highlightHotspot ? 'app highlight-hotspot' : 'app'}>
+      {embedded ? null : <PlayerBanner title={lesson.title} />}
       <Player
         lesson={lesson}
         screenTitle={screen.title}
@@ -317,6 +351,7 @@ export function LessonPlayer({
         localScore={localScore}
         resolveAssetUrl={(relativePath) => source.resolveAssetUrl(relativePath)}
         exitLabel={exitLabel}
+        hideModeSwitch={hideModeSwitch}
         taskOpen={taskOpen}
         onToggleTask={() => setTaskOpen((value) => !value)}
         onMode={switchMode}
@@ -341,6 +376,7 @@ export function LessonPlayer({
           interactive={mode !== 'show' && runtime.status === 'play'}
           demoValue={mode === 'show' && step?.action === 'input' ? inputDemoValue(step) : null}
           demoChecked={mode === 'show' && step ? expectedCheckedOf(step) ?? null : null}
+          highlightHotspot={highlightHotspot}
           onAttempt={onAttempt}
           onReady={onReady}
         />
@@ -376,6 +412,7 @@ function Player({
   localScore,
   resolveAssetUrl,
   exitLabel,
+  hideModeSwitch,
   taskOpen,
   onToggleTask,
   onMode,
@@ -400,6 +437,7 @@ function Player({
   localScore: number | null;
   resolveAssetUrl: (relativePath: string) => string;
   exitLabel: string;
+  hideModeSwitch?: boolean;
   taskOpen: boolean;
   onToggleTask: () => void;
   onMode: (mode: Mode) => void;
@@ -459,21 +497,25 @@ function Player({
             ) : null}
           </section>
         ) : null}
-        <div className="switch" role="tablist" aria-label="Режим урока">
-          {MODES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={mode === item.id}
-              className={mode === item.id ? 'on' : ''}
-              onClick={() => onMode(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <p className="mode-note">{MODES.find((item) => item.id === mode)?.note}</p>
+        {hideModeSwitch ? null : (
+          <>
+            <div className="switch" role="tablist" aria-label="Режим урока">
+              {MODES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === item.id}
+                  className={mode === item.id ? 'on' : ''}
+                  onClick={() => onMode(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <p className="mode-note">{MODES.find((item) => item.id === mode)?.note}</p>
+          </>
+        )}
         {screenshotOnly ? (
           <p className="mode-note">Режим: скриншот</p>
         ) : (
