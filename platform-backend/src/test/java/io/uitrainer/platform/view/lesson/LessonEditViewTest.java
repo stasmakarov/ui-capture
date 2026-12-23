@@ -1,7 +1,11 @@
 package io.uitrainer.platform.view.lesson;
 
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.router.RouteParameters;
 import io.jmix.core.DataManager;
+import io.uitrainer.platform.entity.Course;
+import io.uitrainer.platform.entity.User;
 import io.jmix.core.FetchPlan;
 import io.jmix.core.security.SystemAuthenticator;
 import io.jmix.flowui.DialogWindows;
@@ -54,6 +58,27 @@ class LessonEditViewTest {
     }
 
     @Test
+    void newLessonDialogPrefillsAuthorAndHidesSourceSite() {
+        Course course = dataManager.unconstrained().load(Course.class)
+                .query("select c from uic_Course c where c.code = :c")
+                .parameter("c", DemoDataInitializer.DEMO_COURSE_CODE)
+                .one();
+        var dialog = dialogWindows.detail(UiTestUtils.getCurrentView(), Lesson.class)
+                .newEntity()
+                .withViewClass(LessonEditView.class)
+                .build();
+        dialog.getView().getEditedEntity().setCourse(course);
+        dialog.open();
+        LessonEditView view = dialog.getView();
+        User author = view.getEditedEntity().getAuthor();
+        assertThat(author).isNotNull();
+        assertThat(author.getUsername()).isEqualTo("admin");
+        assertThat(find(view, "sourceSiteField")).isNull();
+        assertThat(find(view, "publishedField")).isInstanceOf(Checkbox.class);
+        dialog.close();
+    }
+
+    @Test
     void lessonEditDialogReadsCourseStatus() {
         Lesson lesson = demoLesson();
         var dialog = dialogWindows.detail(UiTestUtils.getCurrentView(), Lesson.class)
@@ -73,6 +98,17 @@ class LessonEditViewTest {
                 .parameter("id", "demo-published")
                 .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE).add("course", FetchPlan.BASE))
                 .one();
+    }
+
+    private static Component find(Component root, String id) {
+        if (id.equals(root.getId().orElse(null))) {
+            return root;
+        }
+        return root.getChildren()
+                .map(child -> find(child, id))
+                .filter(component -> component != null)
+                .findFirst()
+                .orElse(null);
     }
 
     public static class AdminAuthenticator implements UiTestAuthenticator {

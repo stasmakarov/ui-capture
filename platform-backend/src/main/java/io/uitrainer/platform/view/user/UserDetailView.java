@@ -47,7 +47,7 @@ public class UserDetailView extends StandardDetailView<User> {
         if ("teacher".equals(role)) {
             customPageTitle = "Преподаватель";
         } else if ("student".equals(role)) {
-            customPageTitle = "Ученик";
+            customPageTitle = "Студент";
         } else {
             customPageTitle = null;
         }
@@ -56,6 +56,10 @@ public class UserDetailView extends StandardDetailView<User> {
     @Override
     public String getPageTitle() {
         return customPageTitle != null ? customPageTitle : super.getPageTitle();
+    }
+
+    boolean isEditedEntityDirty() {
+        return getViewData().getDataContext().isModified(getEditedEntity());
     }
 
     @Subscribe
@@ -69,7 +73,17 @@ public class UserDetailView extends StandardDetailView<User> {
     public void onReady(final ReadyEvent event) {
         if (entityStates.isNew(getEditedEntity())) {
             usernameField.focus();
+            return;
         }
+        User user = getEditedEntity();
+        String login = user.getUsername();
+        if (login != null && login.contains("@")) {
+            String normalized = login.trim().toLowerCase();
+            if (user.getEmail() == null || !normalized.equals(user.getEmail().trim().toLowerCase())) {
+                user.setEmail(normalized);
+            }
+        }
+        getViewData().getDataContext().setModified(user, false);
     }
 
     @Subscribe

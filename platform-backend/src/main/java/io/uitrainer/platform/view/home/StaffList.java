@@ -80,10 +80,20 @@ public class StaffList extends VerticalLayout {
     }
 
     public void reload() {
+        reloadPreservingSelection(null);
+    }
+
+    private void reloadPreservingSelection(String selectedUsername) {
         List<StaffRow> rows = load();
         empty.setVisible(rows.isEmpty());
         grid.setItems(rows);
         grid.recalculateColumnWidths();
+        if (selectedUsername != null) {
+            rows.stream()
+                    .filter(row -> selectedUsername.equals(row.username()))
+                    .findFirst()
+                    .ifPresent(grid::select);
+        }
         refreshActions();
     }
 
@@ -120,7 +130,7 @@ public class StaffList extends VerticalLayout {
             return;
         }
         provisioning.setActive(row.username(), !row.active());
-        reload();
+        reloadPreservingSelection(row.username());
     }
 
     private List<StaffRow> load() {
@@ -144,9 +154,7 @@ public class StaffList extends VerticalLayout {
                 continue;
             }
             Set<String> roles = provisioning.resourceRoles(username);
-            String role = roles.contains(TrainerRole.CODE) && roles.contains(DirectorRole.CODE)
-                    ? "Преподаватель, директор"
-                    : roles.contains(DirectorRole.CODE) ? "Директор" : "Преподаватель";
+            String role = roles.contains(TrainerRole.CODE) ? "Преподаватель" : "—";
             rows.add(new StaffRow(user.getUsername(), user.getDisplayName(), role,
                     courses.getOrDefault(username, 0L), groups.getOrDefault(username, 0L),
                     Boolean.TRUE.equals(user.getActive())));

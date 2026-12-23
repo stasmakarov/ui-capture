@@ -40,7 +40,6 @@ import io.uitrainer.platform.entity.LessonStatus;
 import io.uitrainer.platform.entity.User;
 import io.uitrainer.platform.security.PlatformViews;
 import io.uitrainer.platform.service.CourseAccessService;
-import io.uitrainer.platform.service.CourseConfidentiality;
 import io.uitrainer.platform.service.CourseLifecycleService;
 import io.uitrainer.platform.service.CoursePublishPlan;
 import io.uitrainer.platform.service.CourseRevisionService;
@@ -101,8 +100,6 @@ public class CourseDetailView extends StandardDetailView<Course> {
     @ViewComponent
     private JmixButton recordInStudio;
     @ViewComponent
-    private JmixButton recordInStudioLocal;
-    @ViewComponent
     private JmixButton saveAndCloseButton;
     @ViewComponent
     private DataGrid<Lesson> lessonsDataGrid;
@@ -116,12 +113,6 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private JmixButton moveDownButton;
     @ViewComponent
     private JmixButton previewLessonButton;
-    @ViewComponent
-    private JmixButton publishLessonButton;
-    @ViewComponent
-    private JmixButton unpublishLessonButton;
-    @ViewComponent
-    private io.jmix.flowui.component.radiobuttongroup.JmixRadioButtonGroup<Boolean> containsSensitiveDataField;
     @ViewComponent
     private DataGrid<CourseRevision> revisionsDataGrid;
     @ViewComponent
@@ -160,38 +151,23 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private JmixButton addTeacherButton;
     @ViewComponent
     private JmixButton removeTeacherButton;
-    @ViewComponent
-    private JmixButton assignOwnerButton;
 
     private boolean rearrangingLessons;
     private boolean applyingTeachers;
+    private boolean applyingPublished;
 
     @Subscribe
     public void onInit(InitEvent event) {
         recordInStudio.setVisible(false);
-        recordInStudioLocal.setVisible(false);
-        recordInStudio.addClickListener(e -> record(false));
-        recordInStudioLocal.addClickListener(e -> record(true));
+        recordInStudio.addClickListener(e -> record());
         moveUpButton.addClickListener(e -> moveLesson(-1));
         moveDownButton.addClickListener(e -> moveLesson(1));
         previewLessonButton.addClickListener(e -> openLessonPreview());
-        publishLessonButton.addClickListener(e -> publishSelectedLesson());
-        unpublishLessonButton.addClickListener(e -> confirmUnpublishSelectedLesson());
         lessonsDataGrid.addSelectionListener(e -> {
             refreshMoveButtons();
             refreshPreviewButton();
-            refreshLessonActionButtons();
         });
-        var lessonStatusColumn = lessonsDataGrid.getColumnByKey("status");
-        if (lessonStatusColumn != null) {
-            lessonsDataGrid.removeColumn(lessonStatusColumn);
-        }
-        lessonsDataGrid.addComponentColumn(lesson -> StatusBadges.badge(lesson.getStatus()))
-                .setHeader("Статус")
-                .setKey("statusBadge")
-                .setAutoWidth(true);
-        containsSensitiveDataField.setItems(List.of(Boolean.TRUE, Boolean.FALSE));
-        containsSensitiveDataField.setItemLabelGenerator(value -> Boolean.TRUE.equals(value) ? "Да" : "Нет");
+        configureLessonsGrid();
         revisionsDl.setParameter("courseId", new UUID(0L, 0L));
         createRevisionDraftButton.addClickListener(e -> createRevisionDraft());
         editRevisionDraftButton.addClickListener(e -> openSelectedRevision());
@@ -226,7 +202,6 @@ public class CourseDetailView extends StandardDetailView<Course> {
                 "Курс восстановлен в черновик"));
         addTeacherButton.addClickListener(e -> addTeacher());
         removeTeacherButton.addClickListener(e -> removeTeacher());
-        assignOwnerButton.addClickListener(e -> assignOrChangeOwner());
         teachersDataGrid.addSelectionListener(e -> refreshTeacherButtons());
         teachersDataGrid.addColumn(CourseTeacherRow::trainerLabel)
                 .setHeader("Преподаватель")
@@ -250,6 +225,9 @@ public class CourseDetailView extends StandardDetailView<Course> {
         event.getEntity().setSharing(CourseSharing.NONE);
         event.getEntity().setPublicAccess(false);
         event.getEntity().setStatus(CourseStatus.DRAFT);
+        if (event.getEntity().getContainsSensitiveData() == null) {
+            event.getEntity().setContainsSensitiveData(false);
+        }
     }
 
     @Subscribe
@@ -269,7 +247,6 @@ public class CourseDetailView extends StandardDetailView<Course> {
             reloadRevisions();
             refreshLifecycleButtons();
             refreshPreviewButton();
-            refreshLessonActionButtons();
             return;
         }
         availableToAllTeachersField.setReadOnly(!manage);
@@ -277,14 +254,10 @@ public class CourseDetailView extends StandardDetailView<Course> {
             hideTeacherMutations();
         }
         recordInStudio.setVisible(true);
-        recordInStudioLocal.setVisible(true);
-        publishLessonButton.setVisible(true);
-        unpublishLessonButton.setVisible(true);
         moveUpButton.setVisible(true);
         moveDownButton.setVisible(true);
         refreshMoveButtons();
         refreshPreviewButton();
-        refreshLessonActionButtons();
         reloadRevisions();
         refreshRevisionButtons();
         refreshLifecycleButtons();
@@ -293,11 +266,6 @@ public class CourseDetailView extends StandardDetailView<Course> {
 
     @Subscribe
     public void onBeforeSave(BeforeSaveEvent event) {
-        if (!CourseConfidentiality.isChosen(getEditedEntity().getContainsSensitiveData())) {
-            event.preventSave();
-            Notification.show(CourseConfidentiality.REQUIRED_MESSAGE, 4000, Notification.Position.MIDDLE);
-            return;
-        }
         if (getEditedEntity().getStatus() == CourseStatus.ARCHIVED) {
             event.preventSave();
             Notification.show(CourseLifecycleService.ARCHIVED_READ_ONLY, 4000, Notification.Position.MIDDLE);
@@ -322,8 +290,110 @@ public class CourseDetailView extends StandardDetailView<Course> {
         }
         refreshMoveButtons();
         refreshPreviewButton();
-        refreshLessonActionButtons();
         refreshLifecycleButtons();
+    }
+
+    private void configureLessonsGrid() {
+        var statusColumn = lessonsDataGrid.getColumnByKey("status");
+        if (statusColumn != null) {
+            lessonsDataGrid.removeColumn(statusColumn);
+        }
+        lessonsDataGrid.addComponentColumn(this::publishedCheckbox)
+                .setHeader("Опубликован")
+                .setKey("publishedCheckbox")
+                .setWidth("8em")
+                .setFlexGrow(0);
+        lessonsDataGrid.addComponentColumn(lesson -> StatusBadges.badge(lesson.getStatus()))
+                .setHeader("Статус")
+                .setKey("statusBadge")
+                .setWidth("8em")
+                .setFlexGrow(0);
+        setLessonColumnWidth("sortOrder", "4.5em");
+        setLessonColumnWidth("externalId", "9em");
+        setLessonColumnWidth("currentVersion", "7em");
+    }
+
+    private void setLessonColumnWidth(String key, String width) {
+        var column = lessonsDataGrid.getColumnByKey(key);
+        if (column != null) {
+            column.setWidth(width);
+            column.setFlexGrow(0);
+        }
+    }
+
+    private Checkbox publishedCheckbox(Lesson lesson) {
+        boolean published = lesson.getStatus() == LessonStatus.PUBLISHED;
+        Checkbox box = new Checkbox();
+        box.setValue(published);
+        boolean editor = canMutateContent();
+        boolean toggleable = editor
+                && (lesson.getStatus() == LessonStatus.PUBLISHED
+                || (lesson.getStatus() == LessonStatus.DRAFT && lesson.getCurrentVersion() != null));
+        box.setReadOnly(!toggleable);
+        box.addValueChangeListener(e -> {
+            if (applyingPublished) {
+                return;
+            }
+            boolean requested = Boolean.TRUE.equals(e.getValue());
+            if (requested == published) {
+                return;
+            }
+            if (requested) {
+                publishLessonRow(lesson, box);
+            } else {
+                confirmUnpublishLessonRow(lesson, box);
+            }
+        });
+        return box;
+    }
+
+    private void publishLessonRow(Lesson lesson, Checkbox box) {
+        if (lesson.getId() == null) {
+            applyingPublished = true;
+            box.setValue(false);
+            applyingPublished = false;
+            return;
+        }
+        try {
+            lessonLifecycle.transition(lesson.getId(), LessonStatus.PUBLISHED, null);
+            reloadAfterLessonLifecycle("Урок опубликован");
+        } catch (RuntimeException ex) {
+            applyingPublished = true;
+            box.setValue(false);
+            applyingPublished = false;
+            Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE);
+        }
+    }
+
+    private void confirmUnpublishLessonRow(Lesson lesson, Checkbox box) {
+        ConfirmDialog dialog = new ConfirmDialog();
+        dialog.setHeader("Снять с публикации");
+        dialog.setText("Урок вернётся в черновик. Уже назначенные группы продолжат видеть его в закреплённой редакции курса, пока курс не будет обновлён.");
+        dialog.setCancelable(true);
+        dialog.setCancelText("Отмена");
+        dialog.setConfirmText("Снять с публикации");
+        dialog.addCancelListener(e -> {
+            applyingPublished = true;
+            box.setValue(true);
+            applyingPublished = false;
+        });
+        dialog.addConfirmListener(e -> unpublishLessonRow(lesson, box));
+        dialog.open();
+    }
+
+    private void unpublishLessonRow(Lesson lesson, Checkbox box) {
+        if (lesson.getId() == null) {
+            return;
+        }
+        try {
+            lessonLifecycle.transition(lesson.getId(), LessonStatus.DRAFT, null);
+            reloadAfterLessonLifecycle("Урок снят с публикации");
+        } catch (RuntimeException ex) {
+            applyingPublished = true;
+            box.setValue(true);
+            applyingPublished = false;
+            Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE);
+        }
     }
 
     private void moveLesson(int delta) {
@@ -361,7 +431,6 @@ public class CourseDetailView extends StandardDetailView<Course> {
         moveUpButton.setEnabled(editor && index > 0);
         moveDownButton.setEnabled(editor && index >= 0 && index < ordered.size() - 1);
         refreshPreviewButton();
-        refreshLessonActionButtons();
     }
 
     private void refreshPreviewButton() {
@@ -375,18 +444,6 @@ public class CourseDetailView extends StandardDetailView<Course> {
                 selected == null ? null : selected.getCurrentVersion());
     }
 
-    private void refreshLessonActionButtons() {
-        Lesson selected = lessonsDataGrid.getSingleSelectedItem();
-        boolean editor = canMutateContent();
-        boolean canPublish = editor && selected != null
-                && selected.getStatus() == LessonStatus.DRAFT
-                && selected.getCurrentVersion() != null;
-        boolean canUnpublish = editor && selected != null
-                && selected.getStatus() == LessonStatus.PUBLISHED;
-        publishLessonButton.setEnabled(canPublish);
-        unpublishLessonButton.setEnabled(canUnpublish);
-    }
-
     private void hideLessonMutations() {
         for (String id : new String[]{"createAction", "editAction", "removeAction"}) {
             Action action = lessonsDataGrid.getAction(id);
@@ -397,10 +454,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
         }
         moveUpButton.setVisible(false);
         moveDownButton.setVisible(false);
-        publishLessonButton.setVisible(false);
-        unpublishLessonButton.setVisible(false);
         recordInStudio.setVisible(false);
-        recordInStudioLocal.setVisible(false);
     }
 
     private void reloadRevisions() {
@@ -586,48 +640,10 @@ public class CourseDetailView extends StandardDetailView<Course> {
         return ids;
     }
 
-    private void publishSelectedLesson() {
-        Lesson selected = lessonsDataGrid.getSingleSelectedItem();
-        if (selected == null || selected.getId() == null) {
-            return;
-        }
-        try {
-            lessonLifecycle.transition(selected.getId(), LessonStatus.PUBLISHED, null);
-            reloadAfterLessonLifecycle("Урок опубликован");
-        } catch (RuntimeException ex) {
-            Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE);
-        }
-    }
-
-    private void confirmUnpublishSelectedLesson() {
-        Lesson selected = lessonsDataGrid.getSingleSelectedItem();
-        if (selected == null || selected.getId() == null) {
-            return;
-        }
-        ConfirmDialog dialog = new ConfirmDialog();
-        dialog.setHeader("Снять с публикации");
-        dialog.setText("Урок вернётся в черновик. Уже назначенные группы продолжат видеть его в закреплённой редакции курса, пока курс не будет обновлён.");
-        dialog.setCancelable(true);
-        dialog.setCancelText("Отмена");
-        dialog.setConfirmText("Снять с публикации");
-        dialog.addConfirmListener(e -> unpublishSelectedLesson(selected.getId()));
-        dialog.open();
-    }
-
-    private void unpublishSelectedLesson(UUID lessonId) {
-        try {
-            lessonLifecycle.transition(lessonId, LessonStatus.DRAFT, null);
-            reloadAfterLessonLifecycle("Урок снят с публикации");
-        } catch (RuntimeException ex) {
-            Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE);
-        }
-    }
-
     private void reloadAfterLessonLifecycle(String success) {
         reloadLessons();
         refreshMoveButtons();
         refreshPreviewButton();
-        refreshLessonActionButtons();
         refreshLifecycleButtons();
         Notification.show(success, 3000, Notification.Position.BOTTOM_END);
     }
@@ -651,7 +667,6 @@ public class CourseDetailView extends StandardDetailView<Course> {
             getEditedEntityContainer().setItem(updated);
             refreshStatusUi();
             refreshLifecycleButtons();
-            refreshLessonActionButtons();
             reloadRevisions();
             reloadLessons();
             onBeforeShow(new BeforeShowEvent(this));
@@ -782,69 +797,16 @@ public class CourseDetailView extends StandardDetailView<Course> {
         refreshTeacherButtons();
     }
 
-    private void assignOrChangeOwner() {
-        if (!access.isAdmin() || !canManageTeachers()) {
-            return;
-        }
-        DialogWindow<CourseTeacherPickerView> dialog = dialogWindows.view(this, CourseTeacherPickerView.class).build();
-        dialog.getView().setExcluded(Set.of());
-        dialog.addAfterCloseListener(e -> {
-            if (!e.closedWith(StandardOutcome.SAVE) || dialog.getView().getSelected() == null) {
-                return;
-            }
-            User selected = dialog.getView().getSelected();
-            applyingTeachers = true;
-            try {
-                for (CourseTeacherRow row : new ArrayList<>(teachersDc.getItems())) {
-                    if (Boolean.TRUE.equals(row.getOwner())) {
-                        row.setOwner(false);
-                        if (row.getTrainer() != null && !courseAccess.sameUser(row.getTrainer(), selected)) {
-                            row.setCoauthor(true);
-                        }
-                    }
-                }
-                CourseTeacherRow match = teachersDc.getItems().stream()
-                        .filter(row -> courseAccess.sameUser(row.getTrainer(), selected))
-                        .findFirst()
-                        .orElse(null);
-                if (match != null) {
-                    match.setOwner(true);
-                    match.setCoauthor(false);
-                } else {
-                    CourseTeacherRow row = dataManager.create(CourseTeacherRow.class);
-                    row.setTrainer(selected);
-                    row.setOwner(true);
-                    row.setCoauthor(false);
-                    teachersDc.getMutableItems().add(row);
-                }
-                getEditedEntity().setOwner(selected);
-                teachersDc.setItems(new ArrayList<>(teachersDc.getItems()));
-            } finally {
-                applyingTeachers = false;
-            }
-            teachersDataGrid.getDataProvider().refreshAll();
-            refreshTeacherButtons();
-        });
-        dialog.open();
-    }
-
     private void refreshTeacherButtons() {
         CourseTeacherRow selected = teachersDataGrid.getSingleSelectedItem();
         boolean manage = canManageTeachers();
         addTeacherButton.setEnabled(manage);
         removeTeacherButton.setEnabled(manage && selected != null && !Boolean.TRUE.equals(selected.getOwner()));
-        boolean admin = access.isAdmin();
-        assignOwnerButton.setVisible(admin && manage);
-        assignOwnerButton.setEnabled(admin && manage);
-        assignOwnerButton.setText(getEditedEntity().getOwner() == null || getEditedEntity().getOwner().getId() == null
-                ? "Назначить владельца"
-                : "Сменить владельца");
     }
 
     private void hideTeacherMutations() {
         addTeacherButton.setVisible(false);
         removeTeacherButton.setVisible(false);
-        assignOwnerButton.setVisible(false);
         availableToAllTeachersField.setReadOnly(true);
     }
 
@@ -858,13 +820,13 @@ public class CourseDetailView extends StandardDetailView<Course> {
         return course.getStatus() != CourseStatus.ARCHIVED && courseAccess.canEdit(course);
     }
 
-    private void record(boolean forceFallback) {
+    private void record() {
         Course course = getEditedEntity();
         if (entityStates.isNew(course)) {
             Notification.show("Сначала сохраните курс — запись привязывается к нему", 4000, Notification.Position.MIDDLE);
             return;
         }
-        studioLaunch.launch(this, forceFallback, course.getId());
+        studioLaunch.launch(this, false, course.getId());
     }
 
     private User currentUser() {

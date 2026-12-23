@@ -1,6 +1,8 @@
 package io.uitrainer.platform.view.course;
 
+import com.vaadin.flow.component.grid.GridSortOrder;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.data.provider.SortDirection;
 import com.vaadin.flow.router.Route;
 import io.jmix.flowui.component.grid.DataGrid;
 import io.jmix.flowui.kit.action.Action;
@@ -21,6 +23,7 @@ import io.uitrainer.platform.view.lesson.StatusBadges;
 import io.uitrainer.platform.view.main.MainView;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.util.List;
 import java.util.Set;
 
 @Route(value = "courses", layout = MainView.class)
@@ -75,6 +78,10 @@ public class CourseListView extends StandardListView<Course> {
             hint.setId("coursesReadonlyHint");
             hint.getStyle().set("color", "var(--lumo-secondary-text-color)");
             getContent().addComponentAtIndex(0, hint);
+        }
+        var titleColumn = coursesDataGrid.getColumnByKey("title");
+        if (titleColumn != null) {
+            coursesDataGrid.sort(List.of(new GridSortOrder<>(titleColumn, SortDirection.ASCENDING)));
         }
         coursesDataGrid.addSelectionListener(e -> refreshSelectionActions());
         refreshSelectionActions();

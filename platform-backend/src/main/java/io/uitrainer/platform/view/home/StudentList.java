@@ -82,8 +82,9 @@ public class StudentList extends VerticalLayout {
     }
 
     public void reload() {
+        String selected = grid.asSingleSelect().getOptionalValue().map(StudentRow::username).orElse(null);
         all = load();
-        applyFilter();
+        applyFilterPreservingSelection(selected);
     }
 
     public Grid<StudentRow> grid() {
@@ -91,6 +92,10 @@ public class StudentList extends VerticalLayout {
     }
 
     private void applyFilter() {
+        applyFilterPreservingSelection(null);
+    }
+
+    private void applyFilterPreservingSelection(String selectedUsername) {
         String q = search.getValue() == null ? "" : search.getValue().trim().toLowerCase(Locale.ROOT);
         List<StudentRow> rows = q.isEmpty() ? all : all.stream()
                 .filter(row -> row.name().toLowerCase(Locale.ROOT).contains(q)
@@ -99,6 +104,12 @@ public class StudentList extends VerticalLayout {
         empty.setVisible(rows.isEmpty());
         grid.setItems(rows);
         grid.recalculateColumnWidths();
+        if (selectedUsername != null) {
+            rows.stream()
+                    .filter(row -> selectedUsername.equals(row.username()))
+                    .findFirst()
+                    .ifPresent(grid::select);
+        }
         refreshActions();
     }
 

@@ -77,6 +77,8 @@ class PlatformHomeViewTest {
         assertThat(openStaff.isEnabled()).isTrue();
         assertThat(toggleStaff.isEnabled()).isTrue();
         assertThat(toggleStaff.getText()).isEqualTo("Заблокировать");
+        assertThat(staffGrid.getListDataView().getItems().toList())
+                .allMatch(row -> !row.role().contains("Директор"));
 
         tabs.setSelectedIndex(1);
         @SuppressWarnings("unchecked")
@@ -102,6 +104,17 @@ class PlatformHomeViewTest {
         assertThat(openStudent.isEnabled()).isTrue();
         assertThat(toggleStudent.isEnabled()).isTrue();
         assertThat(student.name()).isEqualTo("Ученик Сидоров");
+
+        tabs.setSelectedIndex(0);
+        StaffList.StaffRow blocked = staffGrid.getListDataView().getItems()
+                .filter(row -> "trainer2".equals(row.username()))
+                .findFirst()
+                .orElseThrow();
+        staffGrid.select(blocked);
+        toggleStaff.click();
+        assertThat(staffGrid.asSingleSelect().getValue()).isNotNull();
+        assertThat(staffGrid.asSingleSelect().getValue().username()).isEqualTo("trainer2");
+        assertThat(toggleStaff.getText()).isEqualTo("Разблокировать");
     }
 
     private static List<String> tabLabels(TabSheet tabs) {

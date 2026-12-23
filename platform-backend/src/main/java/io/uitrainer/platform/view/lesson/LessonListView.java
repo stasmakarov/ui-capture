@@ -86,10 +86,7 @@ public class LessonListView extends StandardView {
             Button record = new Button("Записать в студии", VaadinIcon.CIRCLE.create(), e -> launchStudio(false));
             record.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
             record.setId("recordInStudio");
-            Button fallback = new Button("Студия уже открыта на этом компьютере", e -> launchStudio(true));
-            fallback.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-            fallback.setId("recordInStudioLocal");
-            toolbar.add(courseField, record, fallback);
+            toolbar.add(courseField, record);
             Button duplicate = new Button("Дублировать", VaadinIcon.COPY.create(), e -> confirmDuplicate());
             duplicate.setId("duplicateLesson");
             toolbar.add(duplicate);

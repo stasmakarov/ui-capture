@@ -43,6 +43,17 @@ class UserDetailViewTest {
     }
 
     @Test
+    void teacherCardIsNotDirtyAfterOpen() {
+        User trainer = user("trainer");
+        viewNavigators.detailView(UiTestUtils.getCurrentView(), User.class)
+                .editEntity(trainer)
+                .withQueryParameters(QueryParameters.of("role", "teacher"))
+                .navigate();
+        UserDetailView view = UiTestUtils.getCurrentView();
+        assertThat(view.isEditedEntityDirty()).isFalse();
+    }
+
+    @Test
     void teacherQuerySetsTitleAndHidesDuplicateEmail() {
         User trainer = user("trainer");
         viewNavigators.detailView(UiTestUtils.getCurrentView(), User.class)
@@ -62,7 +73,7 @@ class UserDetailViewTest {
                 .withQueryParameters(QueryParameters.of("role", "student"))
                 .navigate();
         UserDetailView view = UiTestUtils.getCurrentView();
-        assertThat(view.getPageTitle()).isEqualTo("Ученик");
+        assertThat(view.getPageTitle()).isEqualTo("Студент");
         assertForm(view);
     }
 

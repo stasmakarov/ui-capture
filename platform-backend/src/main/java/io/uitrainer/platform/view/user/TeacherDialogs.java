@@ -8,12 +8,11 @@ import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.notification.NotificationVariant;
 import com.vaadin.flow.component.textfield.PasswordField;
 import com.vaadin.flow.component.textfield.TextField;
-import io.uitrainer.platform.security.DirectorRole;
 import io.uitrainer.platform.security.StudentRole;
 import io.uitrainer.platform.security.TrainerRole;
 import io.uitrainer.platform.service.UserProvisioning;
 
-/** Диалоги кабинета: создать преподавателя, директора или студента. */
+/** Диалоги кабинета: создать преподавателя или студента. */
 public final class TeacherDialogs {
     private TeacherDialogs() {
     }
@@ -24,9 +23,10 @@ public final class TeacherDialogs {
         dialog.setWidth("32em");
         ComboBox<String> role = new ComboBox<>("Роль");
         role.setId("staffRole");
-        role.setItems(TrainerRole.CODE, DirectorRole.CODE);
+        role.setItems(TrainerRole.CODE);
         role.setItemLabelGenerator(TeacherDialogs::label);
         role.setValue(TrainerRole.CODE);
+        role.setVisible(false);
         role.setWidthFull();
         openCreate(dialog, provisioning, role, onSaved, "Пользователь создан");
     }
@@ -91,10 +91,9 @@ public final class TeacherDialogs {
     public static String label(String code) {
         return switch (code) {
             case "admin" -> "Администратор";
-            case DirectorRole.CODE -> "Директор";
             case TrainerRole.CODE -> "Преподаватель";
             case "reviewer" -> "Проверяющий";
-            case StudentRole.CODE -> "Ученик";
+            case StudentRole.CODE -> "Студент";
             case "ui-minimal" -> "Вход в интерфейс";
             case "trainer-own-data" -> "Только свои курсы";
             case "student-published" -> "Только опубликованное";
