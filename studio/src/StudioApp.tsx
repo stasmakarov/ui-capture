@@ -24,6 +24,8 @@ import { SENSITIVE_EXPORT_WARNING, needsSensitiveExportWarning } from './videoSt
 import { SplitLessonDialog } from './SplitLessonDialog.tsx'
 import { StepEditor } from './StepEditor.tsx'
 import { parseCreateMode } from './createMode.ts'
+import { newLessonFieldHints, newLessonMissingFields } from './newLessonForm.ts'
+import { PLATFORM_DISCONNECTED_POLL_MS, shouldPollPlatformWhileDisconnected } from './platformRefresh.ts'
 import { studioFetch } from './studioApi.ts'
 import { BrandLogo } from './BrandLogo.tsx'
 import './studio.css'
@@ -476,6 +478,34 @@ export function StudioApp() {
     }
   }, [desktop])
 
+  useEffect(() => {
+    const onFocus = () => { void reloadPlatform() }
+    window.addEventListener('focus', onFocus)
+    const platformEvents = new EventSource('/api/platform/events')
+    platformEvents.onmessage = (event) => {
+      try {
+        const payload = JSON.parse(event.data) as { type?: string }
+        if (payload.type === 'linked') void reloadPlatform()
+      } catch {
+        void reloadPlatform()
+      }
+    }
+    const stopDesktopLink = desktop?.onPlatformLinked?.(() => { void reloadPlatform() })
+    let pollTimer = 0
+    const startPoll = () => {
+      window.clearInterval(pollTimer)
+      if (!shouldPollPlatformWhileDisconnected(platform.connected)) return
+      pollTimer = window.setInterval(() => { void reloadPlatform() }, PLATFORM_DISCONNECTED_POLL_MS)
+    }
+    startPoll()
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      platformEvents.close()
+      stopDesktopLink?.()
+      window.clearInterval(pollTimer)
+    }
+  }, [desktop, platform.connected])
+
   const viewTitle = view === 'catalog' ? 'Уроки'
     : view === 'new' ? 'Новый урок'
     : view === 'recording' ? 'Запись'
@@ -618,16 +648,40 @@ export function StudioApp() {
         )}
         {view === 'new' && (
           <>
-            <div className="row create-kind">
-              <button type="button" className={createKind === 'record' ? 'primary' : 'tertiary'} onClick={() => setCreateKind('record')}>
-                Записать в браузере
-              </button>
-              <button type="button" className={createKind === 'screenshots' ? 'primary' : 'tertiary'} onClick={() => setCreateKind('screenshots')}>
-                Собрать из скриншотов
-              </button>
-              <button type="button" className={createKind === 'video' ? 'primary' : 'tertiary'} onClick={() => setCreateKind('video')}>
-                Из видео…
-              </button>
+            <div className="create-kind-wrap">
+              <p className="create-kind-label">Способ создания урока</p>
+              <div className="create-kind" role="tablist" aria-label="Способ создания урока">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={createKind === 'record'}
+                  className={`create-kind-tab${createKind === 'record' ? ' selected' : ''}`}
+                  onClick={() => setCreateKind('record')}
+                >
+                  <strong>Записать в браузере</strong>
+                  <span>Пошаговая запись действий в окне браузера</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={createKind === 'screenshots'}
+                  className={`create-kind-tab${createKind === 'screenshots' ? ' selected' : ''}`}
+                  onClick={() => setCreateKind('screenshots')}
+                >
+                  <strong>Собрать из скриншотов</strong>
+                  <span>Папка или архив со снимками экрана</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={createKind === 'video'}
+                  className={`create-kind-tab${createKind === 'video' ? ' selected' : ''}`}
+                  onClick={() => setCreateKind('video')}
+                >
+                  <strong>Из видео</strong>
+                  <span>Разметка шагов по записи экрана</span>
+                </button>
+              </div>
             </div>
             {createKind === 'record' ? (
               <NewLesson
@@ -1212,6 +1266,8 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
   const desktop = window.uitrainerDesktop
   const [profileBusy, setProfileBusy] = useState(false)
   const [profileNote, setProfileNote] = useState('')
+  const [fieldHints, setFieldHints] = useState<{ lessonName: boolean; customBrowser: boolean }>({ lessonName: false, customBrowser: false })
+  const lessonNameRef = useRef<HTMLInputElement | null>(null)
   const startErrorRef = useRef<HTMLParagraphElement | null>(null)
 
   async function refreshMics(prefer?: string) {
@@ -1308,17 +1364,30 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
     }
   }
 
-  const missing: string[] = []
-  if (!lessonName.trim()) missing.push('название урока')
-  if (browser === 'custom' && !customPath.trim()) missing.push('файл браузера')
+  const missing = newLessonMissingFields(lessonName, browser, customPath)
+
+  function focusMissingFields() {
+    const hints = newLessonFieldHints(missing)
+    setFieldHints(hints)
+    if (hints.lessonName) {
+      lessonNameRef.current?.focus()
+      lessonNameRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    }
+  }
+
   return (
     <section>
       <h1>Новый урок</h1>
       {courseTitle && <p className="meta">Курс: {courseTitle}</p>}
       <form className="form lesson-form" onSubmit={async (event) => {
         event.preventDefault()
+        if (missing.length > 0) {
+          focusMissingFields()
+          return
+        }
         setBusy(true)
         setStartError('')
+        setFieldHints({ lessonName: false, customBrowser: false })
         onError('')
         try {
           const normalized = normalizeStudioStartUrl(url)
@@ -1382,9 +1451,25 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
           setBusy(false)
         }
       }}>
-        <label>Название урока
-          <input name="lessonName" value={lessonName} onChange={(event) => setLessonName(event.target.value)} placeholder="Например: Поиск документа" />
+        <label className={fieldHints.lessonName ? 'field-invalid' : undefined}>Название урока
+          <input
+            ref={lessonNameRef}
+            name="lessonName"
+            value={lessonName}
+            aria-invalid={fieldHints.lessonName || undefined}
+            aria-describedby={fieldHints.lessonName ? 'lesson-name-required' : undefined}
+            onChange={(event) => {
+              setLessonName(event.target.value)
+              if (event.target.value.trim()) setFieldHints((current) => ({ ...current, lessonName: false }))
+            }}
+            placeholder="Например: Поиск документа"
+          />
         </label>
+        {fieldHints.lessonName && (
+          <p className="validation-error wide" id="lesson-name-required" role="alert">
+            Укажите название урока — без него кнопка «Открыть браузер» не запустит запись.
+          </p>
+        )}
         <label>Стартовая страница
           <input
             name="url"
@@ -1580,10 +1665,23 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
           </div>
         )}
         {whisper?.error && <p className="error wide" role="alert">{whisper.error}</p>}
-        <div className="action-bar">
-          <button type="submit" className="primary" disabled={busy || missing.length > 0}>{busy ? 'Открываю браузер…' : 'Открыть браузер'}</button>
-          <button type="button" className="tertiary" onClick={onCancel}>Отмена</button>
-          {missing.length > 0 && <p className="hint">Заполните: {missing.join(', ')}</p>}
+        <div className="action-bar lesson-action-bar">
+          <div className="lesson-action-primary">
+            <button
+              type="submit"
+              className="primary"
+              disabled={busy}
+              onClick={(event) => {
+                if (missing.length > 0) {
+                  event.preventDefault()
+                  focusMissingFields()
+                }
+              }}
+            >
+              {busy ? 'Открываю браузер…' : 'Открыть браузер'}
+            </button>
+            <button type="button" className="tertiary" onClick={onCancel}>Отмена</button>
+          </div>
           {busy && <p className="hint">Первый запуск браузера может занять до минуты</p>}
           {startError && <p className="error" role="alert" ref={startErrorRef}>{startError}</p>}
         </div>

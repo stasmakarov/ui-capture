@@ -6,7 +6,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { applyDataEnv, cacheRoot, readConfig, writeConfig, type StudioConfig } from './config.ts'
 import { checkUpdatesNow, startUpdater } from './updater.ts'
-import { parseLaunchUrl } from '../../tools/studio/launchUrl.ts'
+import { PendingLaunchUrls } from './pendingLaunchUrls.ts'
+import { parseCreateMode, parseLaunchUrl } from '../../tools/studio/launchUrl.ts'
+import { platformLinkErrorMessage } from '../../tools/studio/platformLinkMessage.ts'
 import { flushLog, installConsoleFileHook, log } from '../../tools/studio/log.ts'
 import { isInsideOneDrive } from '../../tools/studio/studioPaths.ts'
 
@@ -16,6 +18,7 @@ let mainWindow: BrowserWindow | null = null
 let studio: StudioServer | null = null
 let config: StudioConfig
 let lessonsDir = ''
+const pendingLaunchUrls = new PendingLaunchUrls()
 
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
@@ -23,7 +26,10 @@ if (!gotLock) {
 } else {
   app.on('second-instance', (_event, argv) => {
     const url = findLaunchUrl(argv)
-    if (url) void handleLaunchUrl(url)
+    if (url) {
+      if (!studio) pendingLaunchUrls.enqueue(url)
+      else void handleLaunchUrl(url)
+    }
     mainWindow?.show()
     mainWindow?.focus()
   })
@@ -37,6 +43,10 @@ if (process.defaultApp) {
 
 app.on('open-url', (event, url) => {
   event.preventDefault()
+  if (!studio) {
+    pendingLaunchUrls.enqueue(url)
+    return
+  }
   void handleLaunchUrl(url)
 })
 
@@ -186,8 +196,11 @@ async function ensureStudio(): Promise<void> {
 async function handleLaunchUrl(raw: string): Promise<void> {
   try {
     const task = parseLaunchUrl(raw)
-    if (!studio) return
-    await fetch(new URL('/api/platform/link', studio.url), {
+    if (!studio) {
+      pendingLaunchUrls.enqueue(raw)
+      return
+    }
+    const linkResponse = await fetch(new URL('/api/platform/link', studio.url), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -196,9 +209,21 @@ async function handleLaunchUrl(raw: string): Promise<void> {
       },
       body: JSON.stringify({ server: task.server, ticket: task.ticket, course: task.course, mode: task.mode }),
     })
+    let linkBody: { error?: string; createMode?: string } = {}
+    try {
+      linkBody = await linkResponse.json() as { error?: string; createMode?: string }
+    } catch {
+      linkBody = {}
+    }
+    if (!linkResponse.ok) {
+      await dialog.showErrorBox('uitrainer Studio', platformLinkErrorMessage(linkResponse.status, linkBody))
+      return
+    }
     const next = new URL(studio.url)
-    next.searchParams.set('mode', task.mode)
-    mainWindow?.loadURL(next.toString())
+    next.searchParams.set('mode', parseCreateMode(linkBody.createMode ?? task.mode))
+    mainWindow?.webContents.send('desktop:platform-linked')
+    if (mainWindow) await mainWindow.loadURL(next.toString())
+    else await createWindow()
     mainWindow?.show()
     mainWindow?.focus()
   } catch (error) {
@@ -334,7 +359,10 @@ app.whenReady().then(async () => {
   await ensureStudio()
   await createWindow()
   const cold = findLaunchUrl(process.argv)
-  if (cold) await handleLaunchUrl(cold)
+  if (cold) pendingLaunchUrls.enqueue(cold)
+  await pendingLaunchUrls.flush(async (url) => {
+    await handleLaunchUrl(url)
+  })
 })
 
 app.on('window-all-closed', () => {
