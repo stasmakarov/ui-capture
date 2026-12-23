@@ -8,7 +8,11 @@ import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.html.H4;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.menubar.MenuBar;
+import com.vaadin.flow.component.menubar.MenuBarVariant;
 import com.vaadin.flow.component.notification.Notification;
+import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.data.renderer.ComponentRenderer;
 import com.vaadin.flow.router.Route;
@@ -98,7 +102,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private String portalUrl;
 
     @ViewComponent
-    private JmixButton recordInStudio;
+    private HorizontalLayout lessonsButtonsPanel;
     @ViewComponent
     private JmixButton saveAndCloseButton;
     @ViewComponent
@@ -155,11 +159,17 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private boolean rearrangingLessons;
     private boolean applyingTeachers;
     private boolean applyingPublished;
+    private MenuBar createLessonMenu;
 
     @Subscribe
     public void onInit(InitEvent event) {
-        recordInStudio.setVisible(false);
-        recordInStudio.addClickListener(e -> record());
+        createLessonMenu = buildCreateLessonMenu();
+        lessonsButtonsPanel.addComponentAsFirst(createLessonMenu);
+        Action createAction = lessonsDataGrid.getAction("createAction");
+        if (createAction != null) {
+            createAction.setVisible(false);
+            createAction.setEnabled(false);
+        }
         moveUpButton.addClickListener(e -> moveLesson(-1));
         moveDownButton.addClickListener(e -> moveLesson(1));
         previewLessonButton.addClickListener(e -> openLessonPreview());
@@ -253,7 +263,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
         if (!manage) {
             hideTeacherMutations();
         }
-        recordInStudio.setVisible(true);
+        createLessonMenu.setVisible(true);
         moveUpButton.setVisible(true);
         moveDownButton.setVisible(true);
         refreshMoveButtons();
@@ -454,7 +464,9 @@ public class CourseDetailView extends StandardDetailView<Course> {
         }
         moveUpButton.setVisible(false);
         moveDownButton.setVisible(false);
-        recordInStudio.setVisible(false);
+        if (createLessonMenu != null) {
+            createLessonMenu.setVisible(false);
+        }
     }
 
     private void reloadRevisions() {
@@ -820,13 +832,33 @@ public class CourseDetailView extends StandardDetailView<Course> {
         return course.getStatus() != CourseStatus.ARCHIVED && courseAccess.canEdit(course);
     }
 
-    private void record() {
+    MenuBar createLessonMenu() {
+        return createLessonMenu;
+    }
+
+    private MenuBar buildCreateLessonMenu() {
+        MenuBar menu = new MenuBar();
+        menu.setId("createLessonMenu");
+        menu.addThemeVariants(MenuBarVariant.LUMO_PRIMARY);
+        menu.setVisible(false);
+        var root = menu.addItem("Создать урок");
+        root.addComponentAsFirst(VaadinIcon.PLUS.create());
+        root.getSubMenu().addItem("Записать в студии", e -> launchStudio(StudioLaunch.MODE_RECORD))
+                .addComponentAsFirst(VaadinIcon.CIRCLE.create());
+        root.getSubMenu().addItem("Из набора скриншотов (папка или архив)", e -> launchStudio(StudioLaunch.MODE_SCREENSHOTS))
+                .addComponentAsFirst(VaadinIcon.PICTURE.create());
+        root.getSubMenu().addItem("Из видео", e -> launchStudio(StudioLaunch.MODE_VIDEO))
+                .addComponentAsFirst(VaadinIcon.FILM.create());
+        return menu;
+    }
+
+    private void launchStudio(String mode) {
         Course course = getEditedEntity();
         if (entityStates.isNew(course)) {
             Notification.show("Сначала сохраните курс — запись привязывается к нему", 4000, Notification.Position.MIDDLE);
             return;
         }
-        studioLaunch.launch(this, false, course.getId());
+        studioLaunch.launch(this, false, course.getId(), mode);
     }
 
     private User currentUser() {

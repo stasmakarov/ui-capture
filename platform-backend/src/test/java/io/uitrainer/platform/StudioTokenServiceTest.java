@@ -185,6 +185,21 @@ class StudioTokenServiceTest {
     }
 
     @Test
+    void launchStatusReportsUnusedThenUsedTicket() {
+        String ticket = systemAuthenticator.withUser("trainer", () -> tokenService.issueTicket(null));
+        StudioTokenService.LaunchStatus before = tokenService.launchStatus(ticket);
+        assertThat(before.known()).isTrue();
+        assertThat(before.used()).isFalse();
+        assertThat(before.expired()).isFalse();
+
+        systemAuthenticator.withSystem(() -> tokenService.exchangeTicket(ticket, null, uniqueDevice(), null));
+        StudioTokenService.LaunchStatus after = tokenService.launchStatus(ticket);
+        assertThat(after.known()).isTrue();
+        assertThat(after.used()).isTrue();
+        assertThat(tokenService.launchStatus("uictk_missing").known()).isFalse();
+    }
+
+    @Test
     void sanitizeDeviceNameTrimsAndCapsLength() {
         assertThat(StudioTokenService.sanitizeDeviceName("  MacBook  ")).isEqualTo("MacBook");
         assertThat(StudioTokenService.sanitizeDeviceName("   ")).isNull();

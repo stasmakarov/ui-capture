@@ -2,13 +2,16 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { handlePresence, sendJson } from './presence.ts'
+import { handleHealth, handlePresence, sendJson } from './presence.ts'
 
 describe('/api/presence', () => {
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
     if (url.pathname === '/api/presence') {
       if (handlePresence(request, response, '0.6.2')) return
+    }
+    if (url.pathname === '/api/health') {
+      if (handleHealth(request, response, '0.6.2')) return
     }
     if (request.method === 'GET' && url.pathname === '/api/studio-info') {
       sendJson(response, 200, { studioVersion: '0.6.2', dataDir: '/tmp/studio' })
@@ -52,6 +55,17 @@ describe('/api/presence', () => {
     expect(preflight.headers.get('access-control-allow-methods')).toMatch(/GET/)
     expect(preflight.headers.get('access-control-allow-private-network')).toBe('true')
     expect(preflight.headers.get('vary')).toMatch(/Origin/i)
+    expect(presence.headers.get('access-control-allow-private-network')).toBe('true')
+
+    const health = await fetch(`${base}api/health`, { headers: { Origin: origin } })
+    expect(health.status).toBe(200)
+    expect(health.headers.get('access-control-allow-origin')).toBe(origin)
+    expect(health.headers.get('access-control-allow-private-network')).toBe('true')
+    await expect(health.json()).resolves.toEqual({
+      ok: true,
+      app: 'uitrainer-studio',
+      studioVersion: '0.6.2',
+    })
 
     const info = await fetch(`${base}api/studio-info`, { headers: { Origin: origin } })
     expect(info.status).toBe(200)
@@ -63,6 +77,9 @@ describe('/api/presence', () => {
     const wired = readFileSync(path.resolve('tools/studio/server.ts'), 'utf8')
     expect(wired).toContain("url.pathname === '/api/presence'")
     expect(wired).toContain('handlePresence(request, response, studioVersionOf(options))')
+    expect(wired).toContain("url.pathname === '/api/health'")
+    expect(wired).toContain('handleHealth(request, response, studioVersionOf(options))')
     expect(wired).toContain("url.pathname === '/api/studio-info'")
+    expect(wired).toContain("url.pathname === '/api/launch-intent'")
   })
 })

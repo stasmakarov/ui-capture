@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { parseLaunchUrl } from './launchUrl.ts'
+import { parseCreateMode, parseLaunchUrl } from './launchUrl.ts'
 
 describe('uitrainer://', () => {
   it('разбирает одноразовое задание с платформы', () => {
     const task = parseLaunchUrl('uitrainer://new?course=eis-1&server=https%3A%2F%2Flearn.example&ticket=abc')
-    expect(task).toEqual({ course: 'eis-1', server: 'https://learn.example', ticket: 'abc' })
+    expect(task).toEqual({ course: 'eis-1', server: 'https://learn.example', ticket: 'abc', mode: 'record' })
+  })
+
+  it('передаёт режим создания урока и по умолчанию ставит запись', () => {
+    expect(parseLaunchUrl('uitrainer://new?course=eis-1&server=https://learn.example&ticket=abc&mode=screenshots').mode)
+      .toBe('screenshots')
+    expect(parseLaunchUrl('uitrainer://new?course=eis-1&server=https://learn.example&ticket=abc&mode=video').mode)
+      .toBe('video')
+    expect(parseCreateMode(undefined)).toBe('record')
+    expect(parseCreateMode('nope')).toBe('record')
   })
 
   it('отклоняет схему uicapture://', () => {

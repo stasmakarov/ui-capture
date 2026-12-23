@@ -194,9 +194,11 @@ async function handleLaunchUrl(raw: string): Promise<void> {
         'X-Studio-Secret': studio.secret,
         Origin: new URL(task.server).origin,
       },
-      body: JSON.stringify({ server: task.server, ticket: task.ticket, course: task.course }),
+      body: JSON.stringify({ server: task.server, ticket: task.ticket, course: task.course, mode: task.mode }),
     })
-    mainWindow?.loadURL(studio.url)
+    const next = new URL(studio.url)
+    next.searchParams.set('mode', task.mode)
+    mainWindow?.loadURL(next.toString())
     mainWindow?.show()
     mainWindow?.focus()
   } catch (error) {

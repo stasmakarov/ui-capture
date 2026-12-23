@@ -44,7 +44,9 @@ import { isInsideOneDrive, studioBrowserProfileDir } from './studioPaths.ts'
 import { configureTranscribeQueue, transcribeQueue } from './transcribeQueue.ts'
 import { downloadWhisper, onWhisperStatus, refreshWhisperModelBytes, whisperModelDir, whisperStatus } from './transcribe.ts'
 import { loadInpageScript } from '../capture/inpageBundle.ts'
-import { handlePresence, sendJson, studioVersionOf } from './presence.ts'
+import { consumeCreateMode, rememberCreateMode } from './launchIntent.ts'
+import { parseCreateMode } from './launchUrl.ts'
+import { handleHealth, handlePresence, sendJson, studioVersionOf } from './presence.ts'
 import {
   ScreenshotLessonError,
   deleteScreenshotScreen,
@@ -450,6 +452,9 @@ async function handleApi(
   if (url.pathname === '/api/presence') {
     if (handlePresence(request, response, studioVersionOf(options))) return
   }
+  if (url.pathname === '/api/health') {
+    if (handleHealth(request, response, studioVersionOf(options))) return
+  }
   if (isMutatingMethod(request.method) && rejectUnauthenticatedMutation(request, response, guard.secret)) return
   if (request.method === 'GET' && url.pathname === '/api/session') {
     if (!isLoopbackHost(request.headers.host)) {
@@ -464,8 +469,8 @@ async function handleApi(
     sendJson(response, 200, { secret: guard.secret })
     return
   }
-  if (request.method === 'GET' && url.pathname === '/api/health') {
-    sendJson(response, 200, { ok: true })
+  if (request.method === 'GET' && url.pathname === '/api/launch-intent') {
+    sendJson(response, 200, { mode: consumeCreateMode() })
     return
   }
   if (request.method === 'GET' && url.pathname === '/api/studio-info') {
@@ -608,7 +613,7 @@ async function handleApi(
   if (request.method === 'POST' && url.pathname === '/api/platform/link') {
     // Задание с платформы: страница студии (в адресе server и ticket) или оболочка по ссылке uitrainer://new.
     // Пустой Origin и строка «null» уже отклонены для любого изменения.
-    const body = JSON.parse(await readBody(request)) as { server?: string; ticket?: string; course?: string }
+    const body = JSON.parse(await readBody(request)) as { server?: string; ticket?: string; course?: string; mode?: string }
     if (!body.server || !body.ticket) throw new Error('Нужны server и ticket')
     const server = normalizeServer(body.server)
     const origin = request.headers.origin
@@ -617,7 +622,8 @@ async function handleApi(
       return
     }
     const link = await exchangeTicket(lessonsDir, server, body.ticket, body.course, options.port)
-    sendJson(response, 200, publicLink(link))
+    rememberCreateMode(body.mode)
+    sendJson(response, 200, { ...publicLink(link), createMode: parseCreateMode(body.mode) })
     return
   }
   if (request.method === 'GET' && url.pathname === '/api/lessons') {

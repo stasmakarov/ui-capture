@@ -797,6 +797,17 @@ body:has(.studio-gate) {
 
 .recovery p { margin: 0; color: #6d5310; font-weight: 700; }
 
+.anon-done-banner {
+  background: var(--fx-success-soft);
+  color: var(--fx-success);
+  border: 1px solid #b7e6e3;
+  border-radius: var(--fx-radius);
+  padding: 14px 16px;
+  margin: 0 0 16px;
+  font-weight: 700;
+  font-size: 16px;
+}
+
 .installed,
 .studio-toast {
   background: var(--fx-accent-soft);

@@ -199,6 +199,8 @@ export function catalogAnonymizationStatus(status?: AnonymizationStatus | null):
   return status ?? 'pending'
 }
 
+export const ANONYMIZED_CONFIRMATION = 'Конфиденциальные данные удалены'
+
 export function anonymizationBadgeLabel(status?: AnonymizationStatus | null): string {
   const value = catalogAnonymizationStatus(status)
   if (value === 'done') return 'Обезличен'
