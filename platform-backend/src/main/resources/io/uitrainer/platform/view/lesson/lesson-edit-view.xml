@@ -39,8 +39,7 @@
             </responsiveSteps>
             <textField id="titleField" property="title" required="true"/>
             <textField id="externalIdField" property="externalId" required="true"/>
-            <textField id="sourceSiteField" property="sourceSite"/>
-            <comboBox id="statusField" property="status" readOnly="true"/>
+            <checkbox id="publishedField" label="Опубликован"/>
             <entityComboBox id="authorField" property="author" itemsContainer="usersDc" required="true"/>
         </formLayout>
         <hbox id="detailActions">

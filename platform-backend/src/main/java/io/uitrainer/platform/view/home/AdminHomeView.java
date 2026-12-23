@@ -7,6 +7,7 @@ import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.notification.NotificationVariant;
+import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.tabs.Tab;
 import com.vaadin.flow.component.tabs.TabSheet;
@@ -108,8 +109,6 @@ public class AdminHomeView extends StandardView implements BeforeEnterObserver {
     public void onInit(InitEvent event) {
         H2 title = new H2("Платформа");
         title.getStyle().set("margin", "0");
-        Span lead = new Span("Пользователи кабинета и загрузка студии. Пароль и роли — в карточке пользователя.");
-        lead.getStyle().set("color", "var(--lumo-secondary-text-color)");
 
         staff = new StaffList(dataManager, provisioning, access, viewNavigators, this);
         staff.reload();
@@ -127,7 +126,7 @@ public class AdminHomeView extends StandardView implements BeforeEnterObserver {
             }
             writeTab(keyOf(e.getSelectedTab()));
         });
-        getContent().add(title, lead, tabs);
+        getContent().add(title, tabs);
         selectTab(pendingTab);
     }
 
@@ -180,7 +179,7 @@ public class AdminHomeView extends StandardView implements BeforeEnterObserver {
         presenceHolder = new VerticalLayout();
         presenceHolder.setPadding(false);
         presenceHolder.setSpacing(false);
-        box.add(serverTitle, serverMeta, uploadForm(), localHeading, presenceHolder);
+        box.add(localHeading, presenceHolder, serverTitle, serverMeta, uploadForm());
         refreshStudioHeader();
         refreshUploadState();
         return box;
@@ -225,6 +224,7 @@ public class AdminHomeView extends StandardView implements BeforeEnterObserver {
             refreshUploadState();
         });
         Span exeCaption = new Span("Установщик (.exe)");
+        exeCaption.getStyle().set("font-weight", "500");
         ymlUpload = new Upload(UploadHandler.inMemory((metadata, data) -> {
             ymlBytes.set(data);
             refreshUploadState();
@@ -236,6 +236,18 @@ public class AdminHomeView extends StandardView implements BeforeEnterObserver {
             refreshUploadState();
         });
         Span ymlCaption = new Span("Файл обновлений (latest.yml)");
+        ymlCaption.getStyle().set("font-weight", "500");
+        VerticalLayout exeColumn = new VerticalLayout(exeCaption, exeUpload);
+        exeColumn.setPadding(false);
+        exeColumn.setSpacing(true);
+        exeColumn.setWidthFull();
+        VerticalLayout ymlColumn = new VerticalLayout(ymlCaption, ymlUpload);
+        ymlColumn.setPadding(false);
+        ymlColumn.setSpacing(true);
+        ymlColumn.setWidthFull();
+        HorizontalLayout uploadColumns = new HorizontalLayout(exeColumn, ymlColumn);
+        uploadColumns.setWidthFull();
+        uploadColumns.setSpacing(true);
         uploadHint = new Span();
         uploadHint.setId("studioParsedVersion");
         uploadHint.getStyle().set("color", "var(--lumo-secondary-text-color)");
@@ -245,7 +257,7 @@ public class AdminHomeView extends StandardView implements BeforeEnterObserver {
         uploadButton = new Button("Загрузить релиз", e -> uploadRelease());
         uploadButton.setId("uploadStudioRelease");
         uploadButton.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-        form.add(heading, exeCaption, exeUpload, ymlCaption, ymlUpload, uploadHint, uploadError, uploadButton);
+        form.add(heading, uploadColumns, uploadHint, uploadError, uploadButton);
         form.addDetachListener(ev -> {
             File left = exeFile.getAndSet(null);
             if (left != null) deleteQuietly(left);

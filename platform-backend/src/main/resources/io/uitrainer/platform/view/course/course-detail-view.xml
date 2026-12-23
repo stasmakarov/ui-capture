@@ -61,8 +61,6 @@
                                 <span id="statusBadge"/>
                             </hbox>
                             <textArea id="descriptionField" property="description" height="4.5em" minHeight="4.5em"/>
-                            <radioButtonGroup id="containsSensitiveDataField" property="containsSensitiveData"
-                                              dataContainer="courseDc" required="true"/>
                             <checkbox id="publicAccessField" property="publicAccess" required="false"/>
                         </formLayout>
                     </vbox>
@@ -82,7 +80,6 @@
                     <hbox id="teachersButtonsPanel" classNames="buttons-panel" width="100%" alignItems="CENTER">
                         <button id="addTeacherButton" text="msg://addTeacher" themeNames="primary"/>
                         <button id="removeTeacherButton" text="msg://removeTeacher"/>
-                        <button id="assignOwnerButton" text="msg://assignOwner"/>
                         <checkbox id="availableToAllTeachersField" label="msg://availableToAllTeachers"
                                   classNames="ms-auto"/>
                     </hbox>
@@ -95,14 +92,11 @@
                 <vbox id="lessonsTabContent" padding="false" width="100%">
                     <hbox id="lessonsButtonsPanel" classNames="buttons-panel">
                         <button id="recordInStudio" text="msg://recordInStudio" icon="CIRCLE" themeNames="primary"/>
-                        <button id="recordInStudioLocal" text="msg://recordInStudioLocal" themeNames="tertiary"/>
                         <button action="lessonsDataGrid.createAction"/>
                         <button action="lessonsDataGrid.editAction"/>
                         <button action="lessonsDataGrid.removeAction"/>
-                        <button id="publishLessonButton" text="msg://publishLesson" themeNames="primary"/>
-                        <button id="unpublishLessonButton" text="msg://unpublishLesson"/>
-                        <button id="moveUpButton" text="msg://io.uitrainer.platform.view.group/moveUp"/>
-                        <button id="moveDownButton" text="msg://io.uitrainer.platform.view.group/moveDown"/>
+                        <button id="moveUpButton" text="msg://io.uitrainer.platform.view.group/moveUp" icon="ARROW_UP"/>
+                        <button id="moveDownButton" text="msg://io.uitrainer.platform.view.group/moveDown" icon="ARROW_DOWN"/>
                         <button id="previewLessonButton" text="Превью" icon="EYE"/>
                     </hbox>
                     <dataGrid id="lessonsDataGrid" dataContainer="lessonsDc" width="100%" minHeight="20em">
@@ -125,7 +119,6 @@
                             <column property="sortOrder"/>
                             <column property="title"/>
                             <column property="externalId"/>
-                            <column property="sourceSite"/>
                             <column property="status"/>
                             <column property="currentVersion"/>
                         </columns>
