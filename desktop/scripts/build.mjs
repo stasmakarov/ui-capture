@@ -26,6 +26,9 @@ if (template.status !== 0) process.exit(template.status ?? 1)
 const inpage = spawnSync(process.execPath, [path.join(root, 'tools/capture/buildInpage.mjs')], { cwd: root, stdio: 'inherit' })
 if (inpage.status !== 0) process.exit(inpage.status ?? 1)
 
+const extension = spawnSync(process.execPath, [path.join(root, 'extension/build.mjs')], { cwd: root, stdio: 'inherit' })
+if (extension.status !== 0) process.exit(extension.status ?? 1)
+
 const common = {
   bundle: true,
   platform: 'node',

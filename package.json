@@ -32,6 +32,7 @@
     "pipeline": "tsx tools/capture/run.ts && tsx tools/builder/run.ts",
     "build:template": "node tools/pack/buildTemplate.mjs",
     "build:inpage": "node tools/capture/buildInpage.mjs",
+    "build:extension": "node extension/build.mjs",
     "pack:html": "tsx tools/pack/singlefile.ts",
     "schema": "tsx lesson-schema/scripts/generate-schema.ts",
     "legacy:convert": "tsx tools/legacyImport/cli.ts convert",

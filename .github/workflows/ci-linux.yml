@@ -28,6 +28,7 @@ jobs:
               - 'student-portal/**'
               - 'student-portal/e2e/**'
               - 'desktop/**'
+              - 'extension/**'
               - 'tools/**'
               - 'shared/**'
               - 'src/**'

@@ -18,6 +18,7 @@ import {
 } from './anonymizerUi.ts'
 import { ConfirmDialog } from './ConfirmDialog.tsx'
 import { MergeLessonsDialog } from './MergeLessonsDialog.tsx'
+import { ExtensionTabRecorder } from './ExtensionTabRecorder.tsx'
 import { NewScreenshotLesson } from './NewScreenshotLesson.tsx'
 import { NewVideoLesson } from './NewVideoLesson.tsx'
 import { SENSITIVE_EXPORT_WARNING, needsSensitiveExportWarning } from './videoStudio.ts'
@@ -684,6 +685,20 @@ export function StudioApp() {
               </div>
             </div>
             {createKind === 'record' ? (
+              <ExtensionTabRecorder
+                lessonName={draft.lessonName}
+                mode={draft.mode}
+                matchThreshold="85"
+                onCancel={() => setView('catalog')}
+                onError={setError}
+                onStarted={(next) => {
+                  setDraft(next)
+                  setRecordingWait(next.waitForStart)
+                  setError(null)
+                  setRecordingKey((value) => value + 1)
+                  setView('recording')
+                }}
+              >
               <NewLesson
                 whisper={whisper}
                 courseTitle={platform.connected ? platform.courseTitle : null}
@@ -693,12 +708,13 @@ export function StudioApp() {
                 onWhisper={setWhisper}
                 onStarted={(next) => {
                   setDraft(next)
-                  setRecordingWait(true)
+                  setRecordingWait(next.waitForStart)
                   setError(null)
                   setRecordingKey((value) => value + 1)
                   setView('recording')
                 }}
               />
+              </ExtensionTabRecorder>
             ) : createKind === 'screenshots' ? (
               <NewScreenshotLesson
                 onCancel={() => setView('catalog')}
@@ -1803,6 +1819,10 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
       if (payload.type === 'idle') {
         onError('Браузер закрыт до начала записи')
         onResetFailedRef.current()
+        return
+      }
+      if (payload.type === 'extension-stop') {
+        void stopRecording()
         return
       }
       if (payload.type === 'waiting' || payload.state === 'waiting') setPhase('waiting')

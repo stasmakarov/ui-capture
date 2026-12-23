@@ -68,6 +68,11 @@ function bundledFfmpegDir(): string | undefined {
   return candidates.find((dir) => existsSync(dir))
 }
 
+function extensionDir(): string {
+  if (app.isPackaged) return path.join(process.resourcesPath, 'browser-extension')
+  return path.join(__dirname, '..', '..', 'extension', 'unpacked')
+}
+
 function isPortFree(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const server = net.createServer()
@@ -302,6 +307,12 @@ ipcMain.handle('desktop:pickDataDir', async () => {
     properties: ['openDirectory', 'createDirectory'],
   })
   return result.canceled ? null : result.filePaths[0]
+})
+ipcMain.handle('desktop:openExtensionFolder', async () => {
+  const dir = extensionDir()
+  if (!existsSync(dir)) return null
+  await shell.openPath(dir)
+  return dir
 })
 ipcMain.handle('desktop:pickBrowserExe', async () => {
   const result = await dialog.showOpenDialog(mainWindow ?? undefined, {

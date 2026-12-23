@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>uitrainer</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>uitrainer</h1>
+  <p id="status" class="status">Проверяю связь…</p>
+  <label>Порт студии
+    <input id="port" type="number" min="1024" max="65535" value="44731">
+  </label>
+  <label>Токен сопряжения
+    <input id="token" type="password" autocomplete="off" spellcheck="false">
+  </label>
+  <button id="save" type="button">Сохранить и подключить</button>
+  <p id="recording" class="recording" hidden>Идёт запись вкладки</p>
+  <button id="stop" type="button" hidden>Остановить запись</button>
+  <p class="hint">Токен копируется в студии. Страницы сайтов не видят этот канал: он открыт только на 127.0.0.1.</p>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

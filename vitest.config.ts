@@ -12,6 +12,7 @@ export default defineConfig({
       'player/**/*.test.ts',
       'studio/**/*.test.ts',
       'studio/**/*.test.tsx',
+      'extension/**/*.test.ts',
       'student-portal/**/*.test.ts',
       'student-portal/**/*.test.tsx',
     ],
