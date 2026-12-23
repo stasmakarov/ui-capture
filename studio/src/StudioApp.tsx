@@ -9,6 +9,7 @@ import { downloadLabel } from '../../tools/studio/downloadProgress.ts'
 import { AnonymizeGuardDialog } from './AnonymizeGuardDialog.tsx'
 import { AnonymizerView } from './AnonymizerView.tsx'
 import {
+  ANONYMIZED_CONFIRMATION,
   anonymizationBadgeLabel,
   anonymizationBadgeTone,
   anonymizeActionLabel,
@@ -22,6 +23,7 @@ import { NewVideoLesson } from './NewVideoLesson.tsx'
 import { SENSITIVE_EXPORT_WARNING, needsSensitiveExportWarning } from './videoStudio.ts'
 import { SplitLessonDialog } from './SplitLessonDialog.tsx'
 import { StepEditor } from './StepEditor.tsx'
+import { parseCreateMode } from './createMode.ts'
 import { studioFetch } from './studioApi.ts'
 import { BrandLogo } from './BrandLogo.tsx'
 import './studio.css'
@@ -100,6 +102,7 @@ export function StudioApp() {
   const [selected, setSelected] = useState<string[]>([])
   const [platform, setPlatform] = useState<PlatformState>({ connected: false })
   const [notice, setNotice] = useState<string | null>(null)
+  const [anonymizedBanner, setAnonymizedBanner] = useState<string | null>(null)
   const [publishing, setPublishing] = useState<string | null>(null)
   const [draft, setDraft] = useState<{ lessonName: string; url: string; mode: CaptureMode }>({ lessonName: '', url: '', mode: 'auto' })
   const [recordingWait, setRecordingWait] = useState(true)
@@ -391,17 +394,30 @@ export function StudioApp() {
       const params = new URLSearchParams(window.location.search)
       const server = params.get('server')
       const ticket = params.get('ticket')
+      const requestedMode = params.get('mode')
       if (server && ticket) {
         const response = await studioFetch('/api/platform/link', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ server, ticket, course: params.get('course') }),
+          body: JSON.stringify({ server, ticket, course: params.get('course'), mode: parseCreateMode(requestedMode) }),
         })
         const payload = await response.json() as { error?: string }
         if (!response.ok) setError(payload.error ?? 'Не удалось связать студию с платформой')
         window.history.replaceState(null, '', '/')
+      } else if (requestedMode) {
+        window.history.replaceState(null, '', '/')
       }
       await reloadPlatform()
+      let launchMode = requestedMode
+      const intentResponse = await fetch('/api/launch-intent')
+      if (intentResponse.ok) {
+        const intent = await intentResponse.json() as { mode?: string | null }
+        if (!launchMode) launchMode = intent.mode ?? null
+      }
+      if (ticket || requestedMode || launchMode) {
+        setCreateKind(parseCreateMode(launchMode))
+        setView('new')
+      }
       const infoResponse = await fetch('/api/studio-info')
       if (infoResponse.ok) {
         const info = await infoResponse.json() as StudioInfo
@@ -550,6 +566,9 @@ export function StudioApp() {
               <button type="button" className="tertiary" onClick={() => { void desktop.checkUpdates() }}>Проверить обновления</button>
             )}
           </p>
+        )}
+        {anonymizedBanner && (
+          <p className="anon-done-banner" role="status" data-testid="anonymized-banner">{anonymizedBanner}</p>
         )}
         {notice && <p className="installed" role="status" data-testid="platform-notice">{notice}</p>}
         <PlatformBar platform={platform} onForget={async () => {
@@ -834,6 +853,7 @@ export function StudioApp() {
             }}
             onApplied={async (lesson) => {
               await reload()
+              setAnonymizedBanner(ANONYMIZED_CONFIRMATION)
               setNotice(`Урок «${lesson.title}» обезличен`)
               if (anonymizeReturn === 'editor') {
                 clearLocalEdits()

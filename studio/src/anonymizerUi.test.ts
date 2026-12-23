@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ANONYMIZED_CONFIRMATION,
   anonymizationBadgeLabel,
   anonymizeActionLabel,
   collectApplyRules,
@@ -41,6 +42,7 @@ describe('подписи статуса обезличивания', () => {
     expect(anonymizeActionLabel('pending')).toBe('Обезличить')
     expect(anonymizeActionLabel('done')).toBe('Обезличивание')
     expect(anonymizeActionLabel('not_needed')).toBe('Обезличивание')
+    expect(ANONYMIZED_CONFIRMATION).toBe('Конфиденциальные данные удалены')
     expect(prettyCandidateField('Шаг 1: «ИНН»: expectedValue')).toBe('Шаг 1: «ИНН»')
   })
 

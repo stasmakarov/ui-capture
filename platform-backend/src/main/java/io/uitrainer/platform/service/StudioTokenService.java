@@ -62,6 +62,9 @@ public class StudioTokenService {
     public record Identity(String username, String displayName) {
     }
 
+    public record LaunchStatus(boolean known, boolean used, boolean expired) {
+    }
+
     /** Выпустить токен текущему пользователю. Открытый текст возвращается один раз. */
     @Transactional
     public IssuedToken issueToken(String name, @Nullable Duration ttl) {
@@ -164,6 +167,23 @@ public class StudioTokenService {
         ticket.setExpiresAt(now().plus(ticketTtl));
         dataManager.unconstrained().save(ticket);
         return plain;
+    }
+
+    /** Состояние одноразового тикета для ожидания запуска студии. Сам тикет не гасится. */
+    @Transactional(readOnly = true)
+    public LaunchStatus launchStatus(@Nullable String plainTicket) {
+        if (plainTicket == null || !plainTicket.startsWith(TICKET_PREFIX)) {
+            return new LaunchStatus(false, false, false);
+        }
+        String hash = LessonPackageReader.sha256(plainTicket.getBytes(StandardCharsets.UTF_8));
+        Optional<StudioTicket> found = dataManager.unconstrained().load(StudioTicket.class)
+                .query("select t from uic_StudioTicket t where t.ticketHash = :h").parameter("h", hash)
+                .optional();
+        if (found.isEmpty()) return new LaunchStatus(false, false, false);
+        StudioTicket ticket = found.get();
+        boolean used = ticket.getUsedAt() != null;
+        boolean expired = ticket.getExpiresAt() != null && ticket.getExpiresAt().isBefore(now());
+        return new LaunchStatus(true, used, expired);
     }
 
     /** Обмен тикета на токен студии. Второй обмен и просроченный тикет — отказ. */

@@ -140,6 +140,16 @@ public class StudioApiController {
         }
     }
 
+    @GetMapping("/studio/launch-status")
+    public ResponseEntity<Map<String, Object>> launchStatus(@RequestParam("ticket") String ticket) {
+        StudioTokenService.LaunchStatus status = systemAuthenticator.withSystem(() -> tokenService.launchStatus(ticket));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("known", status.known());
+        out.put("used", status.used());
+        out.put("expired", status.expired());
+        return ResponseEntity.ok(out);
+    }
+
     @GetMapping("/studio/whoami")
     public ResponseEntity<Map<String, Object>> whoami(HttpServletRequest request) {
         Optional<StudioTokenService.Identity> identity = systemAuthenticator.withSystem(() -> tokenService.identify(LessonImportGuardFilter.bearer(request)));

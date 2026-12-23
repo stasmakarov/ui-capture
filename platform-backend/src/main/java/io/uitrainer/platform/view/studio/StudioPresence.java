@@ -3,32 +3,64 @@ package io.uitrainer.platform.view.studio;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import io.uitrainer.platform.entity.StudioRelease;
-import io.uitrainer.platform.service.PackageException;
-import io.uitrainer.platform.service.StudioReleaseService;
 import org.springframework.lang.Nullable;
 
 /**
  * Блок кабинета: спрашивает локальную студию {@code GET /api/presence} из браузера.
+ * Старые сборки без CORS определяются запасными запросами {@code /api/health}.
  */
 public class StudioPresence extends VerticalLayout {
 
-    private static final String PROBE_JS = """
+    static final String PROBE_JS = """
+            return (async () => {
             const p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
             const ua = navigator.userAgent || '';
             const win = /Win/i.test(p) || /Windows/i.test(ua);
             if (!win) return 'os:other';
             const studio = $0;
-            const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), 1500);
-            return fetch(studio + '/api/presence', { cache: 'no-store', signal: ctrl.signal })
-              .then(async (response) => {
-                if (!response.ok) return 'missing';
+            const timeoutMs = 2500;
+            const localFetch = (url, mode) => {
+              const ctrl = new AbortController();
+              const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+              const opts = { cache: 'no-store', signal: ctrl.signal, mode: mode };
+              try { opts.targetAddressSpace = 'local'; } catch (e) {}
+              return fetch(url, opts).finally(() => clearTimeout(timer));
+            };
+            const readVersion = async (response) => {
+              if (!response || !response.ok) return null;
+              try {
                 const body = await response.json();
-                if (body.app !== 'uitrainer-studio' || !body.studioVersion) return 'missing';
-                return 'ok:' + body.studioVersion;
-              })
-              .catch(() => 'missing')
-              .finally(() => clearTimeout(timer));
+                if (body && body.studioVersion && (!body.app || body.app === 'uitrainer-studio' || body.ok === true)) {
+                  return String(body.studioVersion);
+                }
+              } catch (e) {}
+              return null;
+            };
+            const corsVersion = async (base, path) => {
+              try { return await readVersion(await localFetch(base + path, 'cors')); }
+              catch (e) { return null; }
+            };
+            const reachable = async (base, path) => {
+              try { await localFetch(base + path, 'no-cors'); return true; }
+              catch (e) { return false; }
+            };
+            const hosts = [studio];
+            if (studio.indexOf('127.0.0.1') >= 0) hosts.push(studio.replace('127.0.0.1', 'localhost'));
+            else if (studio.indexOf('localhost') >= 0) hosts.push(studio.replace('localhost', '127.0.0.1'));
+            for (const host of hosts) {
+              let version = await corsVersion(host, '/api/presence');
+              if (!version) version = await corsVersion(host, '/api/health');
+              if (version) return 'ok:' + version;
+            }
+            for (const host of hosts) {
+              if (await reachable(host, '/api/presence')
+                  || await reachable(host, '/api/health')
+                  || await reachable(host, '/api/studio-info')) {
+                return 'found';
+              }
+            }
+            return 'missing';
+            })();
             """;
 
     @Nullable
@@ -42,10 +74,10 @@ public class StudioPresence extends VerticalLayout {
         status.setId("studioPresenceStatus");
         add(status);
         if (release == null) {
-            status.setText("Устанавливать пока нечего");
+            status.setText(StudioPresenceStatus.NOTHING_TO_INSTALL);
             return;
         }
-        status.setText("Проверяем студию…");
+        status.setText(StudioPresenceStatus.CHECKING);
         addAttachListener(event -> event.getUI().getPage().executeJs(PROBE_JS, localUrl)
                 .then(String.class, this::applyResult));
     }
@@ -53,32 +85,23 @@ public class StudioPresence extends VerticalLayout {
     private void applyResult(String result) {
         removeAll();
         add(status);
-        if ("os:other".equals(result)) {
-            status.setText("Студия для Windows, на этом компьютере установить нельзя");
-            return;
+        String latest = release == null ? null : release.getVersionName();
+        StudioPresenceStatus.View view = StudioPresenceStatus.fromProbe(result, latest);
+        status.setText(view.status());
+        if (view.updateHint() != null) {
+            Span hint = new Span(view.updateHint());
+            hint.getStyle().set("color", "var(--lumo-secondary-text-color)");
+            hint.setId("studioPresenceUpdate");
+            add(hint);
+        } else if (result != null && result.startsWith("ok:") && latest != null
+                && StudioPresenceStatus.olderThan(result.substring(3).trim(), latest)) {
+            Span hint = new Span("Обновите студию, чтобы получить версию " + latest);
+            hint.getStyle().set("color", "var(--lumo-secondary-text-color)");
+            hint.setId("studioPresenceUpdate");
+            add(hint);
         }
-        if (result != null && result.startsWith("ok:")) {
-            String version = result.substring(3);
-            status.setText("Установлена, версия " + version);
-            if (release != null && olderThanRelease(version)) {
-                Span hint = new Span("(обновится до " + release.getVersionName() + " при следующем запуске)");
-                hint.getStyle().set("color", "var(--lumo-secondary-text-color)");
-                hint.setId("studioPresenceUpdate");
-                add(hint);
-            }
-            return;
-        }
-        status.setText("Не найдена на этом компьютере (или не запущена)");
-        if (release != null) {
+        if (view.offerInstall() && release != null) {
             add(StudioDownload.link(release, "Установить"));
-        }
-    }
-
-    private boolean olderThanRelease(String studioVersion) {
-        try {
-            return StudioReleaseService.compareVersions(studioVersion, release.getVersionName()) < 0;
-        } catch (PackageException ignored) {
-            return false;
         }
     }
 }

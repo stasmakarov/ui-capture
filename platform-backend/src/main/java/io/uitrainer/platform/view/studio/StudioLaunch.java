@@ -16,6 +16,8 @@ import org.springframework.lang.Nullable;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -26,17 +28,23 @@ import java.util.UUID;
 @org.springframework.stereotype.Component
 public class StudioLaunch {
 
+    public static final String MODE_RECORD = "record";
+    public static final String MODE_SCREENSHOTS = "screenshots";
+    public static final String MODE_VIDEO = "video";
+    private static final Set<String> MODES = Set.of(MODE_RECORD, MODE_SCREENSHOTS, MODE_VIDEO);
+
     /**
-     * Сначала схема uitrainer://, затем (если окно не потеряло фокус) пинг локальной студии.
-     * Задание передаётся в адресе страницы студии: чужая страница не может вызвать изменяющий API,
-     * у студии свой секрет на этот запуск. Возвращает scheme | local | none.
+     * Сначала схема uitrainer://, затем ожидание фокуса, локальной студии или погашения тикета.
+     * Сообщение «студия не найдена» только если за отведённое время ничего из этого не произошло.
      */
     static final String LAUNCH_JS = """
-            const link = $0, server = $1, ticket = $2, course = $3, studio = $4, forceFallback = $5;
+            const link = $0, server = $1, ticket = $2, course = $3, studio = $4, forceFallback = $5, mode = $6;
             return new Promise((resolve) => {
               let left = false;
-              const onBlur = () => { left = true; };
-              window.addEventListener('blur', onBlur);
+              const markLeft = () => { left = true; };
+              window.addEventListener('blur', markLeft);
+              window.addEventListener('pagehide', markLeft);
+              document.addEventListener('visibilitychange', () => { if (document.hidden) markLeft(); });
               let frame = null;
               if (!forceFallback) {
                 frame = document.createElement('iframe');
@@ -44,22 +52,69 @@ public class StudioLaunch {
                 frame.src = link;
                 document.body.appendChild(frame);
               }
-              setTimeout(async () => {
-                window.removeEventListener('blur', onBlur);
+              const started = Date.now();
+              const timeoutMs = forceFallback ? 8000 : 12000;
+              const localAfterMs = forceFallback ? 0 : 1800;
+              const cleanup = () => {
+                window.removeEventListener('blur', markLeft);
+                window.removeEventListener('pagehide', markLeft);
                 if (frame) frame.remove();
-                if (left && !forceFallback) { resolve('scheme'); return; }
-                try {
-                  await fetch(studio + '/api/health', { mode: 'no-cors', cache: 'no-store' });
-                  const target = new URL(studio);
-                  target.searchParams.set('server', server);
-                  target.searchParams.set('ticket', ticket);
-                  target.searchParams.set('course', course || '');
-                  window.open(target.toString(), '_blank');
-                  resolve('local');
-                } catch (e) {
-                  resolve('none');
+              };
+              const studioUp = async () => {
+                const hosts = [studio];
+                if (studio.indexOf('127.0.0.1') >= 0) hosts.push(studio.replace('127.0.0.1', 'localhost'));
+                for (const host of hosts) {
+                  try {
+                    const opts = { mode: 'no-cors', cache: 'no-store' };
+                    try { opts.targetAddressSpace = 'local'; } catch (e) {}
+                    await fetch(host + '/api/health', opts);
+                    return host;
+                  } catch (e) {}
+                  try {
+                    await fetch(host + '/api/presence', { cache: 'no-store' });
+                    return host;
+                  } catch (e) {}
                 }
-              }, forceFallback ? 50 : 1500);
+                return null;
+              };
+              const ticketUsed = async () => {
+                try {
+                  const response = await fetch('/api/studio/launch-status?ticket=' + encodeURIComponent(ticket), { cache: 'no-store' });
+                  if (!response.ok) return false;
+                  const body = await response.json();
+                  return !!body.used;
+                } catch (e) {
+                  return false;
+                }
+              };
+              const openLocal = (host) => {
+                const target = new URL(host);
+                target.searchParams.set('server', server);
+                target.searchParams.set('ticket', ticket);
+                target.searchParams.set('course', course || '');
+                target.searchParams.set('mode', mode || 'record');
+                window.open(target.toString(), '_blank');
+              };
+              const tick = async () => {
+                if (left && !forceFallback) { cleanup(); resolve('scheme'); return; }
+                if (await ticketUsed()) { cleanup(); resolve('scheme'); return; }
+                if (Date.now() - started >= localAfterMs) {
+                  const host = await studioUp();
+                  if (host) {
+                    cleanup();
+                    openLocal(host);
+                    resolve('local');
+                    return;
+                  }
+                }
+                if (Date.now() - started >= timeoutMs) {
+                  cleanup();
+                  resolve(left && !forceFallback ? 'scheme' : 'none');
+                  return;
+                }
+                setTimeout(tick, 400);
+              };
+              setTimeout(tick, forceFallback ? 50 : 300);
             });
             """;
 
@@ -79,29 +134,47 @@ public class StudioLaunch {
     }
 
     public static String studioLink(String server, String ticket, String courseId) {
-        return "uitrainer://new?course=" + enc(courseId) + "&server=" + enc(server) + "&ticket=" + enc(ticket);
+        return studioLink(server, ticket, courseId, MODE_RECORD);
+    }
+
+    public static String studioLink(String server, String ticket, String courseId, String mode) {
+        return "uitrainer://new?course=" + enc(courseId)
+                + "&server=" + enc(server)
+                + "&ticket=" + enc(ticket)
+                + "&mode=" + enc(normalizeMode(mode));
+    }
+
+    public static String normalizeMode(@Nullable String mode) {
+        if (mode == null || mode.isBlank()) return MODE_RECORD;
+        String value = mode.trim().toLowerCase(Locale.ROOT);
+        return MODES.contains(value) ? value : MODE_RECORD;
     }
 
     public void launch(com.vaadin.flow.component.Component source, boolean forceFallback, @Nullable UUID courseId) {
+        launch(source, forceFallback, courseId, MODE_RECORD);
+    }
+
+    public void launch(com.vaadin.flow.component.Component source, boolean forceFallback, @Nullable UUID courseId, @Nullable String mode) {
         String ticket = tokenService.issueTicket(courseId);
         String server = serverUrl();
         String course = courseId == null ? "" : courseId.toString();
-        String link = studioLink(server, ticket, course);
+        String createMode = normalizeMode(mode);
+        String link = studioLink(server, ticket, course, createMode);
         String local = localStudioUrl();
-        source.getUI().ifPresent(ui -> ui.getPage().executeJs(LAUNCH_JS, link, server, ticket, course, local, forceFallback)
-                .then(String.class, result -> onLaunchResult(result, link, local)));
+        source.getUI().ifPresent(ui -> ui.getPage().executeJs(LAUNCH_JS, link, server, ticket, course, local, forceFallback, createMode)
+                .then(String.class, result -> onLaunchResult(result, link, local, createMode)));
     }
 
     String localStudioUrl() {
         return studioLocalUrl.resolve();
     }
 
-    private void onLaunchResult(String result, String link, String local) {
+    private void onLaunchResult(String result, String link, String local, String mode) {
         if ("scheme".equals(result)) {
-            Notification.show("Студия открыта по ссылке uitrainer://. Запишите урок и нажмите «Опубликовать на сервер».", 6000, Notification.Position.TOP_CENTER)
+            Notification.show(successMessage(mode, true), 6000, Notification.Position.TOP_CENTER)
                     .addThemeVariants(NotificationVariant.LUMO_SUCCESS);
         } else if ("local".equals(result)) {
-            Notification.show("Локальная студия получила задание и открыта в новой вкладке.", 6000, Notification.Position.TOP_CENTER)
+            Notification.show(successMessage(mode, false), 6000, Notification.Position.TOP_CENTER)
                     .addThemeVariants(NotificationVariant.LUMO_SUCCESS);
         } else {
             Dialog dialog = new Dialog();
@@ -113,7 +186,7 @@ public class StudioLaunch {
             String host = local.replace("http://", "");
             dialog.add(new Paragraph("Не удалось открыть uitrainer:// и не отвечает локальная студия на " + host + "."),
                     new Html("<ol><li>Скачайте студию для Windows кнопкой ниже или для разработки: <code>npx uitrainer studio</code>.</li>"
-                            + "<li>Установите и откройте студию, затем нажмите «Записать в студии» ещё раз.</li>"
+                            + "<li>Установите и откройте студию, затем нажмите «Создать урок» ещё раз.</li>"
                             + "<li>Или выполните <code>npx uitrainer open-url \"…\"</code> со ссылкой ниже.</li></ol>"),
                     linkField);
             releases.current(StudioReleaseService.WIN).ifPresent(release -> dialog.add(StudioDownload.link(release)));
@@ -121,6 +194,18 @@ public class StudioLaunch {
             dialog.getFooter().add(new Button("Закрыть", e -> dialog.close()));
             dialog.open();
         }
+    }
+
+    static String successMessage(String mode, boolean scheme) {
+        String action = switch (normalizeMode(mode)) {
+            case MODE_SCREENSHOTS -> "Соберите урок из скриншотов и нажмите «Опубликовать на сервер».";
+            case MODE_VIDEO -> "Соберите урок из видео и нажмите «Опубликовать на сервер».";
+            default -> "Запишите урок и нажмите «Опубликовать на сервер».";
+        };
+        if (scheme) {
+            return "Студия открыта по ссылке uitrainer://. " + action;
+        }
+        return "Локальная студия получила задание и открыта в новой вкладке. " + action;
     }
 
     private String serverUrl() {
