@@ -1,6 +1,7 @@
 import * as esbuild from 'esbuild'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -37,12 +38,18 @@ await esbuild.build({
   logLevel: 'info',
 })
 
-const recorder = spawnSync('npx', ['tsx', path.join(extensionDir, 'printRecorder.ts')], {
+const require = createRequire(import.meta.url)
+const tsxCli = path.join(path.dirname(require.resolve('tsx/package.json')), 'dist', 'cli.mjs')
+if (!existsSync(tsxCli)) {
+  console.error('Не найден локальный tsx для сборки recorder.js')
+  process.exit(1)
+}
+const recorder = spawnSync(process.execPath, [tsxCli, path.join(extensionDir, 'printRecorder.ts')], {
   cwd: root,
   encoding: 'utf8',
 })
 if (recorder.status !== 0) {
-  process.stderr.write(recorder.stderr || 'Не удалось собрать recorder.js\n')
+  process.stderr.write(recorder.stderr || recorder.stdout || 'Не удалось собрать recorder.js\n')
   process.exit(recorder.status ?? 1)
 }
 
