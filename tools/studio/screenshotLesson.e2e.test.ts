@@ -210,7 +210,7 @@ describe('урок из скриншотов (E2E)', () => {
     await mockPlatformConnected(page)
     await page.goto(studio.url)
     await page.getByRole('button', { name: 'Новый урок' }).click()
-    await page.getByRole('button', { name: 'Собрать из скриншотов' }).click()
+    await page.getByRole('tab', { name: /Собрать из скриншотов/ }).click()
     await page.getByRole('heading', { name: 'Собрать из скриншотов' }).waitFor()
 
     await page.locator('.shot-drop input[accept=".zip,.rar,application/zip,application/vnd.rar,application/x-rar-compressed"]').setInputFiles(zipPath)
@@ -345,7 +345,7 @@ describe('урок из скриншотов (E2E)', () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'ru-RU' })
     await page.goto(studio.url)
     await page.getByRole('button', { name: 'Новый урок' }).click()
-    await page.getByRole('button', { name: 'Собрать из скриншотов' }).click()
+    await page.getByRole('tab', { name: /Собрать из скриншотов/ }).click()
 
     await page.locator('.shot-drop input[type="file"][webkitdirectory]').setInputFiles(folderDir)
     await page.locator('.import-report').waitFor()

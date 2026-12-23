@@ -98,7 +98,7 @@ describe.skipIf(!ffmpegAvailable)('урок из видео (E2E)', () => {
       await page.goto(studio.url)
       await page.getByRole('heading', { name: 'Уроки' }).waitFor()
       await page.getByRole('button', { name: 'Новый урок' }).click()
-      await page.getByRole('button', { name: 'Из видео…' }).click()
+      await page.getByRole('tab', { name: /Из видео/ }).click()
       await page.getByRole('heading', { name: 'Из видео' }).waitFor()
 
       await page.locator('.shot-dropzone input[type="file"]').setInputFiles(videoPath)
