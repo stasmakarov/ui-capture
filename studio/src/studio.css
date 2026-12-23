@@ -716,6 +716,31 @@ body:has(.studio-gate) {
   background: var(--fx-accent-soft);
 }
 
+.tab-card.unavailable {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.extension-pair {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+.pair-token {
+  display: inline-block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid var(--fx-border);
+  word-break: break-all;
+}
+
+.status-ok {
+  color: #0B7A43;
+  font-weight: 600;
+}
+
 .tab-card span {
   color: var(--fx-muted);
   font-size: 13px;

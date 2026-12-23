@@ -15,6 +15,8 @@ import {
 } from '../../shared/lesson.ts'
 import { normalizeStudioStartUrl } from '../../shared/startUrl.ts'
 import { lessonIdFromName, recordInteractive, type RecordingControls } from '../capture/interactive.ts'
+import { loadOrCreatePairingToken } from './extensionAuth.ts'
+import { ExtensionBridge } from './extensionBridge.ts'
 import { discardInterruptedCapture, isLessonPublished, listInterruptedCaptures, markLessonPublished, RecoveryHttpError, restoreInterruptedCapture } from './recovery.ts'
 import {
   AnonymizerHttpError,
@@ -150,9 +152,12 @@ type Session = {
   mode: 'dom' | 'screenshot' | 'auto'
   autoRenderMatchThreshold: number
   lessonId: string
+  source: 'playwright' | 'extension'
+  tabId?: number
 }
 
 let session: Session | null = null
+let extensionBridge: ExtensionBridge | null = null
 
 /** Только для тестов: отмечает идущую запись, не открывая браузер. */
 export function setActiveRecordingForTests(lessonId: string | null): void {
@@ -181,6 +186,7 @@ export function setActiveRecordingForTests(lessonId: string | null): void {
     mode: 'auto',
     autoRenderMatchThreshold: 85,
     lessonId,
+    source: 'playwright',
   }
 }
 
@@ -345,6 +351,7 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
   void refreshWhisperModelBytes()
   const lessonsDir = options.lessonsDir
   const secret = createStudioSecret()
+  const pairingToken = await loadOrCreatePairingToken(path.dirname(lessonsDir))
   await mkdir(lessonsDir, { recursive: true })
   await migratePlatformFile(lessonsDir)
   leftoverCachePromise = refreshLeftoverCache(path.dirname(lessonsDir))
@@ -353,12 +360,28 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
     configuredFfmpegPath: await readConfiguredFfmpegPath(lessonsDir),
   })
   let boundPort = options.port
+  const bridge = new ExtensionBridge({
+    capturesDir: options.capturesDir,
+    pairingToken,
+    port: () => boundPort,
+    studioSecret: secret,
+  })
+  extensionBridge = bridge
+  bridge.onLiveStep = (step) => {
+    if (!session || session.source !== 'extension' || session.state === 'waiting') return
+    session.steps.push(step)
+    broadcast(session, { type: 'step', step })
+  }
+  bridge.onStoppedFromExtension = () => {
+    if (!session || session.source !== 'extension') return
+    broadcast(session, { type: 'extension-stop' })
+  }
 
   const server = http.createServer(async (request, response) => {
     try {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1')
       if (url.pathname.startsWith('/api/')) {
-        await handleApi(request, response, url, options, { secret, port: boundPort })
+        await handleApi(request, response, url, options, { secret, port: boundPort, bridge })
         return
       }
       if (url.pathname.startsWith('/lessons/')) {
@@ -427,6 +450,8 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
     secret,
     close: async () => {
       if (session) await session.controls.stop().catch(() => undefined)
+      bridge.close()
+      if (extensionBridge === bridge) extensionBridge = null
       await shutdownVideoSessions()
       await new Promise<void>((resolve) => server.close(() => resolve()))
       await options.dev?.close()
@@ -446,7 +471,7 @@ async function handleApi(
   response: http.ServerResponse,
   url: URL,
   options: StudioOptions,
-  guard: { secret: string; port: number },
+  guard: { secret: string; port: number; bridge: ExtensionBridge },
 ) {
   const { lessonsDir, capturesDir } = options
   if (url.pathname === '/api/presence') {
@@ -454,6 +479,15 @@ async function handleApi(
   }
   if (url.pathname === '/api/health') {
     if (handleHealth(request, response, studioVersionOf(options))) return
+  }
+  if (url.pathname.startsWith('/api/extension')) {
+    if (request.method === 'POST' && url.pathname === '/api/extension/record/start') {
+      if (isMutatingMethod(request.method) && rejectUnauthenticatedMutation(request, response, guard.secret)) return
+      await startExtensionRecording(request, response, guard.bridge)
+      return
+    }
+    await guard.bridge.handle(request, response, url)
+    return
   }
   if (isMutatingMethod(request.method) && rejectUnauthenticatedMutation(request, response, guard.secret)) return
   if (request.method === 'GET' && url.pathname === '/api/session') {
@@ -1125,6 +1159,7 @@ async function handleApi(
     }
     session.paused = true
     session.controls.setPaused(true)
+    if (session.source === 'extension') guard.bridge.setPaused(true)
     broadcast(session, { type: 'paused', state: session.state })
     sendJson(response, 200, { ok: true })
     return
@@ -1137,6 +1172,7 @@ async function handleApi(
     }
     session.paused = false
     session.controls.setPaused(false)
+    if (session.source === 'extension') guard.bridge.setPaused(false)
     broadcast(session, { type: 'resumed', state: session.state })
     sendJson(response, 200, { ok: true })
     return
@@ -1199,6 +1235,64 @@ async function handleApi(
     await current.controls.stop()
     await current.done.catch(() => undefined)
     await rm(path.join(capturesDir, current.lessonId), { recursive: true, force: true })
+    if (current.source === 'extension') {
+      if (current.tabId == null) throw new Error('Вкладка записи уже закрыта')
+      const capture = await guard.bridge.startRecording({
+        tabId: current.tabId,
+        lessonName: current.lessonName,
+        mode: current.mode,
+        autoRenderMatchThreshold: current.autoRenderMatchThreshold,
+      })
+      let resolveDone: (dir: string) => void = () => undefined
+      let rejectDone: (error: unknown) => void = () => undefined
+      const done = new Promise<string>((resolve, reject) => {
+        resolveDone = resolve
+        rejectDone = reject
+      })
+      session = {
+        controls: {
+          stop: async () => {
+            try {
+              const dir = guard.bridge.capture ? await guard.bridge.stopCapture() : capture.captureDir
+              resolveDone(dir)
+            } catch (error) {
+              rejectDone(error)
+              throw error
+            }
+          },
+          setPaused: (paused) => {
+            guard.bridge.setPaused(paused)
+          },
+          undoLast: async () => {
+            const result = guard.bridge.capture ? await guard.bridge.capture.undoLast() : { undone: false, removedScreenId: null }
+            return { ...result, recapturedScreenId: null }
+          },
+          beginRecording: async () => undefined,
+          listTabs: async () => {
+            const tabs = await guard.bridge.requestTabs()
+            return tabs.filter((tab) => tab.recordable).map((tab) => ({ id: tab.id, title: tab.title, url: tab.url }))
+          },
+        },
+        done,
+        steps: [],
+        listeners: current.listeners,
+        paused: false,
+        state: 'recording',
+        waitForStart: false,
+        persistentProfile: false,
+        launch: {},
+        url: capture.screens[0]?.url ?? current.url,
+        lessonName: current.lessonName,
+        mode: current.mode,
+        autoRenderMatchThreshold: current.autoRenderMatchThreshold,
+        lessonId: capture.lessonId,
+        source: 'extension',
+        tabId: current.tabId,
+      }
+      broadcast(session, { type: 'reset', steps: [], paused: false, state: 'recording' })
+      sendJson(response, 200, { ok: true, lessonId: capture.lessonId })
+      return
+    }
     const lessonId = await openRecording({
       url: current.url,
       lessonName: current.lessonName,
@@ -1217,7 +1311,9 @@ async function handleApi(
   }
   if (request.method === 'POST' && url.pathname === '/api/record/undo') {
     if (!session) throw new Error('Запись не идёт')
-    const result = await session.controls.undoLast()
+    const result = session.source === 'extension' && guard.bridge.capture
+      ? await guard.bridge.capture.undoLast().then((value) => ({ ...value, recapturedScreenId: null }))
+      : await session.controls.undoLast()
     if (result.undone) session.steps.pop()
     broadcast(session, {
       type: 'undo',
@@ -1268,6 +1364,89 @@ async function handleApi(
     }
   }
   sendJson(response, 404, { error: 'Неизвестный запрос' })
+}
+
+async function startExtensionRecording(
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  bridge: ExtensionBridge,
+): Promise<void> {
+  if (session) {
+    sendJson(response, 409, { error: 'Запись уже идёт' })
+    return
+  }
+  const body = JSON.parse(await readBody(request)) as {
+    tabId?: unknown
+    lessonName?: string
+    mode?: 'dom' | 'screenshot' | 'auto'
+    autoRenderMatchThreshold?: unknown
+  }
+  const tabId = Number(body.tabId)
+  if (!Number.isInteger(tabId) || tabId < 0) {
+    sendJson(response, 400, { error: 'Выберите вкладку' })
+    return
+  }
+  const lessonName = body.lessonName?.trim() || 'Урок'
+  const mode = body.mode === 'dom' || body.mode === 'screenshot' || body.mode === 'auto' ? body.mode : 'auto'
+  try {
+    const capture = await bridge.startRecording({
+      tabId,
+      lessonName,
+      mode,
+      autoRenderMatchThreshold: parseAutoRenderMatchThreshold(body.autoRenderMatchThreshold),
+    })
+    let resolveDone: (dir: string) => void = () => undefined
+    let rejectDone: (error: unknown) => void = () => undefined
+    const done = new Promise<string>((resolve, reject) => {
+      resolveDone = resolve
+      rejectDone = reject
+    })
+    session = {
+      controls: {
+        stop: async () => {
+          try {
+            const dir = bridge.capture ? await bridge.stopCapture() : capture.captureDir
+            resolveDone(dir)
+          } catch (error) {
+            rejectDone(error)
+            throw error
+          }
+        },
+        setPaused: (paused) => {
+          bridge.setPaused(paused)
+        },
+        undoLast: async () => {
+          const result = bridge.capture ? await bridge.capture.undoLast() : { undone: false, removedScreenId: null }
+          return { ...result, recapturedScreenId: null }
+        },
+        beginRecording: async () => undefined,
+        listTabs: async () => {
+          const tabs = await bridge.requestTabs()
+          return tabs.filter((tab) => tab.recordable).map((tab) => ({ id: tab.id, title: tab.title, url: tab.url }))
+        },
+      },
+      done,
+      steps: [],
+      listeners: [],
+      paused: false,
+      state: 'recording',
+      waitForStart: false,
+      persistentProfile: false,
+      launch: {},
+      url: capture.screens[0]?.url ?? '',
+      lessonName,
+      mode,
+      autoRenderMatchThreshold: capture.autoRenderMatchThreshold,
+      lessonId: capture.lessonId,
+      source: 'extension',
+      tabId,
+    }
+    broadcast(session, { type: 'ready', steps: [], paused: false, state: 'recording' })
+    sendJson(response, 200, { ok: true, lessonId: capture.lessonId })
+    log.info('Запись вкладки открыта', { lessonId: capture.lessonId, tabId })
+  } catch (error) {
+    sendJson(response, 409, { error: error instanceof Error ? error.message : String(error) })
+  }
 }
 
 async function openRecording(input: {
@@ -1330,6 +1509,7 @@ async function openRecording(input: {
           autoRenderMatchThreshold:
             input.autoRenderMatchThreshold ?? settingsFromSaved({}).autoRenderMatchThreshold,
           lessonId,
+          source: 'playwright',
         }
         const type = state === 'waiting' ? 'waiting' : input.event
         broadcast(session, { type, steps: [], paused: false, state })

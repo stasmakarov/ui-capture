@@ -13,6 +13,7 @@ student-portal/dist
 dist-single
 dist-template
 dist-inpage
+extension/unpacked
 desktop/release
 desktop/ffmpeg
 dist-ssr

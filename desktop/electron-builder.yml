@@ -21,6 +21,10 @@ extraResources:
     to: trainer-template.html
   - from: ../dist-inpage/inpage.js
     to: inpage.js
+  - from: ../extension/unpacked
+    to: browser-extension
+    filter:
+      - "**/*"
   - from: ffmpeg
     to: ffmpeg
     filter:
