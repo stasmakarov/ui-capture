@@ -24,7 +24,7 @@ export function parseLaunchUrl(value: string): LaunchTask {
   const course = url.searchParams.get('course')?.trim() ?? ''
   const server = url.searchParams.get('server')?.trim() ?? ''
   const ticket = url.searchParams.get('ticket')?.trim() ?? ''
-  if (!course || !server || !ticket) throw new Error('В ссылке нужны course, server и ticket')
+  if (!server || !ticket) throw new Error('В ссылке нужны server и ticket')
   let parsed: URL
   try {
     parsed = new URL(server)

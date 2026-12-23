@@ -95,11 +95,17 @@ public class StudioLaunch {
                 target.searchParams.set('mode', mode || 'record');
                 window.open(target.toString(), '_blank');
               };
+              const desktopHandled = async () => {
+                if (left && !forceFallback) return true;
+                return await ticketUsed();
+              };
               const tick = async () => {
                 if (left && !forceFallback) { cleanup(); resolve('scheme'); return; }
                 if (await ticketUsed()) { cleanup(); resolve('scheme'); return; }
                 if (Date.now() - started >= localAfterMs) {
+                  if (left && !forceFallback) { cleanup(); resolve('scheme'); return; }
                   const host = await studioUp();
+                  if (await desktopHandled()) { cleanup(); resolve('scheme'); return; }
                   if (host) {
                     cleanup();
                     openLocal(host);

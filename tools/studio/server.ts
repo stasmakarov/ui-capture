@@ -45,6 +45,7 @@ import { configureTranscribeQueue, transcribeQueue } from './transcribeQueue.ts'
 import { downloadWhisper, onWhisperStatus, refreshWhisperModelBytes, whisperModelDir, whisperStatus } from './transcribe.ts'
 import { loadInpageScript } from '../capture/inpageBundle.ts'
 import { consumeCreateMode, rememberCreateMode } from './launchIntent.ts'
+import { broadcastPlatformLinked, subscribePlatformEvents } from './platformEvents.ts'
 import { parseCreateMode } from './launchUrl.ts'
 import { handleHealth, handlePresence, sendJson, studioVersionOf } from './presence.ts'
 import {
@@ -601,6 +602,10 @@ async function handleApi(
     sendJson(response, 200, publicLink(await readPlatformLink(lessonsDir)))
     return
   }
+  if (request.method === 'GET' && url.pathname === '/api/platform/events') {
+    subscribePlatformEvents(response)
+    return
+  }
   if (request.method === 'GET' && url.pathname === '/api/platform/courses') {
     sendJson(response, 200, { courses: await listPlatformCourses(lessonsDir) })
     return
@@ -623,6 +628,7 @@ async function handleApi(
     }
     const link = await exchangeTicket(lessonsDir, server, body.ticket, body.course, options.port)
     rememberCreateMode(body.mode)
+    broadcastPlatformLinked()
     sendJson(response, 200, { ...publicLink(link), createMode: parseCreateMode(body.mode) })
     return
   }

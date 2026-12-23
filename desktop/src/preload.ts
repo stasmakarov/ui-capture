@@ -14,6 +14,11 @@ contextBridge.exposeInMainWorld('uitrainerDesktop', {
     ipcRenderer.on('desktop:update-progress', listener)
     return () => ipcRenderer.removeListener('desktop:update-progress', listener)
   },
+  onPlatformLinked: (callback: () => void) => {
+    const listener = () => callback()
+    ipcRenderer.on('desktop:platform-linked', listener)
+    return () => ipcRenderer.removeListener('desktop:platform-linked', listener)
+  },
 })
 
 contextBridge.exposeInMainWorld('portDialog', {

@@ -23,4 +23,10 @@ describe('uitrainer://', () => {
   it('отклоняет ссылку без ticket', () => {
     expect(() => parseLaunchUrl('uitrainer://new?course=eis-1&server=https://learn.example')).toThrow(/ticket/)
   })
+
+  it('допускает пустой course при запуске из платформы', () => {
+    const task = parseLaunchUrl('uitrainer://new?course=&server=https://learn.example&ticket=abc')
+    expect(task.course).toBe('')
+    expect(task.server).toBe('https://learn.example')
+  })
 })

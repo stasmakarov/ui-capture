@@ -23,6 +23,8 @@ class StudioLaunchLinkTest {
         assertThat(StudioLaunch.LAUNCH_JS).contains("launch-status");
         assertThat(StudioLaunch.LAUNCH_JS).contains("visibilitychange");
         assertThat(StudioLaunch.LAUNCH_JS).contains("12000");
+        assertThat(StudioLaunch.LAUNCH_JS).contains("desktopHandled");
+        assertThat(StudioLaunch.LAUNCH_JS).contains("if (await desktopHandled())");
     }
 
     @Test
