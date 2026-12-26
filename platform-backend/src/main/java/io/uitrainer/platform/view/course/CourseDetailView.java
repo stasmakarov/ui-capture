@@ -21,6 +21,7 @@ import io.jmix.core.EntityStates;
 import io.jmix.flowui.DialogWindows;
 import io.jmix.flowui.component.grid.DataGrid;
 import io.jmix.flowui.kit.action.Action;
+import io.jmix.flowui.component.textfield.TypedTextField;
 import io.jmix.flowui.kit.component.button.JmixButton;
 import io.jmix.flowui.model.CollectionChangeType;
 import io.jmix.flowui.model.CollectionContainer;
@@ -132,7 +133,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
     @ViewComponent
     private JmixButton archiveRevisionButton;
     @ViewComponent
-    private Span statusBadge;
+    private TypedTextField<String> statusField;
     @ViewComponent
     private Span statusHint;
     @ViewComponent
@@ -163,6 +164,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
 
     @Subscribe
     public void onInit(InitEvent event) {
+        getContent().setSizeFull();
         createLessonMenu = buildCreateLessonMenu();
         lessonsButtonsPanel.addComponentAsFirst(createLessonMenu);
         Action createAction = lessonsDataGrid.getAction("createAction");
@@ -304,23 +306,41 @@ public class CourseDetailView extends StandardDetailView<Course> {
     }
 
     private void configureLessonsGrid() {
-        var statusColumn = lessonsDataGrid.getColumnByKey("status");
-        if (statusColumn != null) {
-            lessonsDataGrid.removeColumn(statusColumn);
-        }
-        lessonsDataGrid.addComponentColumn(this::publishedCheckbox)
+        var publishedColumn = lessonsDataGrid.addComponentColumn(this::publishedCheckbox)
                 .setHeader("Опубликован")
                 .setKey("publishedCheckbox")
                 .setWidth("8em")
                 .setFlexGrow(0);
-        lessonsDataGrid.addComponentColumn(lesson -> StatusBadges.badge(lesson.getStatus()))
+        var statusColumn = lessonsDataGrid.addComponentColumn(lesson -> StatusBadges.badge(lesson.getStatus()))
                 .setHeader("Статус")
                 .setKey("statusBadge")
-                .setWidth("8em")
+                .setWidth("9em")
                 .setFlexGrow(0);
         setLessonColumnWidth("sortOrder", "4.5em");
-        setLessonColumnWidth("externalId", "9em");
+        setLessonColumnWidth("externalId", "10em");
         setLessonColumnWidth("currentVersion", "7em");
+        var titleColumn = lessonsDataGrid.getColumnByKey("title");
+        if (titleColumn != null) {
+            titleColumn.setFlexGrow(1);
+        }
+        int position = 0;
+        position = setLessonColumnPosition("sortOrder", position);
+        position = setLessonColumnPosition("title", position);
+        position = setLessonColumnPosition("externalId", position);
+        lessonsDataGrid.setColumnPosition(publishedColumn, position);
+        position++;
+        lessonsDataGrid.setColumnPosition(statusColumn, position);
+        position++;
+        setLessonColumnPosition("currentVersion", position);
+    }
+
+    private int setLessonColumnPosition(String key, int position) {
+        var column = lessonsDataGrid.getColumnByKey(key);
+        if (column == null) {
+            return position;
+        }
+        lessonsDataGrid.setColumnPosition(column, position);
+        return position + 1;
     }
 
     private void setLessonColumnWidth(String key, String width) {
@@ -691,8 +711,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private void refreshStatusUi() {
         Course course = getEditedEntity();
         CourseStatus status = course.getStatus() == null ? CourseStatus.DRAFT : course.getStatus();
-        statusBadge.removeAll();
-        statusBadge.add(StatusBadges.courseBadge(status));
+        statusField.setValue(StatusBadges.courseLabel(status));
         statusHint.setText(switch (status) {
             case DRAFT -> "Черновик не виден в открытом каталоге и его нельзя назначить новой группе.";
             case PUBLISHED -> "Уроки можно править — действующие группы учатся по своей редакции.";

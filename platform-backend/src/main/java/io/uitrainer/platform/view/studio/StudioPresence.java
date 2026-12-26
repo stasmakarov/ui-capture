@@ -19,12 +19,19 @@ public class StudioPresence extends VerticalLayout {
             if (!win) return 'os:other';
             const studio = $0;
             const timeoutMs = 2500;
-            const localFetch = (url, mode) => {
+            const localFetch = async (url, mode) => {
               const ctrl = new AbortController();
               const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-              const opts = { cache: 'no-store', signal: ctrl.signal, mode: mode };
-              try { opts.targetAddressSpace = 'local'; } catch (e) {}
-              return fetch(url, opts).finally(() => clearTimeout(timer));
+              const base = { cache: 'no-store', signal: ctrl.signal, mode: mode };
+              try {
+                try {
+                  return await fetch(url, Object.assign({}, base, { targetAddressSpace: 'loopback' }));
+                } catch (e) {
+                  return await fetch(url, base);
+                }
+              } finally {
+                clearTimeout(timer);
+              }
             };
             const readVersion = async (response) => {
               if (!response || !response.ok) return null;
@@ -44,9 +51,24 @@ public class StudioPresence extends VerticalLayout {
               try { await localFetch(base + path, 'no-cors'); return true; }
               catch (e) { return false; }
             };
-            const hosts = [studio];
-            if (studio.indexOf('127.0.0.1') >= 0) hosts.push(studio.replace('127.0.0.1', 'localhost'));
-            else if (studio.indexOf('localhost') >= 0) hosts.push(studio.replace('localhost', '127.0.0.1'));
+            const hosts = [];
+            const addHost = (value) => {
+              if (value && hosts.indexOf(value) < 0) hosts.push(value);
+              if (value && value.indexOf('127.0.0.1') >= 0) {
+                const local = value.replace('127.0.0.1', 'localhost');
+                if (hosts.indexOf(local) < 0) hosts.push(local);
+              } else if (value && value.indexOf('localhost') >= 0) {
+                const ip = value.replace('localhost', '127.0.0.1');
+                if (hosts.indexOf(ip) < 0) hosts.push(ip);
+              }
+            };
+            addHost(studio);
+            try {
+              const parsed = new URL(studio);
+              if (parsed.port && parsed.port !== '44731') {
+                addHost(parsed.protocol + '//' + parsed.hostname + ':44731');
+              }
+            } catch (e) {}
             for (const host of hosts) {
               let version = await corsVersion(host, '/api/presence');
               if (!version) version = await corsVersion(host, '/api/health');

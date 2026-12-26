@@ -119,8 +119,6 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
     public void onInit(InitEvent event) {
         H2 title = new H2("Кабинет преподавателя");
         title.getStyle().set("margin", "0");
-        Span lead = new Span("Профиль, курсы, группы и студия.");
-        lead.getStyle().set("color", "var(--lumo-secondary-text-color)");
 
         tabs = new TabSheet();
         tabs.setId("trainerTabs");
@@ -141,7 +139,7 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
             writeTab(key);
             refreshTab(key);
         });
-        getContent().add(title, lead, tabs);
+        getContent().add(title, tabs);
         getContent().expand(tabs);
         selectTab(pendingTab);
     }
@@ -442,11 +440,11 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
         tokens.setId("studioTokens");
         tokens.setWidthFull();
         tokens.setMinHeight("10em");
-        tokens.addColumn(StudioToken::getName).setHeader("Устройство/название").setFlexGrow(2);
-        tokens.addColumn(t -> StatusBadges.date(t.getCreatedDate())).setHeader("Создан").setWidth("12em").setFlexGrow(0);
-        tokens.addColumn(t -> StatusBadges.date(t.getLastUsedAt())).setHeader("Последнее использование").setWidth("14em").setFlexGrow(1);
+        tokens.addColumn(StudioToken::getName).setHeader("Устройство/название").setFlexGrow(1);
+        tokens.addColumn(t -> StatusBadges.date(t.getCreatedDate())).setHeader("Создан").setWidth("11em").setFlexGrow(0);
+        tokens.addColumn(t -> StatusBadges.date(t.getLastUsedAt())).setHeader("Посл. использ.").setWidth("11em").setFlexGrow(0);
         tokens.addColumn(t -> t.getExpiresAt() == null ? "бессрочно" : StatusBadges.date(t.getExpiresAt()))
-                .setHeader("Истекает").setWidth("12em").setFlexGrow(0);
+                .setHeader("Истекает").setWidth("11em").setFlexGrow(0);
         tokens.addComponentColumn(token -> {
             Button revoke = new Button("Отозвать", e -> confirmRevoke(token));
             revoke.addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_SMALL);

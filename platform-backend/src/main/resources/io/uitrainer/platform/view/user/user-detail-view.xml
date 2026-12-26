@@ -16,7 +16,7 @@
     <facets>
         <dataLoadCoordinator auto="true"/>
     </facets>
-    <layout>
+    <layout classNames="uic-detail-shell" height="100%">
         <formLayout id="form" dataContainer="userDc" classNames="uic-compact-form">
             <responsiveSteps>
                 <responsiveStep minWidth="0" columns="1"/>
@@ -41,7 +41,7 @@
                            required="true"
                            visible="false"/>
         </formLayout>
-        <hbox id="detailActions">
+        <hbox id="detailActions" classNames="uic-detail-footer">
             <button id="saveAndCloseButton" action="saveCloseAction"/>
             <button id="closeButton" action="closeAction"/>
         </hbox>

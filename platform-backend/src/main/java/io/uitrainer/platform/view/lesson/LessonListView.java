@@ -101,9 +101,9 @@ public class LessonListView extends StandardView {
         refresh.setId("refreshLessons");
         toolbar.add(refresh);
 
-        grid.addColumn(Lesson::getTitle).setHeader("Урок").setFlexGrow(3).setSortable(true);
-        grid.addColumn(Lesson::getExternalId).setHeader("id урока").setFlexGrow(2);
-        grid.addColumn(l -> l.getAuthor() == null ? "" : l.getAuthor().getDisplayName()).setHeader("Автор").setFlexGrow(2);
+        grid.addColumn(Lesson::getTitle).setHeader("Урок").setFlexGrow(1).setSortable(true);
+        grid.addColumn(Lesson::getExternalId).setHeader("Код урока").setWidth("10em").setFlexGrow(0);
+        grid.addColumn(l -> l.getAuthor() == null ? "" : l.getAuthor().getDisplayName()).setHeader("Автор").setWidth("12em").setFlexGrow(0);
         grid.addComponentColumn(l -> {
             if (io.uitrainer.platform.service.LessonLifecycleService.hasUnpublishedVersion(l)) {
                 HorizontalLayout row = new HorizontalLayout(StatusBadges.badge(l.getStatus()), new Span("есть новая версия"));
@@ -112,10 +112,10 @@ public class LessonListView extends StandardView {
                 return row;
             }
             return StatusBadges.badge(l.getStatus());
-        }).setHeader("Статус").setFlexGrow(1);
-        grid.addColumn(l -> l.getCurrentVersion() == null ? "" : "v" + l.getCurrentVersion().getVersionNo()).setHeader("Версия").setFlexGrow(0).setWidth("6em");
-        grid.addColumn(l -> l.getCourse() == null ? "" : l.getCourse().getTitle()).setHeader("Курс").setFlexGrow(2);
-        grid.addColumn(l -> StatusBadges.date(l.getCreatedDate())).setHeader("Создан").setFlexGrow(1);
+        }).setHeader("Статус").setWidth("9em").setFlexGrow(0);
+        grid.addColumn(l -> l.getCurrentVersion() == null ? "" : "v" + l.getCurrentVersion().getVersionNo()).setHeader("Версия").setWidth("6em").setFlexGrow(0);
+        grid.addColumn(l -> l.getCourse() == null ? "" : l.getCourse().getTitle()).setHeader("Курс").setWidth("14em").setFlexGrow(0);
+        grid.addColumn(l -> StatusBadges.date(l.getCreatedDate())).setHeader("Создан").setWidth("11em").setFlexGrow(0);
         grid.addThemeVariants(GridVariant.LUMO_ROW_STRIPES);
         grid.setSizeFull();
         grid.setId("lessonsGrid");

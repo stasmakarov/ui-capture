@@ -11,7 +11,7 @@
             </fetchPlan>
             <loader id="groupsDl" readOnly="true">
                 <query>
-                    <![CDATA[select e from uic_StudyGroup e where e.status <> :closed order by e.name]]>
+                    <![CDATA[select e from uic_StudyGroup e where e.status <> 'CLOSED' order by e.name]]>
                 </query>
             </loader>
         </collection>

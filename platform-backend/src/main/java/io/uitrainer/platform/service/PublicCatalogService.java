@@ -24,7 +24,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Публичный каталог {@code /free}: только курсы с {@code publicAccess} и опубликованными уроками.
+ * Публичный каталог {@code /free}: опубликованные курсы с {@code publicAccess} и хотя бы одним опубликованным уроком.
  * Черновики, архив, персональные данные учеников и закрытые курсы не отдаются.
  */
 @Service
@@ -56,7 +56,7 @@ public class PublicCatalogService {
         List<Map<String, Object>> result = new ArrayList<>();
         for (Course course : courses) {
             List<PublicLesson> lessons = publishedLessons(course);
-            if (lessons.isEmpty() || Boolean.TRUE.equals(course.getContainsSensitiveData())) {
+            if (lessons.isEmpty()) {
                 continue;
             }
             result.add(courseSummary(course, lessons.size()));
@@ -155,7 +155,6 @@ public class PublicCatalogService {
                 .optional()
                 .orElseThrow(() -> new AccessException("Курс не найден"));
         if (!Boolean.TRUE.equals(course.getPublicAccess())
-                || Boolean.TRUE.equals(course.getContainsSensitiveData())
                 || course.getStatus() != CourseStatus.PUBLISHED) {
             throw new AccessException("Курс не найден");
         }
@@ -204,9 +203,13 @@ public class PublicCatalogService {
                 if (lesson == null || version == null) {
                     continue;
                 }
+                if (lesson.getStatus() != LessonStatus.PUBLISHED || lesson.getPublishedVersion() == null) {
+                    continue;
+                }
                 result.add(new PublicLesson(lesson, version, row.getSortOrder() == null ? 0 : row.getSortOrder()));
             }
-        } else {
+        }
+        if (result.isEmpty()) {
             List<Lesson> lessons = dataManager.unconstrained().load(Lesson.class)
                     .query("select l from uic_Lesson l where l.course.id = :c and l.status = :st "
                             + "order by l.sortOrder, l.createdDate")

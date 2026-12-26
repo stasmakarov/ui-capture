@@ -11,12 +11,12 @@
             </fetchPlan>
         </collection>
     </data>
-    <layout>
+    <layout classNames="uic-detail-shell" height="100%">
         <formLayout id="form">
             <entityComboBox id="trainerField" metaClass="User" itemsContainer="trainersDc"
                             label="msg://teacherColumn" required="true"/>
         </formLayout>
-        <hbox id="detailActions">
+        <hbox id="detailActions" classNames="uic-detail-footer">
             <button id="selectButton" text="msg://addTeacher" themeNames="primary"/>
             <button id="closeButton" text="Закрыть"/>
         </hbox>

@@ -46,8 +46,8 @@
         <action id="saveCloseAction" type="detail_saveClose"/>
         <action id="closeAction" type="detail_close"/>
     </actions>
-    <layout>
-        <tabSheet id="courseTabs" width="100%">
+    <layout classNames="uic-detail-shell" height="100%">
+        <tabSheet id="courseTabs" width="100%" height="100%">
             <tab id="infoTab" label="msg://infoTab">
                 <hbox id="infoColumns" width="100%" spacing="true">
                     <vbox id="infoLeft" width="100%" padding="false">
@@ -56,11 +56,9 @@
                                 <responsiveStep minWidth="0" columns="1"/>
                             </responsiveSteps>
                             <textField id="titleField" property="title"/>
-                            <hbox id="codeStatusRow" width="100%" spacing="true" alignItems="END">
-                                <textField id="codeField" property="code" label="msg://io.uitrainer.platform.entity/Course.code" width="100%"/>
-                                <span id="statusBadge"/>
-                            </hbox>
-                            <textArea id="descriptionField" property="description" height="4.5em" minHeight="4.5em"/>
+                            <textField id="codeField" property="code" label="msg://io.uitrainer.platform.entity/Course.code"/>
+                            <textField id="statusField" readOnly="true" label="Статус"/>
+                            <textArea id="descriptionField" property="description" height="6.5em" minHeight="6.5em"/>
                             <checkbox id="publicAccessField" property="publicAccess" required="false"/>
                         </formLayout>
                     </vbox>
@@ -117,7 +115,6 @@
                             <column property="sortOrder"/>
                             <column property="title"/>
                             <column property="externalId"/>
-                            <column property="status"/>
                             <column property="currentVersion"/>
                         </columns>
                     </dataGrid>
@@ -141,7 +138,7 @@
                 </vbox>
             </tab>
         </tabSheet>
-        <hbox id="detailActions">
+        <hbox id="detailActions" classNames="uic-detail-footer">
             <button id="saveAndCloseButton" action="saveCloseAction"/>
             <button id="closeButton" action="closeAction"/>
         </hbox>
