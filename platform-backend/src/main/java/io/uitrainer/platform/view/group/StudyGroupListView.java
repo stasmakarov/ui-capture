@@ -1,5 +1,7 @@
 package io.uitrainer.platform.view.group;
 
+import com.vaadin.flow.component.orderedlayout.FlexComponent;
+import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.router.Route;
 import io.jmix.core.DataManager;
 import io.jmix.flowui.component.checkbox.JmixCheckbox;
@@ -55,6 +57,8 @@ public class StudyGroupListView extends StandardListView<StudyGroup> {
     @ViewComponent
     private DataGrid<StudyGroup> groupsDataGrid;
     @ViewComponent
+    private HorizontalLayout filterPanel;
+    @ViewComponent
     private TypedTextField<String> nameField;
     @ViewComponent
     private EntityComboBox<User> ownerField;
@@ -109,10 +113,34 @@ public class StudyGroupListView extends StandardListView<StudyGroup> {
         groupsDataGrid.addComponentColumn(group -> StatusBadges.groupBadge(group.getStatus()))
                 .setHeader("Статус")
                 .setKey("statusBadge")
-                .setAutoWidth(true);
+                .setWidth("9em")
+                .setFlexGrow(0);
+        configureGridColumns();
+        filterPanel.setAlignItems(FlexComponent.Alignment.CENTER);
+        nameField.setWidth("32em");
         nameField.addValueChangeListener(e -> applyFilter());
         includeClosedField.addValueChangeListener(e -> applyFilter());
         ownerField.addValueChangeListener(e -> applyFilter());
+    }
+
+    private void configureGridColumns() {
+        setColumnWidth("name", null, 1);
+        setColumnWidth("ownerLabel", "12em", 0);
+        setColumnWidth("accessMode", "10em", 0);
+        setColumnWidth("membersCount", "7em", 0);
+        setColumnWidth("coursesCount", "7em", 0);
+        setColumnWidth("progress", "12em", 0);
+    }
+
+    private void setColumnWidth(String key, String width, int flexGrow) {
+        var column = groupsDataGrid.getColumnByKey(key);
+        if (column == null) {
+            return;
+        }
+        if (width != null) {
+            column.setWidth(width);
+        }
+        column.setFlexGrow(flexGrow);
     }
 
     private void applyFilter() {

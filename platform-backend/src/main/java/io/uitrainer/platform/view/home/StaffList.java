@@ -59,10 +59,10 @@ public class StaffList extends VerticalLayout {
         grid.addColumn(StaffRow::name).setHeader("ФИО").setFlexGrow(2);
         grid.addColumn(StaffRow::username).setHeader("Логин (email)").setFlexGrow(1);
         grid.addColumn(StaffRow::role).setHeader("Роль").setFlexGrow(1);
-        grid.addColumn(StaffRow::courses).setHeader("Курсы").setAutoWidth(true).setFlexGrow(0);
-        grid.addColumn(StaffRow::groups).setHeader("Активные группы").setAutoWidth(true).setFlexGrow(0);
+        grid.addColumn(StaffRow::courses).setHeader("Курсы").setWidth("6em").setFlexGrow(0);
+        grid.addColumn(StaffRow::groups).setHeader("Акт. группы").setWidth("9em").setFlexGrow(0);
         grid.addComponentColumn(row -> GridCheckboxes.readOnly(row.active()))
-                .setHeader("Активен").setAutoWidth(true).setFlexGrow(0);
+                .setHeader("Активен").setWidth("7em").setFlexGrow(0);
         grid.addSelectionListener(e -> refreshActions());
         grid.addItemDoubleClickListener(e -> openCard(e.getItem()));
 

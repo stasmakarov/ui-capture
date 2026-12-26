@@ -61,16 +61,18 @@ public class CourseListView extends StandardListView<Course> {
         coursesDataGrid.addComponentColumn(course -> StatusBadges.courseBadge(course.getStatus()))
                 .setHeader("Статус")
                 .setKey("statusBadge")
-                .setAutoWidth(true);
+                .setWidth("9em")
+                .setFlexGrow(0);
         var publicAccess = coursesDataGrid.getColumnByKey("publicAccess");
         if (publicAccess != null) {
             coursesDataGrid.removeColumn(publicAccess);
         }
         coursesDataGrid.addComponentColumn(course -> GridCheckboxes.readOnly(course.getPublicAccess()))
-                .setHeader("Публичный доступ")
+                .setHeader("Публичный")
                 .setKey("publicAccessCheckbox")
-                .setAutoWidth(true)
+                .setWidth("9em")
                 .setFlexGrow(0);
+        configureGridColumns();
         if (!editor && !readOnlyHintAdded) {
             readOnlyHintAdded = true;
             editButton.setText("Открыть");
@@ -85,6 +87,23 @@ public class CourseListView extends StandardListView<Course> {
         }
         coursesDataGrid.addSelectionListener(e -> refreshSelectionActions());
         refreshSelectionActions();
+    }
+
+    private void configureGridColumns() {
+        var codeColumn = coursesDataGrid.getColumnByKey("code");
+        if (codeColumn != null) {
+            codeColumn.setWidth("8em");
+            codeColumn.setFlexGrow(0);
+        }
+        var ownerColumn = coursesDataGrid.getColumnByKey("owner");
+        if (ownerColumn != null) {
+            ownerColumn.setWidth("14em");
+            ownerColumn.setFlexGrow(0);
+        }
+        var titleColumn = coursesDataGrid.getColumnByKey("title");
+        if (titleColumn != null) {
+            titleColumn.setFlexGrow(1);
+        }
     }
 
     private void refreshSelectionActions() {
