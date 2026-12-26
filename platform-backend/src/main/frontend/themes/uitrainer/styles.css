@@ -361,6 +361,40 @@ vaadin-app-layout::part(content) {
     --_lumo-item-gap: 12px;
 }
 
+.jmix-main-view [slot="content"] {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+    box-sizing: border-box;
+}
+
+.uic-detail-shell {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    box-sizing: border-box;
+    width: 100%;
+}
+
+.uic-detail-shell > vaadin-tabsheet,
+.uic-detail-shell > jmix-tabs {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.uic-detail-shell > .uic-detail-footer,
+.uic-detail-shell > [id="detailActions"] {
+    flex-shrink: 0;
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--uic-border);
+    width: 100%;
+    box-sizing: border-box;
+}
+
 vaadin-form-layout {
     --vaadin-form-layout-column-spacing: 1.25rem;
     --vaadin-form-layout-row-spacing: 0.75rem;

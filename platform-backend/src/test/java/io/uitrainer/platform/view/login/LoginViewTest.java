@@ -30,6 +30,18 @@ class LoginViewTest {
         assertThat(hint.getAttribute("text")).contains("пароль = логин");
     }
 
+    @Test
+    void loginHasSingleOpenCoursesButton() throws Exception {
+        try (java.io.InputStream in = LoginViewTest.class.getResourceAsStream(
+                "/io/uitrainer/platform/view/login/login-view.xml")) {
+            assertThat(in).isNotNull();
+            String xml = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(xml).contains("id=\"openCoursesLink\"");
+            assertThat(xml).doesNotContain("openCoursesCard");
+            assertThat(xml.split("Открытые курсы", -1).length - 1).isEqualTo(1);
+        }
+    }
+
     private static StandardEnvironment profiles(String... names) {
         StandardEnvironment environment = new StandardEnvironment();
         environment.setActiveProfiles(names);

@@ -31,7 +31,7 @@
         <action id="saveCloseAction" type="detail_saveClose"/>
         <action id="closeAction" type="detail_close"/>
     </actions>
-    <layout>
+    <layout classNames="uic-detail-shell" height="100%">
         <formLayout id="form" dataContainer="lessonDc">
             <responsiveSteps>
                 <responsiveStep minWidth="0" columns="1"/>
@@ -42,7 +42,7 @@
             <checkbox id="publishedField" label="Опубликован"/>
             <entityComboBox id="authorField" property="author" itemsContainer="usersDc" required="true"/>
         </formLayout>
-        <hbox id="detailActions">
+        <hbox id="detailActions" classNames="uic-detail-footer">
             <button id="saveAndCloseButton" action="saveCloseAction"/>
             <button id="closeButton" action="closeAction"/>
             <button id="previewLessonButton" text="Превью" icon="EYE"/>
