@@ -43,9 +43,9 @@
             <entityComboBox id="authorField" property="author" itemsContainer="usersDc" required="true"/>
         </formLayout>
         <hbox id="detailActions" classNames="uic-detail-footer">
-            <button id="previewLessonButton" text="Превью" icon="EYE"/>
             <button id="saveAndCloseButton" action="saveCloseAction"/>
             <button id="closeButton" action="closeAction"/>
+            <button id="previewLessonButton" text="Превью" icon="EYE"/>
         </hbox>
     </layout>
 </view>

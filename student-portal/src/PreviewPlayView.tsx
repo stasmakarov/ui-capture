@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Lesson, RenderMode } from '../../shared/lesson.ts'
 import { LessonPlayer, type LessonPlayerProps } from '../../player/src/LessonPlayer.tsx'
 import { isScreenshotOnlyLesson } from '../../player/src/screenshotLesson.ts'
@@ -32,7 +32,6 @@ export function PreviewPlayView({
   const [error, setError] = useState<string | null>(null)
   const [versionId, setVersionId] = useState<string | null>(null)
   const [highlight, setHighlight] = useState(true)
-  const [thumbsOpen, setThumbsOpen] = useState(true)
   const [lesson, setLesson] = useState<Lesson | null>(null)
   const [stepIndex, setStepIndex] = useState(0)
   const [seekNonce, setSeekNonce] = useState<number | undefined>(undefined)
@@ -40,6 +39,7 @@ export function PreviewPlayView({
   const [renderMode, setRenderMode] = useState<RenderMode>('dom')
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT)
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null)
+  const thumbsRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -74,6 +74,15 @@ export function PreviewPlayView({
   const onStepChange = useCallback((index: number) => {
     setStepIndex(index)
   }, [])
+
+  useEffect(() => {
+    const root = thumbsRef.current
+    if (!root) return
+    const active = root.querySelector<HTMLElement>('.preview-thumb.on')
+    if (active && typeof active.scrollIntoView === 'function') {
+      active.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+    }
+  }, [stepIndex, lesson])
 
   function jumpTo(index: number) {
     setSeekStep(index)
@@ -214,67 +223,57 @@ export function PreviewPlayView({
               </button>
             </div>
           ) : null}
-          <button
-            type="button"
-            className="ghost preview-thumbs-toggle"
-            onClick={() => setThumbsOpen((value) => !value)}
-          >
-            {thumbsOpen ? 'Скрыть шаги' : 'Показать шаги'}
-          </button>
           <button type="button" className="preview-close" onClick={closePreview}>
             Закрыть превью
           </button>
         </div>
       </header>
       <div
-        className={thumbsOpen ? 'preview-body' : 'preview-body thumbs-collapsed'}
-        style={thumbsOpen ? { gridTemplateColumns: `${sidebarWidth}px 6px minmax(0, 1fr)` } : undefined}
+        className="preview-body"
+        style={{ '--preview-sidebar-width': `${sidebarWidth}px` } as CSSProperties}
       >
-        {thumbsOpen && (
-          <aside className="preview-thumbs" aria-label="Шаги урока">
-            {(lesson?.steps ?? []).map((step, index) => {
-              const screen = lesson?.screens.find((item) => item.id === step.screenId)
-              const title = step.instruction || screen?.title || `Шаг ${index + 1}`
-              return (
-                <button
-                  key={step.id}
-                  type="button"
-                  className={index === stepIndex ? 'preview-thumb on' : 'preview-thumb'}
-                  onClick={() => jumpTo(index)}
-                >
-                  <span className="preview-thumb-index">{index + 1}</span>
-                  <span className="preview-thumb-copy">
-                    <strong>Шаг {index + 1}</strong>
-                    <span>{snippet(title)}</span>
-                  </span>
+        <aside ref={thumbsRef} className="preview-thumbs" aria-label="Шаги урока">
+          {(lesson?.steps ?? []).map((step, index) => {
+            const screen = lesson?.screens.find((item) => item.id === step.screenId)
+            const title = step.instruction || screen?.title || `Шаг ${index + 1}`
+            const caption = snippet(title)
+            return (
+              <button
+                key={step.id}
+                type="button"
+                className={index === stepIndex ? 'preview-thumb on' : 'preview-thumb'}
+                aria-current={index === stepIndex ? 'step' : undefined}
+                aria-label={`Шаг ${index + 1}: ${caption}`}
+                onClick={() => jumpTo(index)}
+              >
+                <span className="preview-thumb-frame">
                   <ThumbImage
                     src={screen?.screenshot ? source.resolveAssetUrl(screen.screenshot) : ''}
                     alt=""
-                    fallback={`${index + 1}`}
-                    title={snippet(title)}
+                    fallback={`Шаг ${index + 1}`}
                   />
-                </button>
-              )
-            })}
-            {!lesson && <p className="preview-thumbs-empty">Загрузка шагов…</p>}
-          </aside>
-        )}
-        {thumbsOpen ? (
-          <div
-            className="preview-splitter"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Изменить ширину списка шагов"
-            aria-valuemin={SIDEBAR_MIN}
-            aria-valuemax={SIDEBAR_MAX}
-            aria-valuenow={sidebarWidth}
-            tabIndex={0}
-            onPointerDown={onSplitterPointerDown}
-            onPointerMove={onSplitterPointerMove}
-            onPointerUp={onSplitterPointerUp}
-            onPointerCancel={onSplitterPointerUp}
-          />
-        ) : null}
+                  <span className="preview-thumb-badge">{index + 1}</span>
+                </span>
+                <span className="preview-thumb-caption">{caption}</span>
+              </button>
+            )
+          })}
+          {!lesson && <p className="preview-thumbs-empty">Загрузка шагов…</p>}
+        </aside>
+        <div
+          className="preview-splitter"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Изменить ширину списка шагов"
+          aria-valuemin={SIDEBAR_MIN}
+          aria-valuemax={SIDEBAR_MAX}
+          aria-valuenow={sidebarWidth}
+          tabIndex={0}
+          onPointerDown={onSplitterPointerDown}
+          onPointerMove={onSplitterPointerMove}
+          onPointerUp={onSplitterPointerUp}
+          onPointerCancel={onSplitterPointerUp}
+        />
         <div className="preview-stage player-stage">
           <Player
             key={versionId}
@@ -290,34 +289,47 @@ function ThumbImage({
   src,
   alt,
   fallback,
-  title,
 }: {
   src: string
   alt: string
   fallback: string
-  title: string
 }) {
-  const [failed, setFailed] = useState(!src)
-  if (failed) {
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>(src ? 'loading' : 'failed')
+
+  useEffect(() => {
+    setStatus(src ? 'loading' : 'failed')
+  }, [src])
+
+  if (status === 'failed') {
     return (
       <span className="preview-thumb-fallback" aria-hidden="true">
         <strong>{fallback}</strong>
-        <span>{title}</span>
+        <span>Нет снимка</span>
       </span>
     )
   }
+
   return (
-    <img
-      src={src}
-      alt={alt}
-      loading="lazy"
-      onError={() => setFailed(true)}
-    />
+    <>
+      {status === 'loading' ? (
+        <span className="preview-thumb-fallback preview-thumb-loading" aria-hidden="true">
+          <span>Загрузка…</span>
+        </span>
+      ) : null}
+      <img
+        src={src}
+        alt={alt}
+        loading="lazy"
+        className={status === 'ready' ? 'is-ready' : 'is-loading'}
+        onLoad={() => setStatus('ready')}
+        onError={() => setStatus('failed')}
+      />
+    </>
   )
 }
 
 function snippet(text: string): string {
   const value = text.trim()
-  if (value.length <= 72) return value
-  return `${value.slice(0, 69)}…`
+  if (value.length <= 42) return value
+  return `${value.slice(0, 39)}…`
 }

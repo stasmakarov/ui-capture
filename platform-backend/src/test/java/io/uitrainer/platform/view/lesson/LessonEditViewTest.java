@@ -2,6 +2,7 @@ package io.uitrainer.platform.view.lesson;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.checkbox.Checkbox;
+import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.router.RouteParameters;
 import io.jmix.core.DataManager;
 import io.uitrainer.platform.entity.Course;
@@ -23,6 +24,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.ActiveProfiles;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -89,6 +92,12 @@ class LessonEditViewTest {
         LessonEditView view = dialog.getView();
         assertThat(view.getEditedEntity().getCourse()).isNotNull();
         assertThat(view.getEditedEntity().getCourse().getStatus()).isNotNull();
+        HorizontalLayout actions = (HorizontalLayout) find(view, "detailActions");
+        assertThat(actions).isNotNull();
+        List<String> actionIds = actions.getChildren()
+                .map(child -> child.getId().orElse(""))
+                .toList();
+        assertThat(actionIds).containsExactly("saveAndCloseButton", "closeButton", "previewLessonButton");
         dialog.close();
     }
 
