@@ -369,16 +369,22 @@ describe('склейка и разрезка уроков (E2E)', () => {
       expect(packed.lesson.steps).toHaveLength(4)
 
       await page.getByRole('heading', { name: 'Уроки' }).waitFor()
-      await page.locator('.card').filter({ hasText: mergedTitle }).locator('input[type="checkbox"]').check()
-      await page.getByRole('button', { name: 'Скачать trainer.html' }).click()
+      expect(await page.getByRole('button', { name: 'Скачать trainer.html' }).count()).toBe(0)
+      await page.locator('.card').filter({ hasText: mergedTitle }).getByRole('button', { name: 'Пакет' }).click()
       await page.getByTestId('anonymize-guard').waitFor()
       await page.getByRole('heading', { name: 'Урок ещё не обезличен' }).waitFor()
-      const [exported] = await Promise.all([
-        page.waitForResponse((response) => response.url().includes('/api/export')),
-        page.getByTestId('anonymize-guard-as-is').click(),
-      ])
-      expect(exported.ok()).toBe(true)
-      const trainer = await readFile(path.join(lessonsDir, 'trainer.html'), 'utf8')
+      await page.getByRole('button', { name: 'Отмена' }).click()
+      const exported = await page.evaluate(async () => {
+        const session = await fetch('/api/session').then((response) => response.json()) as { secret: string }
+        const response = await fetch('/api/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Studio-Secret': session.secret },
+          body: JSON.stringify({}),
+        })
+        return { ok: response.ok, payload: await response.json() as { file?: string } }
+      })
+      expect(exported.ok).toBe(true)
+      const trainer = await readFile(path.join(lessonsDir, exported.payload.file ?? 'trainer.html'), 'utf8')
       expect(trainer).toContain(mergedTitle)
     } finally {
       await page.close()

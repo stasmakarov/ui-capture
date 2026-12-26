@@ -327,8 +327,9 @@ describe('урок из скриншотов (E2E)', () => {
     await page.getByRole('button', { name: 'Новый урок' }).waitFor()
 
     const cardAgain = page.locator('.card').filter({ hasText: LESSON_TITLE })
-    await cardAgain.locator('input[type="checkbox"]').check()
-    await page.getByRole('button', { name: 'Скачать trainer.html' }).click()
+    expect(await page.getByRole('button', { name: 'Скачать trainer.html' }).count()).toBe(0)
+    expect(await page.getByText('Импорт .lesson.zip').count()).toBe(0)
+    await cardAgain.getByRole('button', { name: 'Пакет' }).click()
     await page.getByTestId('anonymize-guard').waitFor()
     await page.getByRole('heading', { name: 'Урок ещё не обезличен' }).waitFor()
     await page.getByRole('button', { name: 'Отмена' }).click()

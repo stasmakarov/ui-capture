@@ -1,4 +1,4 @@
-import { rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Lesson } from '../../shared/lesson.ts'
 
@@ -62,6 +62,7 @@ export async function tryWithLessonLocks<T>(
 }
 
 export async function writeLessonAtomic(file: string, lesson: Lesson): Promise<void> {
+  await mkdir(path.dirname(file), { recursive: true })
   const tmp = `${file}.${process.pid}.tmp`
   const body = JSON.stringify(lesson, null, 2)
   await writeFile(tmp, body)

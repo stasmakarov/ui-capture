@@ -78,7 +78,7 @@ describe('студия', () => {
       })
       await page.getByText('Для порталов с сертификатами ГОСТ и электронной подписью выберите Chromium-Gost или Яндекс Браузер.').waitFor()
       await page.screenshot({ path: path.join(shots, '01-mic-permission.png') })
-      await page.getByRole('button', { name: 'Разрешить микрофон' }).click()
+      await page.getByRole('button', { name: 'Проверить микрофон' }).click()
       const micSelect = page.locator('select[name="mic"]')
       await micSelect.waitFor({ state: 'attached' })
       const micLabel = micSelect.locator('option').first()
@@ -88,6 +88,7 @@ describe('студия', () => {
         const meter = document.querySelector('[data-level]')
         return meter !== null && Number(meter.getAttribute('data-level')) > 0
       })
+      await page.getByRole('button', { name: 'Остановить проверку' }).click()
       await page.locator('input[name="url"]').fill(`${site.url}/index.html?drive=1`)
       await page.locator('input[name="lessonName"]').fill('Найти извещение')
       await page.locator('input[name="browser"][value="chromium"]').check()
@@ -101,13 +102,7 @@ describe('студия', () => {
       await page.reload()
       await page.getByText('Распознавание речи установлено').first().waitFor()
       await page.getByRole('button', { name: 'Новый урок' }).click()
-      const micSelectAgain = page.locator('select[name="mic"]')
-      try {
-        await micSelectAgain.waitFor({ state: 'attached', timeout: 3000 })
-      } catch {
-        await page.getByRole('button', { name: 'Разрешить микрофон' }).click()
-        await micSelectAgain.waitFor({ state: 'attached' })
-      }
+      await page.locator('select[name="mic"]').waitFor({ state: 'attached' })
       await page.locator('input[name="url"]').fill(`${site.url}/index.html?drive=1`)
       await page.locator('input[name="lessonName"]').fill('Найти извещение')
       await page.getByRole('button', { name: 'Открыть браузер' }).click()
@@ -152,15 +147,19 @@ describe('студия', () => {
       await page.getByRole('button', { name: 'К каталогу' }).click()
       await page.getByRole('heading', { name: 'Уроки' }).waitFor()
       await page.screenshot({ path: path.join(shots, '08-catalog.png') })
-      await page.getByRole('button', { name: 'Скачать trainer.html' }).click()
-      await page.getByTestId('anonymize-guard').waitFor()
-      await page.getByRole('heading', { name: 'Урок ещё не обезличен' }).waitFor()
-      const [exported] = await Promise.all([
-        page.waitForResponse((response) => response.url().includes('/api/export')),
-        page.getByTestId('anonymize-guard-as-is').click(),
-      ])
-      expect(exported.ok()).toBe(true)
-      const trainer = await readFile(path.join(lessons, 'trainer.html'), 'utf8')
+      expect(await page.getByRole('button', { name: 'Скачать trainer.html' }).count()).toBe(0)
+      expect(await page.getByText('Импорт .lesson.zip').count()).toBe(0)
+      const exported = await page.evaluate(async () => {
+        const session = await fetch('/api/session').then((response) => response.json()) as { secret: string }
+        const response = await fetch('/api/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Studio-Secret': session.secret },
+          body: JSON.stringify({}),
+        })
+        return { ok: response.ok, payload: await response.json() as { file?: string } }
+      })
+      expect(exported.ok).toBe(true)
+      const trainer = await readFile(path.join(lessons, exported.payload.file ?? 'trainer.html'), 'utf8')
       expect(trainer).toContain('Найти извещение')
       expect(trainer).toContain('data:audio/wav')
     } finally {

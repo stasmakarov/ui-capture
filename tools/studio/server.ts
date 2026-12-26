@@ -212,7 +212,9 @@ async function readSettings(lessonsDir: string): Promise<StudioSettings> {
 async function writeSettings(lessonsDir: string, settings: StudioSettings, ffmpegPath?: string): Promise<void> {
   const priorPath = ffmpegPath ?? await readConfiguredFfmpegPath(lessonsDir)
   const payload = priorPath ? { ...settings, ffmpegPath: priorPath } : settings
-  await writeFile(settingsFile(lessonsDir), JSON.stringify(payload, null, 2))
+  const file = settingsFile(lessonsDir)
+  await mkdir(path.dirname(file), { recursive: true })
+  await writeFile(file, JSON.stringify(payload, null, 2))
 }
 
 function browserChoice(value: string | undefined): BrowserId {
@@ -354,6 +356,7 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
   const secret = createStudioSecret()
   const pairingToken = await loadOrCreatePairingToken(path.dirname(lessonsDir))
   await mkdir(lessonsDir, { recursive: true })
+  await mkdir(options.capturesDir, { recursive: true })
   await migratePlatformFile(lessonsDir)
   leftoverCachePromise = refreshLeftoverCache(path.dirname(lessonsDir))
   configureTranscribeQueue(lessonsDir)
@@ -575,7 +578,7 @@ async function handleApi(
       executablePath: body.executablePath ?? '',
       autoRenderMatchThreshold:
         body.autoRenderMatchThreshold !== undefined ? body.autoRenderMatchThreshold : prior.autoRenderMatchThreshold,
-      persistentProfile: body.persistentProfile !== undefined ? body.persistentProfile : prior.persistentProfile,
+      persistentProfile: true,
     })
     const ffmpegPath = typeof body.ffmpegPath === 'string' ? body.ffmpegPath.trim() : await readConfiguredFfmpegPath(lessonsDir)
     await writeSettings(lessonsDir, settings, ffmpegPath)
@@ -1091,6 +1094,7 @@ async function handleApi(
       const resolved = resolveRecordingRequest(body, prior)
       settings = {
         ...resolved,
+        persistentProfile: true,
         autoRenderMatchThreshold: parseAutoRenderMatchThreshold(
           body.autoRenderMatchThreshold !== undefined ? body.autoRenderMatchThreshold : prior.autoRenderMatchThreshold,
         ),
@@ -1104,7 +1108,7 @@ async function handleApi(
     const lessonName = body.lessonName?.trim()
       || (normalized.url === 'about:blank' ? 'Урок' : new URL(normalized.url).hostname)
     const waitForStart = body.waitForStart !== false
-    const persistentProfile = settings.persistentProfile === true
+    const persistentProfile = true
     const startedAt = Date.now()
     log.info('Старт записи', { url: normalized.url, browser: launch.channel ?? launch.executablePath, lessonName, waitForStart, persistentProfile })
     try {
@@ -1309,8 +1313,8 @@ async function handleApi(
       listeners: [],
       event: 'reset',
       waitForStart: current.waitForStart,
-      persistentProfile: current.persistentProfile,
-      profileDir: current.persistentProfile ? studioBrowserProfileDir(path.dirname(lessonsDir)) : undefined,
+      persistentProfile: true,
+      profileDir: studioBrowserProfileDir(path.dirname(lessonsDir)),
     })
     sendJson(response, 200, { ok: true, lessonId })
     return

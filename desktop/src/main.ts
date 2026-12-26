@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { applyDataEnv, cacheRoot, readConfig, writeConfig, type StudioConfig } from './config.ts'
 import { checkUpdatesNow, startUpdater } from './updater.ts'
+import { findLaunchUrl } from './findLaunchUrl.ts'
 import { PendingLaunchUrls } from './pendingLaunchUrls.ts'
 import { parseCreateMode, parseLaunchUrl } from '../../tools/studio/launchUrl.ts'
 import { platformLinkErrorMessage } from '../../tools/studio/platformLinkMessage.ts'
@@ -49,10 +50,6 @@ app.on('open-url', (event, url) => {
   }
   void handleLaunchUrl(url)
 })
-
-function findLaunchUrl(argv: string[]): string | null {
-  return argv.find((item) => item.startsWith('uitrainer://')) ?? null
-}
 
 function staticDir(): string | undefined {
   if (app.isPackaged) return path.join(process.resourcesPath, 'studio-ui')
@@ -226,9 +223,9 @@ async function handleLaunchUrl(raw: string): Promise<void> {
     }
     const next = new URL(studio.url)
     next.searchParams.set('mode', parseCreateMode(linkBody.createMode ?? task.mode))
-    mainWindow?.webContents.send('desktop:platform-linked')
     if (mainWindow) await mainWindow.loadURL(next.toString())
     else await createWindow()
+    mainWindow?.webContents.send('desktop:platform-linked')
     mainWindow?.show()
     mainWindow?.focus()
   } catch (error) {

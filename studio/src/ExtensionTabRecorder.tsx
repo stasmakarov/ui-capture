@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { studioFetch } from './studioApi.ts'
+import { EXTENSION_SETUP_STEPS } from './extensionSetup.ts'
 
 type CaptureMode = 'dom' | 'screenshot' | 'auto'
 
@@ -24,6 +25,8 @@ export function ExtensionTabRecorder({
   lessonName,
   mode,
   matchThreshold,
+  muteMic,
+  onMuteMic,
   onStarted,
   onCancel,
   onError,
@@ -32,6 +35,8 @@ export function ExtensionTabRecorder({
   lessonName: string
   mode: CaptureMode
   matchThreshold: string
+  muteMic: boolean
+  onMuteMic: (value: boolean) => void
   onStarted: (draft: { lessonName: string; url: string; mode: CaptureMode; waitForStart: boolean }) => void
   onCancel: () => void
   onError: (message: string) => void
@@ -165,11 +170,19 @@ export function ExtensionTabRecorder({
               )}
             </div>
             <ol className="hint">
-              <li>Откройте в браузере страницу расширений и включите режим разработчика.</li>
-              <li>Нажмите «Загрузить распакованное расширение» и укажите папку расширения uitrainer.</li>
-              <li>Откройте значок расширения, вставьте порт и токен, нажмите «Сохранить и подключить».</li>
+              {EXTENSION_SETUP_STEPS.map((step) => <li key={step}>{step}</li>)}
             </ol>
           </div>
+          <label className="check wide">
+            <input
+              type="checkbox"
+              name="muteMic"
+              checked={muteMic}
+              onChange={(event) => onMuteMic(event.target.checked)}
+            />
+            Без звука
+          </label>
+          <p className="hint">Микрофон включится только после начала записи вкладки, если звук не выключен.</p>
           <div className="tab-pick" role="listbox" aria-label="Открытые вкладки">
             <div className="row">
               <strong>Выбрать вкладку и начать запись</strong>
