@@ -1,7 +1,9 @@
 /** @vitest-environment jsdom */
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { Lesson } from '../../shared/lesson.ts'
 import type { LessonPlayerProps } from '../../player/src/LessonPlayer.tsx'
 import { AuthClient, type StorageLike } from './auth.ts'
 import { PortalApi } from './api.ts'
@@ -150,6 +152,73 @@ function mockApi(auth: AuthClient): PortalApi {
   })
 }
 
+const previewLesson: Lesson = {
+  schemaVersion: 1,
+  id: 'preview-lesson',
+  title: 'Черновик закупки',
+  description: 'Превью',
+  sourceSite: 'https://example.test',
+  viewport: { width: 1280, height: 800 },
+  screens: [
+    {
+      id: 's1',
+      title: 'Экран 1',
+      url: 'https://example.test/s1',
+      html: 'screens/s1.html',
+      screenshot: 'original/s1.png',
+      viewport: { width: 1280, height: 800 },
+      hotspots: [],
+    },
+    {
+      id: 's2',
+      title: 'Экран 2',
+      url: 'https://example.test/s2',
+      html: 'screens/s2.html',
+      screenshot: '',
+      viewport: { width: 1280, height: 800 },
+      hotspots: [],
+    },
+  ],
+  steps: [
+    {
+      id: 'step-1',
+      index: 0,
+      screenId: 's1',
+      action: 'click',
+      hotspotId: 'h1',
+      expectedValue: '',
+      confirm: null,
+      nextScreenId: 's2',
+      instruction: 'Нажмите центр экрана',
+      hint: '',
+      errorText: '',
+    },
+    {
+      id: 'step-2',
+      index: 1,
+      screenId: 's2',
+      action: 'click',
+      hotspotId: 'h2',
+      expectedValue: '',
+      confirm: null,
+      nextScreenId: null,
+      instruction: 'Откройте карточку',
+      hint: '',
+      errorText: '',
+    },
+  ],
+  meta: {
+    generatedAt: '2026-12-21T00:00:00.000Z',
+    generator: 'test',
+    stepCount: 2,
+    manuallyEditedSteps: 0,
+    autoStepRatio: 1,
+    fidelity: [],
+    warnings: [],
+    defaultRenderMode: 'screenshot',
+  },
+}
+
 function StubPlayer({ lessonVersionId, initialMode, onAttemptFinished, onExit }: LessonPlayerProps) {
   return (
     <div>
@@ -172,6 +241,13 @@ function StubPlayer({ lessonVersionId, initialMode, onAttemptFinished, onExit }:
       <button type="button" onClick={() => onExit?.()}>Выйти из урока</button>
     </div>
   )
+}
+
+function PreviewStubPlayer({ source, onLessonReady }: LessonPlayerProps) {
+  useEffect(() => {
+    void source.loadLesson().then((lesson) => onLessonReady?.(lesson))
+  }, [onLessonReady, source])
+  return <p>Плеер · try</p>
 }
 
 describe('PortalApp', () => {
@@ -411,6 +487,9 @@ describe('PortalApp', () => {
           ],
         })
       }
+      if (url.includes('/api/preview/demo-token/versions/') && url.endsWith('/content')) {
+        return jsonResponse(previewLesson)
+      }
       return jsonResponse({ error: `unexpected ${url}` }, 404)
     }) as typeof fetch
     const api = new PortalApi({
@@ -419,7 +498,7 @@ describe('PortalApp', () => {
       fetchImpl,
     })
     try {
-      render(<PortalApp auth={auth} api={api} player={StubPlayer} previewFetch={fetchImpl} />)
+      render(<PortalApp auth={auth} api={api} player={PreviewStubPlayer} previewFetch={fetchImpl} />)
       expect(await screen.findByText('Черновик закупки')).toBeTruthy()
       expect(screen.getByText('Превью')).toBeTruthy()
       expect(screen.getByText('Черновик')).toBeTruthy()
@@ -431,7 +510,14 @@ describe('PortalApp', () => {
       expect(screen.queryByRole('tab', { name: 'Проверь' })).toBeNull()
       expect(screen.getByLabelText('Подсветить мишень')).toBeTruthy()
       expect(screen.getByRole('button', { name: 'Закрыть превью' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Скрыть шаги' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Показать шаги' })).toBeNull()
       expect(screen.getByText(/Плеер\s+· try/)).toBeTruthy()
+      expect(await screen.findByRole('button', { name: 'Шаг 1: Нажмите центр экрана' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Шаг 2: Откройте карточку' })).toBeTruthy()
+      const thumb = document.querySelector('.preview-thumb img')
+      expect(thumb?.getAttribute('loading')).toBe('lazy')
+      expect(screen.getByText('Нет снимка')).toBeTruthy()
       expect(calls.some((item) => item.includes('/api/v1/attempts'))).toBe(false)
     } finally {
       cleanup()
