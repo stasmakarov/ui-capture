@@ -252,7 +252,7 @@ class GroupStudentImportServiceTest {
 
     private static byte[] xlsx(List<List<String>> rows) throws Exception {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Sheet sheet = workbook.createSheet("Ученики");
+            Sheet sheet = workbook.createSheet("Студенты");
             for (int r = 0; r < rows.size(); r++) {
                 Row row = sheet.createRow(r);
                 List<String> values = rows.get(r);

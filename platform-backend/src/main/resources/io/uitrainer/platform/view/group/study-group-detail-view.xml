@@ -45,85 +45,100 @@
         <action id="closeAction" type="detail_close"/>
     </actions>
     <layout>
-        <formLayout id="form" dataContainer="studyGroupDc">
-            <responsiveSteps>
-                <responsiveStep minWidth="0" columns="1"/>
-                <responsiveStep minWidth="40em" columns="2"/>
-            </responsiveSteps>
-            <textField id="nameField" property="name"/>
-            <entityComboBox id="ownerField" property="owner" itemsContainer="trainersDc"/>
-            <comboBox id="statusField" property="status" readOnly="true"/>
-            <comboBox id="accessModeField" property="accessMode"/>
-        </formLayout>
-        <hbox id="lifecycleButtons" classNames="buttons-panel">
-            <button id="activateButton" text="msg://activate" themeNames="primary"/>
-            <button id="closeGroupButton" text="msg://closeGroup"/>
-            <button id="reportButton" text="msg://openReport"/>
-        </hbox>
-        <h4 text="msg://io.uitrainer.platform.entity/StudyGroup.members"/>
-        <hbox id="membersButtonsPanel" classNames="buttons-panel">
-            <button id="createMemberButton" action="membersDataGrid.createAction"/>
-            <button id="editMemberButton" action="membersDataGrid.editAction"/>
-            <button id="removeMemberButton" action="membersDataGrid.removeAction"/>
-            <button id="importMembersButton" text="Импорт из Excel"/>
-        </hbox>
-        <dataGrid id="membersDataGrid" dataContainer="membersDc" width="100%" minHeight="10em">
-            <actions>
-                <action id="createAction" type="list_create">
-                    <properties>
-                        <property name="openMode" value="DIALOG"/>
-                    </properties>
-                </action>
-                <action id="editAction" type="list_edit">
-                    <properties>
-                        <property name="openMode" value="DIALOG"/>
-                    </properties>
-                </action>
-                <action id="removeAction" type="list_remove"/>
-            </actions>
-            <columns>
-                <column property="student"/>
-            </columns>
-        </dataGrid>
-        <h4 text="msg://io.uitrainer.platform.entity/StudyGroup.courses"/>
-        <hbox id="coursesButtonsPanel" classNames="buttons-panel">
-            <button id="createCourseButton" action="coursesDataGrid.createAction"/>
-            <button id="editCourseButton" action="coursesDataGrid.editAction"/>
-            <button id="removeCourseButton" action="coursesDataGrid.removeAction"/>
-            <button id="moveUpButton" text="msg://moveUp"/>
-            <button id="moveDownButton" text="msg://moveDown"/>
-            <button id="migrateRevisionButton" text="Перевести на новую редакцию…"/>
-        </hbox>
-        <dataGrid id="coursesDataGrid" dataContainer="coursesDc" width="100%" minHeight="10em">
-            <actions>
-                <action id="createAction" type="list_create">
-                    <properties>
-                        <property name="openMode" value="DIALOG"/>
-                    </properties>
-                </action>
-                <action id="editAction" type="list_edit">
-                    <properties>
-                        <property name="openMode" value="DIALOG"/>
-                    </properties>
-                </action>
-                <action id="removeAction" type="list_remove"/>
-            </actions>
-            <columns>
-                <column property="sortOrder"/>
-                <column property="course"/>
-                <column property="courseRevision"/>
-                <column property="availableFrom"/>
-                <column property="dueDate"/>
-            </columns>
-        </dataGrid>
-        <h4 text="msg://io.uitrainer.platform.entity/GroupCourseProgress"/>
-        <dataGrid id="progressDataGrid" dataContainer="progressDc" width="100%" minHeight="10em">
-            <columns>
-                <column property="student"/>
-                <column property="course"/>
-                <column property="status"/>
-            </columns>
-        </dataGrid>
+        <tabSheet id="groupTabs" width="100%">
+            <tab id="infoTab" label="Информация">
+                <vbox id="infoTabContent" padding="false" width="100%">
+                    <formLayout id="form" dataContainer="studyGroupDc">
+                        <responsiveSteps>
+                            <responsiveStep minWidth="0" columns="1"/>
+                            <responsiveStep minWidth="40em" columns="2"/>
+                        </responsiveSteps>
+                        <textField id="nameField" property="name"/>
+                        <entityComboBox id="ownerField" property="owner" itemsContainer="trainersDc"/>
+                        <comboBox id="statusField" property="status" readOnly="true"/>
+                        <comboBox id="accessModeField" property="accessMode"/>
+                    </formLayout>
+                    <hbox id="lifecycleButtons" classNames="buttons-panel">
+                        <button id="activateButton" text="msg://activate" themeNames="primary"/>
+                        <button id="closeGroupButton" text="msg://closeGroup"/>
+                        <button id="reportButton" text="msg://openReport"/>
+                    </hbox>
+                </vbox>
+            </tab>
+            <tab id="studentsTab" label="Студенты">
+                <vbox id="studentsTabContent" padding="false" width="100%">
+                    <hbox id="membersButtonsPanel" classNames="buttons-panel">
+                        <button id="createMemberButton" action="membersDataGrid.createAction"/>
+                        <button id="editMemberButton" action="membersDataGrid.editAction"/>
+                        <button id="removeMemberButton" action="membersDataGrid.removeAction"/>
+                        <button id="importMembersButton" text="Импорт из Excel"/>
+                    </hbox>
+                    <dataGrid id="membersDataGrid" dataContainer="membersDc" width="100%" minHeight="16em">
+                        <actions>
+                            <action id="createAction" type="list_create">
+                                <properties>
+                                    <property name="openMode" value="DIALOG"/>
+                                </properties>
+                            </action>
+                            <action id="editAction" type="list_edit">
+                                <properties>
+                                    <property name="openMode" value="DIALOG"/>
+                                </properties>
+                            </action>
+                            <action id="removeAction" type="list_remove"/>
+                        </actions>
+                        <columns>
+                            <column property="student"/>
+                        </columns>
+                    </dataGrid>
+                </vbox>
+            </tab>
+            <tab id="coursesTab" label="Курсы">
+                <vbox id="coursesTabContent" padding="false" width="100%">
+                    <hbox id="coursesButtonsPanel" classNames="buttons-panel">
+                        <button id="createCourseButton" action="coursesDataGrid.createAction"/>
+                        <button id="editCourseButton" action="coursesDataGrid.editAction"/>
+                        <button id="removeCourseButton" action="coursesDataGrid.removeAction"/>
+                        <button id="moveUpButton" text="msg://moveUp"/>
+                        <button id="moveDownButton" text="msg://moveDown"/>
+                        <button id="migrateRevisionButton" text="Перевести на новую редакцию…"/>
+                    </hbox>
+                    <dataGrid id="coursesDataGrid" dataContainer="coursesDc" width="100%" minHeight="16em">
+                        <actions>
+                            <action id="createAction" type="list_create">
+                                <properties>
+                                    <property name="openMode" value="DIALOG"/>
+                                </properties>
+                            </action>
+                            <action id="editAction" type="list_edit">
+                                <properties>
+                                    <property name="openMode" value="DIALOG"/>
+                                </properties>
+                            </action>
+                            <action id="removeAction" type="list_remove"/>
+                        </actions>
+                        <columns>
+                            <column property="sortOrder"/>
+                            <column property="course"/>
+                            <column property="courseRevision"/>
+                            <column property="availableFrom"/>
+                            <column property="dueDate"/>
+                        </columns>
+                    </dataGrid>
+                </vbox>
+            </tab>
+            <tab id="progressTab" label="Прогресс">
+                <vbox id="progressTabContent" padding="false" width="100%">
+                    <dataGrid id="progressDataGrid" dataContainer="progressDc" width="100%" minHeight="16em">
+                        <columns>
+                            <column property="student"/>
+                            <column property="course"/>
+                            <column property="status"/>
+                        </columns>
+                    </dataGrid>
+                </vbox>
+            </tab>
+        </tabSheet>
         <hbox id="detailActions">
             <button id="saveAndCloseButton" action="saveCloseAction"/>
             <button id="closeButton" action="closeAction"/>

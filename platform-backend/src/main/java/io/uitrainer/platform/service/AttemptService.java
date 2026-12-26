@@ -479,7 +479,7 @@ public class AttemptService {
                 .parameter("s", student.getId())
                 .one();
         if (member == null || member == 0) {
-            throw new AccessException("Ученик не состоит в группе");
+            throw new AccessException("Студент не состоит в группе");
         }
         if (lesson.getCourse() == null || !groupProgress.isCourseAccessible(group, student, lesson.getCourse())) {
             throw new AccessException("Курс пока закрыт");
@@ -489,7 +489,7 @@ public class AttemptService {
 
     private User requireStudent(User student) {
         if (student == null || student.getId() == null) {
-            throw new ValidationException("Не задан ученик");
+            throw new ValidationException("Не задан студент");
         }
         User loaded = dataManager.unconstrained().load(User.class).id(student.getId()).one();
         if (!access.isAdmin() && !loaded.getUsername().equals(access.username())) {

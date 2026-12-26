@@ -2,8 +2,11 @@ package io.uitrainer.platform;
 
 import io.jmix.core.DataManager;
 import io.jmix.core.security.SystemAuthenticator;
+import io.jmix.core.usersubstitution.UserSubstitutionManager;
+import io.jmix.securitydata.entity.UserSubstitutionEntity;
 import io.uitrainer.platform.app.DemoDataInitializer;
 import io.uitrainer.platform.entity.User;
+import io.uitrainer.platform.service.AccessException;
 import io.uitrainer.platform.service.UserProfileService;
 import io.uitrainer.platform.service.ValidationException;
 import org.junit.jupiter.api.AfterEach;
@@ -31,6 +34,8 @@ class UserProfileServiceTest {
     DemoDataInitializer demoData;
     @Autowired
     PasswordEncoder passwordEncoder;
+    @Autowired
+    UserSubstitutionManager substitutions;
 
     @BeforeEach
     void users() {
@@ -106,6 +111,27 @@ class UserProfileServiceTest {
                 .isInstanceOf(ValidationException.class)
                 .hasMessage("Новый пароль и подтверждение не совпадают");
         assertThat(passwordEncoder.matches("trainer", load("trainer").getPassword())).isTrue();
+    }
+
+    @Test
+    void changePasswordRejectedDuringSubstitution() {
+        auth.withUser("admin", () -> {
+            UserSubstitutionEntity row = dataManager.create(UserSubstitutionEntity.class);
+            row.setUsername("admin");
+            row.setSubstitutedUsername("trainer");
+            return dataManager.save(row);
+        });
+        String adminHash = load("admin").getPassword();
+        String trainerHash = load("trainer").getPassword();
+        assertThatThrownBy(() -> auth.withUser("admin", () -> {
+            substitutions.substituteUser("trainer");
+            profiles.changePassword("trainer", "new-secret", "new-secret");
+            return null;
+        }))
+                .isInstanceOf(AccessException.class)
+                .hasMessage("Смена пароля недоступна в режиме замещения");
+        assertThat(load("admin").getPassword()).isEqualTo(adminHash);
+        assertThat(load("trainer").getPassword()).isEqualTo(trainerHash);
     }
 
     @Test

@@ -8,6 +8,7 @@
     <item view="uic_Course.list" title="msg://io.uitrainer.platform.view.course/courseListView.title" icon="BOOK"/>
     <item view="uic_Lesson.list" title="msg://io.uitrainer.platform/menu.lessons" icon="ACADEMY_CAP"/>
     <item view="uic_StudyGroup.list" title="msg://io.uitrainer.platform/menu.groups" icon="USERS"/>
+    <item view="uic_Student.list" title="msg://io.uitrainer.platform/menu.students" icon="USER"/>
     <item view="uic_SelfEnrollment.list" title="msg://io.uitrainer.platform/menu.selfEnrollments" icon="ACADEMY_CAP"/>
     <item view="uic_TrainerReport" title="msg://io.uitrainer.platform/menu.reports" icon="BAR_CHART"/>
     <menu id="administration" title="msg://io.uitrainer.platform/menu.administration" icon="COG">

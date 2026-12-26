@@ -17,8 +17,8 @@ import io.uitrainer.platform.entity.SelfEnrollment;
 import io.uitrainer.platform.entity.StepResult;
 import io.uitrainer.platform.entity.StudyGroup;
 
-/** Ученик видит только опубликованные уроки и их опубликованные версии. */
-@RowLevelRole(name = "Ученик: только опубликованное", code = StudentPublishedRole.CODE)
+/** Студент видит только опубликованные уроки и их опубликованные версии. */
+@RowLevelRole(name = "Студент: только опубликованное", code = StudentPublishedRole.CODE)
 public interface StudentPublishedRole {
     String CODE = "student-published";
 

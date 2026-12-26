@@ -195,7 +195,7 @@ class TrainerReportServiceTest {
         assertThat(bytes[2]).isEqualTo((byte) 0xBF);
         String csv = new String(bytes, StandardCharsets.UTF_8);
         assertThat(csv).startsWith("\uFEFF");
-        assertThat(csv).contains("Ученик,Логин,Статус курса,Прогресс %,Срок,Просрочен");
+        assertThat(csv).contains("Студент,Логин,Статус курса,Прогресс %,Срок,Просрочен");
         assertThat(csv).contains(": статус");
         assertThat(csv).contains("Проблемные шаги");
         assertThat(csv).contains("Доля ошибок %");

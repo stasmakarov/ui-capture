@@ -33,11 +33,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-/** Импорт учеников учебной группы из Excel (.xlsx) и CSV. */
+/** Импорт студентов учебной группы из Excel (.xlsx) и CSV. */
 @Service
 public class GroupStudentImportService {
 
-    public static final String STATUS_NEW = "Новый ученик (будет создан и добавлен в группу)";
+    public static final String STATUS_NEW = "Новый студент (будет создан и добавлен в группу)";
     public static final String STATUS_EXISTING = "Уже есть в системе (будет добавлен в группу)";
     public static final String STATUS_ALREADY_IN_GROUP = "Уже в этой группе (будет пропущен)";
 
@@ -59,7 +59,7 @@ public class GroupStudentImportService {
 
     public byte[] generateTemplateXlsx() {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Sheet sheet = workbook.createSheet("Ученики");
+            Sheet sheet = workbook.createSheet("Студенты");
             Row header = sheet.createRow(0);
             for (int i = 0; i < TEMPLATE_HEADERS.length; i++) {
                 header.createCell(i).setCellValue(TEMPLATE_HEADERS[i]);
@@ -230,7 +230,7 @@ public class GroupStudentImportService {
         User user = existing.get();
         if (!hasStudentRole(user.getUsername())) {
             return error(raw, lastName, firstName, email, phone, password,
-                    "пользователь уже есть в системе, но не является учеником");
+                    "пользователь уже есть в системе, но не является студентом");
         }
         if (alreadyInGroup(group.getId(), user.getId())) {
             return new PreviewRow(raw.line(), lastName, firstName, email, phone, password,
@@ -486,7 +486,7 @@ public class GroupStudentImportService {
                 && access.username().equals(loaded.getOwner().getUsername())) {
             return loaded;
         }
-        throw new AccessException("Импорт учеников доступен администратору и владельцу группы");
+        throw new AccessException("Импорт студентов доступен администратору и владельцу группы");
     }
 
     private boolean hasStudentRole(String username) {

@@ -9,6 +9,7 @@ import com.vaadin.flow.router.Route;
 import io.jmix.flowui.DialogWindows;
 import io.jmix.flowui.app.main.StandardMainView;
 import io.jmix.flowui.component.main.JmixListMenu;
+import io.jmix.flowui.kit.action.Action;
 import io.jmix.flowui.kit.action.ActionPerformedEvent;
 import io.jmix.flowui.view.DialogWindow;
 import io.jmix.flowui.view.Subscribe;
@@ -50,6 +51,9 @@ public class MainView extends StandardMainView {
     @ViewComponent
     private JmixListMenu menu;
 
+    @ViewComponent
+    private Action changePasswordAction;
+
     @Override
     public void beforeEnter(BeforeEnterEvent event) {
         if (MainView.class.equals(event.getNavigationTarget())) {
@@ -60,6 +64,11 @@ public class MainView extends StandardMainView {
             }
         }
         super.beforeEnter(event);
+        if (changePasswordAction != null) {
+            boolean substituted = access.isSubstituted();
+            changePasswordAction.setEnabled(!substituted);
+            changePasswordAction.setVisible(!substituted);
+        }
     }
 
     @Subscribe
@@ -70,6 +79,9 @@ public class MainView extends StandardMainView {
 
     @Subscribe("changePasswordAction")
     public void onChangePassword(ActionPerformedEvent event) {
+        if (access.isSubstituted()) {
+            return;
+        }
         DialogWindow<ChangePasswordView> dialog = dialogWindows.view(this, ChangePasswordView.class).build();
         dialog.getView().setUsername(access.authenticatedUsername());
         dialog.getView().setCurrentPasswordRequired(true);

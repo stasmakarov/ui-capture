@@ -2,6 +2,7 @@ package io.uitrainer.platform.service;
 
 import io.jmix.core.DataManager;
 import io.jmix.core.security.CurrentAuthentication;
+import io.jmix.core.usersubstitution.CurrentUserSubstitution;
 import io.uitrainer.platform.entity.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -16,19 +17,24 @@ public class UserProfileService {
     public static final int PHONE_MAX_LENGTH = 64;
 
     private final CurrentAuthentication currentAuthentication;
+    private final CurrentUserSubstitution substitution;
     private final DataManager dataManager;
     private final PasswordEncoder passwordEncoder;
 
-    public UserProfileService(CurrentAuthentication currentAuthentication, DataManager dataManager,
-                              PasswordEncoder passwordEncoder) {
+    public UserProfileService(CurrentAuthentication currentAuthentication, CurrentUserSubstitution substitution,
+                              DataManager dataManager, PasswordEncoder passwordEncoder) {
         this.currentAuthentication = currentAuthentication;
+        this.substitution = substitution;
         this.dataManager = dataManager;
         this.passwordEncoder = passwordEncoder;
     }
 
     /** Текущий пользователь из БД, включая поля профиля. */
     public User currentUser() {
-        UserDetails details = currentAuthentication.getUser();
+        UserDetails details = substitution.getEffectiveUser();
+        if (details == null) {
+            details = currentAuthentication.getUser();
+        }
         if (details == null || details.getUsername() == null || details.getUsername().isBlank()) {
             throw new AccessException("Текущий пользователь не найден");
         }
@@ -54,6 +60,9 @@ public class UserProfileService {
 
     @Transactional
     public void changePassword(String currentPassword, String newPassword, String confirmPassword) {
+        if (isSubstituted()) {
+            throw new AccessException("Смена пароля недоступна в режиме замещения");
+        }
         if (isBlank(currentPassword)) {
             throw new ValidationException("Укажите текущий пароль");
         }
@@ -73,6 +82,17 @@ public class UserProfileService {
         }
         user.setPassword(passwordEncoder.encode(newPassword));
         dataManager.unconstrained().save(user);
+    }
+
+    private boolean isSubstituted() {
+        UserDetails authenticated = substitution.getAuthenticatedUser();
+        UserDetails effective = substitution.getEffectiveUser();
+        if (authenticated == null || effective == null) {
+            return false;
+        }
+        String authenticatedName = authenticated.getUsername();
+        String effectiveName = effective.getUsername();
+        return authenticatedName != null && effectiveName != null && !authenticatedName.equals(effectiveName);
     }
 
     private static String blankToNull(String value) {

@@ -77,10 +77,15 @@ class TrainerHomeViewTest {
         assertThat(find(view, "profileEmail")).isNull();
         assertThat(find(view, "profilePhone")).isInstanceOf(TextField.class);
         assertThat(find(view, "saveProfile")).isNotNull();
-        assertThat(find(view, "currentPassword")).isNotNull();
-        assertThat(find(view, "newPassword")).isNotNull();
-        assertThat(find(view, "confirmPassword")).isNotNull();
-        assertThat(find(view, "changePassword")).isNotNull();
+        assertThat(find(view, "currentPassword")).isNull();
+        assertThat(find(view, "newPassword")).isNull();
+        assertThat(find(view, "confirmPassword")).isNull();
+        Button changePassword = (Button) find(view, "changePassword");
+        assertThat(changePassword).isNotNull();
+        assertThat(changePassword.getText()).isEqualTo("Сменить пароль");
+        assertThat(changePassword.isEnabled()).isTrue();
+        assertThat(find(view, "changePasswordHint")).isNotNull();
+        assertThat(find(view, "changePasswordHint").isVisible()).isFalse();
         assertThat(find(view, "timeZoneId")).isNull();
         assertThat(all(view, Checkbox.class).stream().map(Checkbox::getLabel).toList())
                 .doesNotContain("Активен");

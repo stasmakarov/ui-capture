@@ -99,7 +99,7 @@ public class GroupAssignmentListener {
                 .optional()
                 .isPresent();
         if (!studentRole) {
-            throw new ConflictException("В группу можно добавить только ученика");
+            throw new ConflictException("В группу можно добавить только студента");
         }
     }
 
@@ -116,7 +116,7 @@ public class GroupAssignmentListener {
         }
         if (event.getType() == EntityChangedEvent.Type.UPDATED) {
             if (event.getChanges().isChanged("course")) {
-                throw new ConflictException("Нельзя заменить ученика/курс в существующей строке — удалите и добавьте заново");
+                throw new ConflictException("Нельзя заменить студента/курс в существующей строке — удалите и добавьте заново");
             }
             if (event.getChanges().isChanged("dueDate") || event.getChanges().isChanged("courseRevision")) {
                 GroupCourse line = dataManager.unconstrained().load(event.getEntityId())
@@ -159,7 +159,7 @@ public class GroupAssignmentListener {
         }
         if (event.getType() == EntityChangedEvent.Type.UPDATED) {
             if (event.getChanges().isChanged("student")) {
-                throw new ConflictException("Нельзя заменить ученика/курс в существующей строке — удалите и добавьте заново");
+                throw new ConflictException("Нельзя заменить студента/курс в существующей строке — удалите и добавьте заново");
             }
             return;
         }
