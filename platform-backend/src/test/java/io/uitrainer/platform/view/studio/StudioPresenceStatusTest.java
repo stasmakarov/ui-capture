@@ -41,6 +41,10 @@ class StudioPresenceStatusTest {
         assertThat(StudioPresence.PROBE_JS).contains("/api/presence");
         assertThat(StudioPresence.PROBE_JS).contains("/api/health");
         assertThat(StudioPresence.PROBE_JS).contains("no-cors");
-        assertThat(StudioPresence.PROBE_JS).contains("targetAddressSpace");
+        assertThat(StudioPresence.PROBE_JS).contains("targetAddressSpace: 'loopback'");
+        assertThat(StudioPresence.PROBE_JS).doesNotContain("targetAddressSpace: 'local'");
+        assertThat(StudioPresence.PROBE_JS).contains("44731");
+        assertThat(StudioLaunch.LAUNCH_JS).contains("targetAddressSpace: 'loopback'");
+        assertThat(StudioLaunch.LAUNCH_JS).doesNotContain("targetAddressSpace: 'local'");
     }
 }

@@ -49,8 +49,6 @@
                           text="Демо: admin, reviewer, trainer, student (пароль = логин)"
                           classNames="text-secondary uic-login-demo-hint"
                           visible="false"/>
-                    <button id="openCoursesCard" classNames="uic-login-courses-card" themeNames="tertiary" visible="false"
-                            text="Открытые курсы"/>
                 </vbox>
                 <span id="loginFooter" classNames="uic-login-footer" text="© 2026 FinXXI"/>
             </vbox>

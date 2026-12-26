@@ -10,7 +10,7 @@ type LoginScreenProps = {
 
 export function LoginScreen({ error, busy, onLogin, onOpenFree, onRegister }: LoginScreenProps) {
   return (
-    <AuthLayout onOpenFree={onOpenFree}>
+    <AuthLayout>
       <div className="auth-card">
         <h1>Вход</h1>
         <p>

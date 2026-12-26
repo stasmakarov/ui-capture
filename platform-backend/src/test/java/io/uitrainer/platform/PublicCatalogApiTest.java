@@ -49,6 +49,7 @@ class PublicCatalogApiTest {
     @Test
     void listsOnlyPublicPublishedCoursesWithoutAuth() throws Exception {
         Fixture open = publishedCourse("pub-open", true, false);
+        Fixture second = publishedCourse("pub-open-2", true, false);
         Fixture closed = publishedCourse("pub-closed", false, false);
         Fixture draft = draftCourse("pub-draft", true);
         Fixture sensitive = publishedCourse("pub-secret", true, true);
@@ -56,11 +57,40 @@ class PublicCatalogApiTest {
         mvc.perform(get("/api/v1/public/courses"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].courseId", hasItem(open.course.getId().toString())))
+                .andExpect(jsonPath("$[*].courseId", hasItem(second.course.getId().toString())))
+                .andExpect(jsonPath("$[*].courseId", hasItem(sensitive.course.getId().toString())))
                 .andExpect(jsonPath("$[*].courseId", not(hasItem(closed.course.getId().toString()))))
                 .andExpect(jsonPath("$[*].courseId", not(hasItem(draft.course.getId().toString()))))
-                .andExpect(jsonPath("$[*].courseId", not(hasItem(sensitive.course.getId().toString()))))
                 .andExpect(jsonPath("$[*].owner").doesNotExist())
                 .andExpect(jsonPath("$[*].email").doesNotExist());
+    }
+
+    @Test
+    void publicCourseShowsOnlyPublishedLessonsWhenDraftsRemain() throws Exception {
+        Course course = course("pub-mixed", true, false, true);
+        UUID publishedId = auth.withUser("trainer", () -> {
+            UUID created = importService.importPackage(
+                    TestPackages.validZip(TestPackages.uniqueId("pub-mixed-a"), "pub-mixed-a"),
+                    course.getId(), "test").lesson().getId();
+            lifecycle.transition(created, LessonStatus.PUBLISHED, null);
+            return created;
+        });
+        UUID draftId = auth.withUser("trainer", () -> importService.importPackage(
+                TestPackages.validZip(TestPackages.uniqueId("pub-mixed-b"), "pub-mixed-b"),
+                course.getId(), "test").lesson().getId());
+
+        mvc.perform(get("/api/v1/public/courses"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].courseId", hasItem(course.getId().toString())));
+        mvc.perform(get("/api/v1/public/courses/" + course.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalLessons").value(1))
+                .andExpect(jsonPath("$.lessons[0].lessonId").value(publishedId.toString()))
+                .andExpect(jsonPath("$.lessons.length()").value(1));
+        mvc.perform(get("/api/v1/public/lessons/" + publishedId))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/public/lessons/" + draftId))
+                .andExpect(status().isNotFound());
     }
 
     @Test
