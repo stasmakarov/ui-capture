@@ -43,7 +43,7 @@
         <action id="saveCloseAction" type="detail_saveClose"/>
         <action id="closeAction" type="detail_close"/>
     </actions>
-    <layout>
+    <layout classNames="uic-detail-shell" height="100%">
         <formLayout id="form" dataContainer="groupCourseDc">
             <entityComboBox id="courseField" property="course" itemsContainer="ownerCoursesDc"/>
             <entityComboBox id="courseRevisionField" property="courseRevision" itemsContainer="publishedRevisionsDc"/>
@@ -51,17 +51,17 @@
             <datePicker id="dueDateField" property="dueDate"/>
             <textField id="passScoreOverrideField" property="passScoreOverride"/>
         </formLayout>
-        <hbox id="detailActions">
-            <button id="reportButton" text="msg://openReport"/>
-            <button id="migrateRevisionButton" text="Перевести на новую редакцию…"/>
-            <button id="saveAndCloseButton" action="saveCloseAction"/>
-            <button id="closeButton" action="closeAction"/>
-        </hbox>
         <h4 text="История миграций редакции"/>
         <dataGrid id="migrationsDataGrid" dataContainer="migrationsDc" width="100%" minHeight="8em">
             <columns>
                 <column property="migratedBy"/>
             </columns>
         </dataGrid>
+        <hbox id="detailActions" classNames="uic-detail-footer">
+            <button id="reportButton" text="msg://openReport"/>
+            <button id="migrateRevisionButton" text="Перевести на новую редакцию…"/>
+            <button id="saveAndCloseButton" action="saveCloseAction"/>
+            <button id="closeButton" action="closeAction"/>
+        </hbox>
     </layout>
 </view>
