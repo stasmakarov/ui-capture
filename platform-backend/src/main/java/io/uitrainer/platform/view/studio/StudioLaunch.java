@@ -61,17 +61,36 @@ public class StudioLaunch {
                 if (frame) frame.remove();
               };
               const studioUp = async () => {
-                const hosts = [studio];
-                if (studio.indexOf('127.0.0.1') >= 0) hosts.push(studio.replace('127.0.0.1', 'localhost'));
+                const hosts = [];
+                const addHost = (value) => {
+                  if (value && hosts.indexOf(value) < 0) hosts.push(value);
+                  if (value && value.indexOf('127.0.0.1') >= 0) {
+                    const local = value.replace('127.0.0.1', 'localhost');
+                    if (hosts.indexOf(local) < 0) hosts.push(local);
+                  }
+                };
+                addHost(studio);
+                try {
+                  const parsed = new URL(studio);
+                  if (parsed.port && parsed.port !== '44731') {
+                    addHost(parsed.protocol + '//' + parsed.hostname + ':44731');
+                  }
+                } catch (e) {}
+                const localFetch = async (url, mode) => {
+                  const opts = { mode: mode, cache: 'no-store' };
+                  try {
+                    return await fetch(url, Object.assign({}, opts, { targetAddressSpace: 'loopback' }));
+                  } catch (e) {
+                    return await fetch(url, opts);
+                  }
+                };
                 for (const host of hosts) {
                   try {
-                    const opts = { mode: 'no-cors', cache: 'no-store' };
-                    try { opts.targetAddressSpace = 'local'; } catch (e) {}
-                    await fetch(host + '/api/health', opts);
+                    await localFetch(host + '/api/health', 'no-cors');
                     return host;
                   } catch (e) {}
                   try {
-                    await fetch(host + '/api/presence', { cache: 'no-store' });
+                    await localFetch(host + '/api/presence', 'cors');
                     return host;
                   } catch (e) {}
                 }

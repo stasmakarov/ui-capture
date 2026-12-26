@@ -70,7 +70,6 @@ public class StudyGroupListView extends StandardListView<StudyGroup> {
 
     @Subscribe
     public void onInit(InitEvent event) {
-        groupsDl.setParameter("closed", GroupStatus.CLOSED.getId());
         boolean editor = access.isTrainer() || access.isAdmin();
         createButton.setVisible(editor);
         Action create = groupsDataGrid.getAction("createAction");
@@ -119,7 +118,7 @@ public class StudyGroupListView extends StandardListView<StudyGroup> {
         StringBuilder jpql = new StringBuilder("select e from uic_StudyGroup e where 1=1");
         boolean hideClosed = !Boolean.TRUE.equals(includeClosedField.getValue());
         if (hideClosed) {
-            jpql.append(" and e.status <> :closed");
+            jpql.append(" and e.status <> '").append(GroupStatus.CLOSED.getId()).append("'");
         }
         String name = nameField.getTypedValue();
         if (name == null || name.isBlank()) {
@@ -135,11 +134,7 @@ public class StudyGroupListView extends StandardListView<StudyGroup> {
         }
         jpql.append(" order by e.name");
         groupsDl.setQuery(jpql.toString());
-        if (hideClosed) {
-            groupsDl.setParameter("closed", GroupStatus.CLOSED.getId());
-        } else {
-            groupsDl.removeParameter("closed");
-        }
+        groupsDl.removeParameter("closed");
         if (hasName) {
             groupsDl.setParameter("name", "%" + name.trim().toLowerCase() + "%");
         } else {

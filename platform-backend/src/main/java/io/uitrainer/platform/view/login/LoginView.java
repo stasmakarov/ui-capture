@@ -59,8 +59,6 @@ public class LoginView extends StandardView implements LocaleChangeObserver {
     private Span loginArtLogo;
     @ViewComponent
     private Button openCoursesLink;
-    @ViewComponent
-    private Button openCoursesCard;
     @Value("${ui.login.defaultUsername:}")
     private String defaultUsername;
     @Value("${ui.login.defaultPassword:}")
@@ -118,13 +116,11 @@ public class LoginView extends StandardView implements LocaleChangeObserver {
         String portal = MainView.normalizedUrl(portalUrl);
         boolean visible = portal != null;
         openCoursesLink.setVisible(visible);
-        openCoursesCard.setVisible(visible);
         if (!visible) {
             return;
         }
         String href = portal + "/free";
         openCoursesLink.addClickListener(e -> openExternal(href));
-        openCoursesCard.addClickListener(e -> openExternal(href));
     }
 
     private static void openExternal(String href) {
