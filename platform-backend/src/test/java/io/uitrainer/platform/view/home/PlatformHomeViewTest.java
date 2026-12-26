@@ -35,10 +35,13 @@ class PlatformHomeViewTest {
     ViewNavigators viewNavigators;
     @Autowired
     DemoDataInitializer demoData;
+    @Autowired
+    io.jmix.core.DataManager dataManager;
 
     @BeforeEach
     void users() {
         demoData.init();
+        unblock("trainer2");
     }
 
     @Test
@@ -49,7 +52,7 @@ class PlatformHomeViewTest {
         assertThat(all(view, H2.class).stream().map(H2::getText).toList()).contains("Платформа");
 
         TabSheet tabs = all(view, TabSheet.class).get(0);
-        assertThat(tabLabels(tabs)).containsExactly("Преподаватели", "Студенты", "Студия");
+        assertThat(tabLabels(tabs)).containsExactly("Преподаватели", "Студия");
 
         @SuppressWarnings("unchecked")
         Grid<StaffList.StaffRow> staffGrid = (Grid<StaffList.StaffRow>) find(view, "staffGrid");
@@ -80,30 +83,8 @@ class PlatformHomeViewTest {
         assertThat(staffGrid.getListDataView().getItems().toList())
                 .allMatch(row -> !row.role().contains("Директор"));
 
-        tabs.setSelectedIndex(1);
-        @SuppressWarnings("unchecked")
-        Grid<StudentList.StudentRow> studentsGrid = (Grid<StudentList.StudentRow>) find(view, "studentsGrid");
-        assertThat(studentsGrid).isNotNull();
-        assertThat(studentsGrid.getColumns()).hasSize(4);
-        assertThat(studentsGrid.getListDataView().getItems().toList())
-                .isNotEmpty()
-                .allMatch(row -> row.name() != null && !row.name().contains(row.username()));
-
-        Button createStudent = (Button) find(view, "createStudent");
-        Button openStudent = (Button) find(view, "openStudentCard");
-        Button toggleStudent = (Button) find(view, "toggleStudentActive");
-        assertThat(createStudent.getText()).isEqualTo("Создать");
-        assertThat(openStudent.isEnabled()).isFalse();
-        assertThat(toggleStudent.isEnabled()).isFalse();
-
-        StudentList.StudentRow student = studentsGrid.getListDataView().getItems()
-                .filter(row -> "student".equals(row.username()))
-                .findFirst()
-                .orElseThrow();
-        studentsGrid.select(student);
-        assertThat(openStudent.isEnabled()).isTrue();
-        assertThat(toggleStudent.isEnabled()).isTrue();
-        assertThat(student.name()).isEqualTo("Ученик Сидоров");
+        assertThat(find(view, "studentsGrid")).isNull();
+        assertThat(find(view, "createStudent")).isNull();
 
         tabs.setSelectedIndex(0);
         StaffList.StaffRow blocked = staffGrid.getListDataView().getItems()
@@ -115,6 +96,16 @@ class PlatformHomeViewTest {
         assertThat(staffGrid.asSingleSelect().getValue()).isNotNull();
         assertThat(staffGrid.asSingleSelect().getValue().username()).isEqualTo("trainer2");
         assertThat(toggleStaff.getText()).isEqualTo("Разблокировать");
+        unblock("trainer2");
+    }
+
+    private void unblock(String username) {
+        var user = dataManager.unconstrained().load(io.uitrainer.platform.entity.User.class)
+                .query("select u from User u where u.username = :u")
+                .parameter("u", username)
+                .one();
+        user.setActive(true);
+        dataManager.unconstrained().save(user);
     }
 
     private static List<String> tabLabels(TabSheet tabs) {

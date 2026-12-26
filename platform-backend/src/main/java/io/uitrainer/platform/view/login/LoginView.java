@@ -85,7 +85,7 @@ public class LoginView extends StandardView implements LocaleChangeObserver {
         try {
             loginViewSupport.authenticate(AuthDetails.of(event.getUsername(), event.getPassword())
                     .withLocale(Locale.forLanguageTag("ru"))
-                    .withRememberMe(login.isRememberMe()));
+                    .withRememberMe(false));
         } catch (final BadCredentialsException | DisabledException | LockedException | AccessDeniedException e) {
             event.getSource().setError(true);
         }
@@ -101,7 +101,6 @@ public class LoginView extends StandardView implements LocaleChangeObserver {
         form.setPassword(messageBundle.getMessage("loginForm.password"));
         form.setSubmit(messageBundle.getMessage("loginForm.submit"));
         form.setForgotPassword(messageBundle.getMessage("loginForm.forgotPassword"));
-        form.setRememberMe(messageBundle.getMessage("loginForm.rememberMe"));
         loginI18n.setForm(form);
         final LoginI18n.ErrorMessage errorMessage = new LoginI18n.ErrorMessage();
         errorMessage.setTitle(messageBundle.getMessage("loginForm.errorTitle"));
@@ -110,6 +109,7 @@ public class LoginView extends StandardView implements LocaleChangeObserver {
         errorMessage.setPassword(messageBundle.getMessage("loginForm.errorPassword"));
         loginI18n.setErrorMessage(errorMessage);
         login.setI18n(loginI18n);
+        login.setRememberMeVisible(false);
     }
 
     private void configureOpenCourses() {

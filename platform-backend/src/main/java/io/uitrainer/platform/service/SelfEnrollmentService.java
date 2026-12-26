@@ -121,7 +121,7 @@ public class SelfEnrollmentService {
     @Transactional
     public EnrollResult enroll(User student, UUID courseId) {
         if (student == null || student.getId() == null) {
-            throw new ValidationException("Не задан ученик");
+            throw new ValidationException("Не задан студент");
         }
         Course course = requireOpenCourse(courseId);
         SelfEnrollment existing = find(student, course.getId());

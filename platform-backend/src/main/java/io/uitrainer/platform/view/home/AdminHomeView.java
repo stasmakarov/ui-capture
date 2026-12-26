@@ -46,7 +46,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Платформа: преподаватели, студенты, студия. */
+/** Платформа: преподаватели и студия. */
 @Route(value = "cabinet/admin", layout = MainView.class)
 @ViewController(id = PlatformViews.ADMIN_HOME)
 public class AdminHomeView extends StandardView implements BeforeEnterObserver {
@@ -69,10 +69,8 @@ public class AdminHomeView extends StandardView implements BeforeEnterObserver {
 
     private TabSheet tabs;
     private Tab teachersTab;
-    private Tab studentsTab;
     private Tab studioTab;
     private StaffList staff;
-    private StudentList students;
     private boolean applyingTab;
     private String pendingTab = "teachers";
 
@@ -112,13 +110,10 @@ public class AdminHomeView extends StandardView implements BeforeEnterObserver {
 
         staff = new StaffList(dataManager, provisioning, access, viewNavigators, this);
         staff.reload();
-        students = new StudentList(dataManager, provisioning, access, viewNavigators, this);
-        students.reload();
 
         tabs = new TabSheet();
         tabs.setWidthFull();
         teachersTab = tabs.add("Преподаватели", staff);
-        studentsTab = tabs.add("Студенты", students);
         studioTab = tabs.add("Студия", studioPane());
         tabs.addSelectedChangeListener(e -> {
             if (applyingTab) {
@@ -137,7 +132,6 @@ public class AdminHomeView extends StandardView implements BeforeEnterObserver {
         applyingTab = true;
         try {
             Tab tab = switch (key) {
-                case "students" -> studentsTab;
                 case "studio" -> studioTab;
                 default -> teachersTab;
             };
@@ -148,9 +142,6 @@ public class AdminHomeView extends StandardView implements BeforeEnterObserver {
     }
 
     private String keyOf(Tab tab) {
-        if (tab == studentsTab) {
-            return "students";
-        }
         if (tab == studioTab) {
             return "studio";
         }

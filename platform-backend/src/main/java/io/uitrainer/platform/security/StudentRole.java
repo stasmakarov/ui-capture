@@ -9,8 +9,8 @@ import io.jmix.security.role.annotation.ResourceRole;
 import io.jmix.securityflowui.role.annotation.MenuPolicy;
 import io.jmix.securityflowui.role.annotation.ViewPolicy;
 
-/** Ученик: пока нет портала — только опубликованные уроки, без черновиков и проверки. */
-@ResourceRole(name = "Ученик", code = StudentRole.CODE)
+/** Студент: пока нет портала — только опубликованные уроки, без черновиков и проверки. */
+@ResourceRole(name = "Студент", code = StudentRole.CODE)
 public interface StudentRole {
     String CODE = "student";
 

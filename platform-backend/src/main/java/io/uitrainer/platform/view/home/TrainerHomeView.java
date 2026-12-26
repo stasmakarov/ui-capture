@@ -94,9 +94,8 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
     private TextField firstNameField;
     private TextField lastNameField;
     private TextField phoneField;
-    private PasswordField currentPasswordField;
-    private PasswordField newPasswordField;
-    private PasswordField confirmPasswordField;
+    private Button changePasswordButton;
+    private Span passwordHint;
     private Map<UUID, String> courseRoles = Map.of();
 
     public TrainerHomeView() {
@@ -222,24 +221,65 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
         save.setId("saveProfile");
         save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
 
-        H3 passwordTitle = new H3("Сменить пароль");
-        passwordTitle.getStyle().set("margin", "0.75em 0 0");
-        currentPasswordField = new PasswordField("Текущий пароль");
-        currentPasswordField.setId("currentPassword");
-        currentPasswordField.setWidth("24em");
-        newPasswordField = new PasswordField("Новый пароль");
-        newPasswordField.setId("newPassword");
-        newPasswordField.setWidth("24em");
-        confirmPasswordField = new PasswordField("Повторите новый пароль");
-        confirmPasswordField.setId("confirmPassword");
-        confirmPasswordField.setWidth("24em");
-        Button changePassword = new Button("Сменить пароль", e -> changePassword());
-        changePassword.setId("changePassword");
+        changePasswordButton = new Button("Сменить пароль", e -> openPasswordDialog());
+        changePasswordButton.setId("changePassword");
+        passwordHint = new Span("Смена пароля недоступна в режиме замещения");
+        passwordHint.setId("changePasswordHint");
+        passwordHint.getStyle().set("color", "var(--lumo-secondary-text-color)");
+        refreshPasswordControls();
 
         box.add(usernameField, lastNameField, firstNameField, phoneField, save,
-                passwordTitle, currentPasswordField, newPasswordField, confirmPasswordField, changePassword);
+                changePasswordButton, passwordHint);
         fillProfile();
         return box;
+    }
+
+    private void refreshPasswordControls() {
+        if (changePasswordButton == null) {
+            return;
+        }
+        boolean substituted = access.isSubstituted();
+        changePasswordButton.setEnabled(!substituted);
+        changePasswordButton.setVisible(true);
+        passwordHint.setVisible(substituted);
+    }
+
+    private void openPasswordDialog() {
+        if (access.isSubstituted()) {
+            notifyError("Смена пароля недоступна в режиме замещения");
+            return;
+        }
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle("Сменить пароль");
+        dialog.setWidth("28em");
+        PasswordField currentPasswordField = new PasswordField("Текущий пароль");
+        currentPasswordField.setId("currentPassword");
+        currentPasswordField.setWidthFull();
+        PasswordField newPasswordField = new PasswordField("Новый пароль");
+        newPasswordField.setId("newPassword");
+        newPasswordField.setWidthFull();
+        PasswordField confirmPasswordField = new PasswordField("Повторите новый пароль");
+        confirmPasswordField.setId("confirmPassword");
+        confirmPasswordField.setWidthFull();
+        VerticalLayout fields = new VerticalLayout(currentPasswordField, newPasswordField, confirmPasswordField);
+        fields.setPadding(false);
+        fields.setSpacing(true);
+        dialog.add(fields);
+        Button cancel = new Button("Отмена", e -> dialog.close());
+        Button confirm = new Button("Сменить пароль", e -> {
+            try {
+                profiles.changePassword(currentPasswordField.getValue(), newPasswordField.getValue(),
+                        confirmPasswordField.getValue());
+                dialog.close();
+                notifySuccess("Пароль изменен");
+            } catch (ValidationException | AccessException ex) {
+                notifyError(ex.getMessage());
+            }
+        });
+        confirm.setId("confirmChangePassword");
+        confirm.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        dialog.getFooter().add(cancel, confirm);
+        dialog.open();
     }
 
     private void fillProfile() {
@@ -251,6 +291,7 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
         firstNameField.setValue(nullToEmpty(user.getFirstName()));
         lastNameField.setValue(nullToEmpty(user.getLastName()));
         phoneField.setValue(nullToEmpty(user.getPhone()));
+        refreshPasswordControls();
     }
 
     private void saveProfile() {
@@ -258,19 +299,6 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
             profiles.updateProfile(firstNameField.getValue(), lastNameField.getValue(), phoneField.getValue());
             fillProfile();
             notifySuccess("Профиль сохранён");
-        } catch (ValidationException | AccessException ex) {
-            notifyError(ex.getMessage());
-        }
-    }
-
-    private void changePassword() {
-        try {
-            profiles.changePassword(currentPasswordField.getValue(), newPasswordField.getValue(),
-                    confirmPasswordField.getValue());
-            currentPasswordField.clear();
-            newPasswordField.clear();
-            confirmPasswordField.clear();
-            notifySuccess("Пароль изменён");
         } catch (ValidationException | AccessException ex) {
             notifyError(ex.getMessage());
         }
@@ -340,7 +368,7 @@ public class TrainerHomeView extends StandardView implements BeforeEnterObserver
         groups.setMinHeight("12em");
         groups.addColumn(row -> row.group().getName()).setHeader("Группа").setFlexGrow(2);
         groups.addComponentColumn(row -> StatusBadges.groupBadge(row.group().getStatus())).setHeader("Статус").setFlexGrow(1);
-        groups.addColumn(GroupProgressService.GroupSummary::members).setHeader("Ученики").setWidth("8em").setFlexGrow(0);
+        groups.addColumn(GroupProgressService.GroupSummary::members).setHeader("Студенты").setWidth("9em").setFlexGrow(0);
         groups.addColumn(GroupProgressService.GroupSummary::progressLabel).setHeader("Прогресс").setFlexGrow(1);
         groups.addItemClickListener(e -> viewNavigators.detailView(this, StudyGroup.class)
                 .editEntity(e.getItem().group())

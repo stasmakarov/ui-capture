@@ -22,7 +22,7 @@ import java.io.ByteArrayInputStream;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Диалог импорта учеников группы из Excel или CSV. */
+/** Диалог импорта студентов группы из Excel или CSV. */
 public final class GroupStudentImportDialog {
 
     private GroupStudentImportDialog() {
@@ -123,8 +123,8 @@ public final class GroupStudentImportDialog {
                         + ". Добавлено существующих: " + result.existingAdded()
                         + ". Пропущено: " + result.skipped() + "."));
                 if (!result.createdCredentials().isEmpty()) {
-                    Paragraph warning = new Paragraph("Пароли новых учеников доступны только сейчас. "
-                            + "Скачайте файл и передайте логины ученикам.");
+                    Paragraph warning = new Paragraph("Пароли новых студентов доступны только сейчас. "
+                            + "Скачайте файл и передайте логины студентам.");
                     warning.getStyle().set("color", "var(--lumo-error-text-color)");
                     StreamResource credentials = xlsxResource("ucheniki-loginy.xlsx",
                             imports.generateCredentialsXlsx(result.createdCredentials()));

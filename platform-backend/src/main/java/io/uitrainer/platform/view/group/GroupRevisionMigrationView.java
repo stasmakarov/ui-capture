@@ -99,7 +99,7 @@ public class GroupRevisionMigrationView extends StandardView implements BeforeEn
         H2 title = new H2("Перевод группы на новую редакцию");
         title.getStyle().set("margin", "0");
         Span lead = new Span("Сравните текущий состав с опубликованной редакцией, выберите зачёт или пересдачу "
-                + "по обновлённым урокам и при необходимости задайте исключения для отдельных учеников.");
+                + "по обновленным урокам и при необходимости задайте исключения для отдельных студентов.");
         lead.getStyle().set("color", "var(--lumo-secondary-text-color)");
 
         currentRevisionLabel.getStyle().set("font-weight", "600");
@@ -109,7 +109,7 @@ public class GroupRevisionMigrationView extends StandardView implements BeforeEn
 
         H3 step1 = new H3("1. Выбор редакции");
         H3 step2 = new H3("2. Решения по урокам");
-        H3 step3 = new H3("3. Исключения по ученикам");
+        H3 step3 = new H3("3. Исключения по студентам");
 
         lessonGrid.addColumn(LessonRow::orderLabel).setHeader("№").setAutoWidth(true);
         lessonGrid.addColumn(LessonRow::title).setHeader("Урок").setFlexGrow(1);
@@ -124,7 +124,7 @@ public class GroupRevisionMigrationView extends StandardView implements BeforeEn
         updatedLessonField.setItemLabelGenerator(LessonRow::title);
         updatedLessonField.addValueChangeListener(e -> refreshStudentGrid());
 
-        studentGrid.addColumn(StudentRow::displayName).setHeader("Ученик").setFlexGrow(1);
+        studentGrid.addColumn(StudentRow::displayName).setHeader("Студент").setFlexGrow(1);
         studentGrid.addColumn(StudentRow::username).setHeader("Логин").setAutoWidth(true);
         studentGrid.addColumn(row -> row.score() == null ? "—" : row.score() + "%").setHeader("Балл").setAutoWidth(true);
         studentGrid.addComponentColumn(this::overrideField).setHeader("Решение").setAutoWidth(true);

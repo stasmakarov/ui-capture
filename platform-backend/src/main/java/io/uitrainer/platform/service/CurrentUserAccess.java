@@ -32,6 +32,13 @@ public class CurrentUserAccess {
         return substitution.getAuthenticatedUser().getUsername();
     }
 
+    /** Админ действует от имени другого пользователя. */
+    public boolean isSubstituted() {
+        String authenticated = authenticatedUsername();
+        String effective = username();
+        return authenticated != null && effective != null && !authenticated.equals(effective);
+    }
+
     public boolean hasRole(String code) {
         for (GrantedAuthority authority : currentAuthentication.getAuthentication().getAuthorities()) {
             String name = authority.getAuthority();

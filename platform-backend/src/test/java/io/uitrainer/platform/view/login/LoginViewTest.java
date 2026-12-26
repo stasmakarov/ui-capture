@@ -24,6 +24,14 @@ class LoginViewTest {
     }
 
     @Test
+    void rememberMeCheckboxIsRemoved() throws Exception {
+        Element form = loginFormElement();
+        assertThat(form.getAttribute("rememberMeVisible")).isEqualTo("false");
+        assertThat(loginViewXml()).doesNotContain("rememberMe=");
+        assertThat(loginViewXml()).doesNotContain("Запомнить меня");
+    }
+
+    @Test
     void demoHintIsHiddenUntilDevProfileShowsIt() throws Exception {
         Element hint = demoHintElement();
         assertThat(hint.getAttribute("visible")).isEqualTo("false");
@@ -64,5 +72,26 @@ class LoginViewTest {
             }
         }
         throw new AssertionError("span#demoHint not found");
+    }
+
+    private static Element loginFormElement() throws Exception {
+        try (InputStream in = LoginViewTest.class.getResourceAsStream(
+                "/io/uitrainer/platform/view/login/login-view.xml")) {
+            assertThat(in).isNotNull();
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(false);
+            Document document = factory.newDocumentBuilder().parse(in);
+            NodeList forms = document.getElementsByTagName("loginForm");
+            assertThat(forms.getLength()).isEqualTo(1);
+            return (Element) forms.item(0);
+        }
+    }
+
+    private static String loginViewXml() throws Exception {
+        try (InputStream in = LoginViewTest.class.getResourceAsStream(
+                "/io/uitrainer/platform/view/login/login-view.xml")) {
+            assertThat(in).isNotNull();
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
     }
 }

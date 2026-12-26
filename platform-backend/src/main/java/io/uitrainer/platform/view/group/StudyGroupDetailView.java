@@ -311,4 +311,12 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
                 .fetchPlan(fp -> fp.add("username").add("firstName").add("lastName"))
                 .one();
     }
+
+    DataGrid<GroupMember> membersGrid() {
+        return membersDataGrid;
+    }
+
+    DataGrid<GroupCourse> coursesGrid() {
+        return coursesDataGrid;
+    }
 }

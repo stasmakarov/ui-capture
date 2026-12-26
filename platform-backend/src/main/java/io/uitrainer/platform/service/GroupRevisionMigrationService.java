@@ -677,7 +677,7 @@ public class GroupRevisionMigrationService {
             return "Зачётов: " + creditCount
                     + " · пересдач: " + retakeCount
                     + " · новых уроков: " + addedLessons.size()
-                    + " · учеников: " + studentCount;
+                    + " · студентов: " + studentCount;
         }
     }
 }

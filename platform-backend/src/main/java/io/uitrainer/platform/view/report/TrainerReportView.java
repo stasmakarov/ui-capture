@@ -39,7 +39,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-/** Отчёт преподавателя: матрица ученик × урок и проблемные шаги. */
+/** Отчёт преподавателя: матрица студент × урок и проблемные шаги. */
 @Route(value = "reports", layout = MainView.class)
 @ViewController(id = PlatformViews.TRAINER_REPORT)
 public class TrainerReportView extends StandardView implements BeforeEnterObserver, AfterNavigationObserver {
@@ -88,7 +88,7 @@ public class TrainerReportView extends StandardView implements BeforeEnterObserv
     public void onInit(InitEvent event) {
         H2 title = new H2("Отчёт по группе");
         title.getStyle().set("margin", "0");
-        Span lead = new Span("Матрица прохождения уроков и проблемные шаги. Введённые учениками значения не хранятся.");
+        Span lead = new Span("Матрица прохождения уроков и проблемные шаги. Введенные студентами значения не хранятся.");
         lead.getStyle().set("color", "var(--lumo-secondary-text-color)");
 
         groupField.setId("reportGroup");
@@ -247,7 +247,7 @@ public class TrainerReportView extends StandardView implements BeforeEnterObserv
 
     private void render(TrainerReportService.CourseReport report) {
         kpis.removeAll();
-        kpis.add(kpi("Ученики", Integer.toString(report.kpis().totalStudents())));
+        kpis.add(kpi("Студенты", Integer.toString(report.kpis().totalStudents())));
         kpis.add(kpi("Пройден", Integer.toString(report.kpis().completedCount())));
         kpis.add(kpi("Просрочен", Integer.toString(report.kpis().overdueCount())));
         kpis.add(kpi("Средний прогресс", formatRate(report.kpis().averageCompletionPercent())));
@@ -257,7 +257,7 @@ public class TrainerReportView extends StandardView implements BeforeEnterObserv
         matrix.setId("reportMatrix");
         matrix.setWidthFull();
         matrix.setMinHeight("16em");
-        matrix.addColumn(TrainerReportService.StudentRow::displayName).setHeader("Ученик").setFlexGrow(2).setFrozen(true);
+        matrix.addColumn(TrainerReportService.StudentRow::displayName).setHeader("Студент").setFlexGrow(2).setFrozen(true);
         matrix.addColumn(row -> TrainerReportService.courseStatusLabel(row.courseStatus()))
                 .setHeader("Статус").setFlexGrow(1);
         matrix.addColumn(row -> row.progressPercent() + "%").setHeader("Прогресс").setWidth("8em").setFlexGrow(0);

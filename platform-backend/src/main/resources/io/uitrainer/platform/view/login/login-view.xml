@@ -32,12 +32,11 @@
                 </hbox>
                 <vbox id="loginFormWrap" classNames="uic-login-form-wrap" padding="false" spacing="false">
                     <loginForm id="login"
-                               rememberMeVisible="true"
+                               rememberMeVisible="false"
                                forgotPasswordButtonVisible="false">
                         <form title="msg://loginForm.headerTitle"
                               username="msg://loginForm.username"
                               password="msg://loginForm.password"
-                              rememberMe="msg://loginForm.rememberMe"
                               submit="msg://loginForm.submit"
                               forgotPassword="msg://loginForm.forgotPassword"/>
                         <errorMessage title="msg://loginForm.errorTitle"

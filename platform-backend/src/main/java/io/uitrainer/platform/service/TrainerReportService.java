@@ -174,7 +174,7 @@ public class TrainerReportService {
     public String csv(CourseReport report) {
         StringBuilder out = new StringBuilder();
         List<String> headers = new ArrayList<>(List.of(
-                "Ученик", "Логин", "Статус курса", "Прогресс %", "Срок", "Просрочен"));
+                "Студент", "Логин", "Статус курса", "Прогресс %", "Срок", "Просрочен"));
         for (LessonColumn lesson : report.lessons()) {
             String title = lesson.title();
             headers.add(title + ": статус");

@@ -23,6 +23,7 @@ public interface AdminRole {
             PlatformViews.COURSE_LIST,
             PlatformViews.LESSON_LIST,
             PlatformViews.GROUP_LIST,
+            PlatformViews.STUDENT_LIST,
             PlatformViews.SELF_ENROLLMENTS,
             PlatformViews.TRAINER_REPORT,
             PlatformViews.STUDIO_TOKENS,
