@@ -25,8 +25,9 @@ import { SENSITIVE_EXPORT_WARNING, needsSensitiveExportWarning } from './videoSt
 import { SplitLessonDialog } from './SplitLessonDialog.tsx'
 import { StepEditor } from './StepEditor.tsx'
 import { parseCreateMode } from './createMode.ts'
-import { newLessonFieldHints, newLessonMissingFields } from './newLessonForm.ts'
-import { PLATFORM_DISCONNECTED_POLL_MS, shouldPollPlatformWhileDisconnected } from './platformRefresh.ts'
+import { newLessonFieldHints, newLessonMissingFields, shouldValidateStartUrl } from './newLessonForm.ts'
+import { platformPollIntervalMs } from './platformRefresh.ts'
+import { MIC_KEY, MIC_READY, readMicMuted, shouldActivateMic, writeMicMuted } from './micCapture.ts'
 import { studioFetch } from './studioApi.ts'
 import { BrandLogo } from './BrandLogo.tsx'
 import './studio.css'
@@ -51,7 +52,6 @@ type CatalogItem = {
 type PrivacyAction =
   | { kind: 'publish'; id: string }
   | { kind: 'package'; id: string }
-  | { kind: 'trainer'; ids: string[] }
 type AnonymizeGuard = PrivacyAction
 type InterruptedCapture = { id: string; title: string; screens: number; steps: number; capturedAt: string; url: string }
 type TranscribeStatus = 'queued' | 'running' | 'done' | 'skipped' | 'error'
@@ -85,8 +85,6 @@ function ruCount(count: number, one: string, few: string, many: string): string 
   return `${count} ${many}`
 }
 
-const MIC_KEY = 'uitrainer-mic'
-const MIC_READY = 'uitrainer-mic-ready'
 const GOST_HINT = 'Для порталов с сертификатами ГОСТ и электронной подписью выберите Chromium-Gost или Яндекс Браузер.'
 
 export function StudioApp() {
@@ -108,6 +106,7 @@ export function StudioApp() {
   const [anonymizedBanner, setAnonymizedBanner] = useState<string | null>(null)
   const [publishing, setPublishing] = useState<string | null>(null)
   const [draft, setDraft] = useState<{ lessonName: string; url: string; mode: CaptureMode }>({ lessonName: '', url: '', mode: 'auto' })
+  const [muteMic, setMuteMic] = useState(() => readMicMuted())
   const [recordingWait, setRecordingWait] = useState(true)
   const [recordingKey, setRecordingKey] = useState(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -146,8 +145,13 @@ export function StudioApp() {
   const desktop = window.uitrainerDesktop
 
   async function reloadPlatform() {
-    const response = await fetch('/api/platform')
-    setPlatform(await response.json() as PlatformState)
+    try {
+      const response = await fetch('/api/platform')
+      if (!response.ok) return
+      setPlatform(await response.json() as PlatformState)
+    } catch {
+      /* бейдж обновится при следующем опросе */
+    }
   }
 
   async function reload() {
@@ -299,15 +303,6 @@ export function StudioApp() {
     continueAfterAnonymizeGuard({ kind: 'package', id })
   }
 
-  function requestTrainerExport() {
-    const ids = selected.length ? selected : catalog.map((item) => item.id)
-    if (pendingAnonymizeIds(ids, lessonAnonymizationStatus).length > 0) {
-      setAnonymizeGuard({ kind: 'trainer', ids })
-      return
-    }
-    continueAfterAnonymizeGuard({ kind: 'trainer', ids })
-  }
-
   function continueAfterAnonymizeGuard(action: PrivacyAction, skipScreenshotPrivacy = false) {
     if (action.kind === 'publish') {
       if (!skipScreenshotPrivacy && isScreenshotCatalogItem(action.id)) {
@@ -317,57 +312,33 @@ export function StudioApp() {
       continuePublish(action.id)
       return
     }
-    if (action.kind === 'package') {
-      if (!skipScreenshotPrivacy && isScreenshotCatalogItem(action.id)) {
-        setPrivacyConfirm(action)
-        return
-      }
-      window.location.href = `/api/lessons/${action.id}/package`
-      return
-    }
-    if (!skipScreenshotPrivacy && action.ids.some((id) => isScreenshotCatalogItem(id))) {
+    if (!skipScreenshotPrivacy && isScreenshotCatalogItem(action.id)) {
       setPrivacyConfirm(action)
       return
     }
-    void downloadTrainer(action.ids)
+    window.location.href = `/api/lessons/${action.id}/package`
   }
 
   function proceedAnonymizeGuard(action: AnonymizeGuard) {
     setAnonymizeGuard(null)
-    const ids = action.kind === 'trainer' ? action.ids : [action.id]
-    continueAfterAnonymizeGuard(action, ids.some((id) => isScreenshotCatalogItem(id)))
+    continueAfterAnonymizeGuard(action, isScreenshotCatalogItem(action.id))
   }
 
   function startAnonymizeFromGuard(action: AnonymizeGuard) {
-    const ids = action.kind === 'trainer' ? action.ids : [action.id]
-    const pending = pendingAnonymizeIds(ids, lessonAnonymizationStatus)
+    const pending = pendingAnonymizeIds([action.id], lessonAnonymizationStatus)
     setAnonymizeGuard(null)
     if (pending[0]) openAnonymizer(pending[0], 'catalog')
-  }
-
-  async function downloadTrainer(ids: string[]) {
-    setError(null)
-    const response = await studioFetch('/api/export', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids }),
-    })
-    const payload = await response.json() as { error?: string; file?: string }
-    if (!response.ok) { setError(payload.error ?? 'Не удалось собрать файл'); return }
-    window.location.href = `/lessons/${payload.file}`
   }
 
   async function proceedPrivacyAction(action: PrivacyAction) {
     setPrivacyConfirm(null)
     if (action.kind === 'publish') continuePublish(action.id)
-    else if (action.kind === 'package') window.location.href = `/api/lessons/${action.id}/package`
-    else await downloadTrainer(action.ids)
+    else window.location.href = `/api/lessons/${action.id}/package`
   }
 
   async function returnFromPrivacy(action: PrivacyAction) {
     setPrivacyConfirm(null)
-    const id = action.kind === 'trainer' ? action.ids.find((item) => isScreenshotCatalogItem(item)) : action.id
-    if (id) await openEditor(id)
+    if (action.id) await openEditor(action.id)
   }
 
   async function publishLesson(id: string) {
@@ -481,7 +452,9 @@ export function StudioApp() {
 
   useEffect(() => {
     const onFocus = () => { void reloadPlatform() }
+    const onVisible = () => { if (document.visibilityState === 'visible') void reloadPlatform() }
     window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
     const platformEvents = new EventSource('/api/platform/events')
     platformEvents.onmessage = (event) => {
       try {
@@ -492,15 +465,10 @@ export function StudioApp() {
       }
     }
     const stopDesktopLink = desktop?.onPlatformLinked?.(() => { void reloadPlatform() })
-    let pollTimer = 0
-    const startPoll = () => {
-      window.clearInterval(pollTimer)
-      if (!shouldPollPlatformWhileDisconnected(platform.connected)) return
-      pollTimer = window.setInterval(() => { void reloadPlatform() }, PLATFORM_DISCONNECTED_POLL_MS)
-    }
-    startPoll()
+    const pollTimer = window.setInterval(() => { void reloadPlatform() }, platformPollIntervalMs(platform.connected))
     return () => {
       window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
       platformEvents.close()
       stopDesktopLink?.()
       window.clearInterval(pollTimer)
@@ -575,10 +543,22 @@ export function StudioApp() {
           {view === 'recording' && (
             <span className="studio-pill rec"><i />Запись</span>
           )}
-          <span className={platform.connected ? 'studio-pill on' : 'studio-pill'} data-testid="platform-pill">
+          <button
+            type="button"
+            className={platform.connected ? 'studio-pill on' : 'studio-pill'}
+            data-testid="platform-pill"
+            title={platform.connected ? 'Платформа подключена' : 'Открыть настройки и подключить платформу'}
+            onClick={() => {
+              setSettingsOpen(true)
+              void reloadPlatform()
+              void fetch('/api/studio-info?refresh=1').then(async (response) => {
+                if (response.ok) setStudioInfo(await response.json() as StudioInfo)
+              }).catch(() => undefined)
+            }}
+          >
             <i />
             {platform.connected ? 'Платформа подключена' : 'Платформа не подключена'}
-          </span>
+          </button>
           {platform.connected && (
             <div className="studio-user" data-testid="studio-user">
               <span className="studio-avatar" aria-hidden="true">{initial(platform.displayName || platform.username)}</span>
@@ -602,7 +582,10 @@ export function StudioApp() {
           <p className="anon-done-banner" role="status" data-testid="anonymized-banner">{anonymizedBanner}</p>
         )}
         {notice && <p className="installed" role="status" data-testid="platform-notice">{notice}</p>}
-        <PlatformBar platform={platform} onForget={async () => {
+        <PlatformBar platform={platform} onOpenSettings={() => {
+          setSettingsOpen(true)
+          void reloadPlatform()
+        }} onForget={async () => {
           await studioFetch('/api/platform', { method: 'DELETE' })
           await reloadPlatform()
         }} />
@@ -633,18 +616,6 @@ export function StudioApp() {
             publishing={publishing}
             transcribe={transcribe}
             onPublish={(id) => { requestPublish(id) }}
-            onImport={async (file) => {
-              setError(null)
-              const response = await studioFetch('/api/import', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/zip' },
-                body: await file.arrayBuffer(),
-              })
-              const payload = await response.json() as { error?: string; title?: string }
-              if (!response.ok) { setError(payload.error ?? 'Не удалось импортировать пакет'); return }
-              await reload()
-            }}
-            onDownload={() => { requestTrainerExport() }}
           />
         )}
         {view === 'new' && (
@@ -691,6 +662,11 @@ export function StudioApp() {
                 matchThreshold="85"
                 onCancel={() => setView('catalog')}
                 onError={setError}
+                muteMic={muteMic}
+                onMuteMic={(value) => {
+                  setMuteMic(value)
+                  writeMicMuted(value)
+                }}
                 onStarted={(next) => {
                   setDraft(next)
                   setRecordingWait(next.waitForStart)
@@ -703,6 +679,11 @@ export function StudioApp() {
                 whisper={whisper}
                 courseTitle={platform.connected ? platform.courseTitle : null}
                 initial={draft}
+                muteMic={muteMic}
+                onMuteMic={(value) => {
+                  setMuteMic(value)
+                  writeMicMuted(value)
+                }}
                 onCancel={() => setView('catalog')}
                 onError={setError}
                 onWhisper={setWhisper}
@@ -755,6 +736,7 @@ export function StudioApp() {
             key={recordingKey}
             bannerHost={bannerHost}
             waitForStart={recordingWait}
+            muteMic={muteMic}
             onError={setError}
             onResetFailed={() => {
               setView('new')
@@ -985,14 +967,12 @@ export function StudioApp() {
           <AnonymizeGuardDialog
             kind={anonymizeGuard.kind}
             pendingTitles={pendingAnonymizeIds(
-              anonymizeGuard.kind === 'trainer' ? anonymizeGuard.ids : [anonymizeGuard.id],
+              [anonymizeGuard.id],
               lessonAnonymizationStatus,
             ).map((id) => catalogItem(id)?.title ?? id)}
-            hasAudio={(anonymizeGuard.kind === 'trainer' ? anonymizeGuard.ids : [anonymizeGuard.id])
-              .some((id) => catalogItem(id)?.hasAudio)}
-            screenshotLessons={(anonymizeGuard.kind === 'trainer' ? anonymizeGuard.ids : [anonymizeGuard.id])
-              .some((id) => isScreenshotCatalogItem(id))}
-            sensitiveWarning={sensitiveExportWarning(anonymizeGuard.kind === 'trainer' ? anonymizeGuard.ids : [anonymizeGuard.id])}
+            hasAudio={Boolean(catalogItem(anonymizeGuard.id)?.hasAudio)}
+            screenshotLessons={isScreenshotCatalogItem(anonymizeGuard.id)}
+            sensitiveWarning={sensitiveExportWarning([anonymizeGuard.id])}
             onCancel={() => setAnonymizeGuard(null)}
             onProceed={() => proceedAnonymizeGuard(anonymizeGuard)}
             onAnonymize={() => startAnonymizeFromGuard(anonymizeGuard)}
@@ -1003,7 +983,7 @@ export function StudioApp() {
             title="Проверьте скриншоты перед отправкой"
             message={[
               'Проверьте, что на скриншотах нет реальных данных. Студия не распознаёт и не скрывает текст на самих изображениях.',
-              sensitiveExportWarning(privacyConfirm.kind === 'trainer' ? privacyConfirm.ids : [privacyConfirm.id]),
+              sensitiveExportWarning([privacyConfirm.id]),
             ].filter(Boolean).join(' ')}
             confirmLabel={privacyConfirm.kind === 'publish' ? 'Отправить урок' : 'Экспортировать'}
             cancelLabel="Вернуться к редактированию"
@@ -1058,6 +1038,8 @@ export function StudioApp() {
           <SettingsDialog
             desktop={desktop}
             info={studioInfo}
+            platform={platform}
+            onRefreshPlatform={() => { void reloadPlatform() }}
             onClose={() => setSettingsOpen(false)}
           />
         )}
@@ -1108,7 +1090,7 @@ function TranscribeSummary({ lessonId, states }: { lessonId: string; states: Rec
   )
 }
 
-function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, selected, whisper, browsers, onWhisper, onError, onBrowsers, onSelect, onNew, onOpen, onEdit, onAnonymize, onSplit, onMerge, mergeBlockedReason, onDelete, onDownload, onPackage, onImport, platformConnected, publishing, onPublish, transcribe }: {
+function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, selected, whisper, browsers, onWhisper, onError, onBrowsers, onSelect, onNew, onOpen, onEdit, onAnonymize, onSplit, onMerge, mergeBlockedReason, onDelete, onPackage, platformConnected, publishing, onPublish, transcribe }: {
   items: CatalogItem[]
   recoveries: InterruptedCapture[]
   recoveryBusy: string | null
@@ -1129,9 +1111,7 @@ function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, select
   onMerge: () => void
   mergeBlockedReason: string | null
   onDelete: (item: CatalogItem) => void
-  onDownload: () => void
   onPackage: (id: string) => void
-  onImport: (file: File) => void
   platformConnected: boolean
   publishing: string | null
   onPublish: (id: string) => void
@@ -1166,19 +1146,6 @@ function Catalog({ items, recoveries, recoveryBusy, onRestore, onDiscard, select
         >
           Склеить…
         </button>
-        <button type="button" className="tertiary" onClick={onDownload}>Скачать trainer.html</button>
-        <label className="tertiary file-button">
-          Импорт .lesson.zip
-          <input
-            type="file"
-            accept=".zip,application/zip"
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              event.target.value = ''
-              if (file) onImport(file)
-            }}
-          />
-        </label>
       </div>
       {whisper?.ready && <p className="installed">Распознавание речи установлено</p>}
       {whisper && !whisper.ready && (
@@ -1254,10 +1221,12 @@ function transcribeBadge(item: CatalogItem, transcribe: Record<string, Record<st
   return ` · Распознаю речь: ${done} из ${total}`
 }
 
-function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper, onStarted }: {
+function NewLesson({ whisper, courseTitle, initial, muteMic, onMuteMic, onCancel, onError, onWhisper, onStarted }: {
   whisper: Whisper | null
   courseTitle: string | null
   initial: { lessonName: string; url: string; mode: CaptureMode }
+  muteMic: boolean
+  onMuteMic: (value: boolean) => void
   onCancel: () => void
   onError: (message: string) => void
   onWhisper: (value: Whisper) => void
@@ -1275,13 +1244,11 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
   const [mics, setMics] = useState<MediaDeviceInfo[]>([])
   const [micId, setMicId] = useState('')
   const [micGranted, setMicGranted] = useState(false)
+  const [testingMic, setTestingMic] = useState(false)
   const [level, setLevel] = useState(0)
   const [busy, setBusy] = useState(false)
   const [startError, setStartError] = useState('')
-  const [persistentProfile, setPersistentProfile] = useState(false)
   const desktop = window.uitrainerDesktop
-  const [profileBusy, setProfileBusy] = useState(false)
-  const [profileNote, setProfileNote] = useState('')
   const [fieldHints, setFieldHints] = useState<{ lessonName: boolean; customBrowser: boolean }>({ lessonName: false, customBrowser: false })
   const lessonNameRef = useRef<HTMLInputElement | null>(null)
   const startErrorRef = useRef<HTMLParagraphElement | null>(null)
@@ -1319,7 +1286,6 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
       }
       setBrowser(settings.browser)
       setCustomPath(settings.executablePath)
-      setPersistentProfile(settings.persistentProfile === true || settings.browser === 'chromium-gost' || settings.browser === 'yandex')
       if (typeof settings.autoRenderMatchThreshold === 'number') {
         setMatchThreshold(String(settings.autoRenderMatchThreshold))
       }
@@ -1328,7 +1294,7 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
   }, [])
 
   useEffect(() => {
-    if (!micGranted || !micId) return
+    if (!shouldActivateMic({ muted: muteMic, recording: false, testing: testingMic }) || !micId) return
     let cancelled = false
     let frame = 0
     let context: AudioContext | null = null
@@ -1357,27 +1323,35 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
         frame = requestAnimationFrame(tick)
       }
       tick()
-    }).catch(() => onError('Не удалось открыть выбранный микрофон. Выберите другой или нажмите «Разрешить микрофон» ещё раз.'))
+    }).catch(() => onError('Не удалось открыть выбранный микрофон. Выберите другой или нажмите «Проверить микрофон» ещё раз.'))
     return () => {
       cancelled = true
       cancelAnimationFrame(frame)
       stream?.getTracks().forEach((track) => track.stop())
       void context?.close()
+      setLevel(0)
     }
-  }, [micGranted, micId, onError])
+  }, [testingMic, micId, muteMic, onError])
 
-  async function allowMic() {
+  async function startMicTest() {
     onError('')
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: micId ? { deviceId: { exact: micId } } : true })
       stream.getTracks().forEach((track) => track.stop())
       const audio = await refreshMics()
       localStorage.setItem(MIC_READY, '1')
       setMicGranted(true)
-      if (!audio.some((device) => device.label)) onError('Браузер не сообщил названия микрофонов. Разрешите доступ и обновите список.')
+      setTestingMic(true)
+      if (!audio.some((device) => device.label)) onError('Браузер не сообщил названия микрофонов. Разрешите доступ и повторите проверку.')
     } catch {
-      onError('Нет доступа к микрофону. Разрешите его в браузере и нажмите «Разрешить микрофон» ещё раз.')
+      setTestingMic(false)
+      onError('Нет доступа к микрофону. Разрешите его в браузере и нажмите «Проверить микрофон» ещё раз.')
     }
+  }
+
+  function stopMicTest() {
+    setTestingMic(false)
+    setLevel(0)
   }
 
   const missing = newLessonMissingFields(lessonName, browser, customPath)
@@ -1406,7 +1380,8 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
         setFieldHints({ lessonName: false, customBrowser: false })
         onError('')
         try {
-          const normalized = normalizeStudioStartUrl(url)
+          stopMicTest()
+          const normalized = shouldValidateStartUrl('launch') ? normalizeStudioStartUrl(url) : { url: 'about:blank' }
           if ('error' in normalized) {
             setStartError(normalized.error)
             requestAnimationFrame(() => startErrorRef.current?.scrollIntoView({ block: 'nearest' }))
@@ -1442,7 +1417,7 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
               autoRenderMatchThreshold: Math.round(threshold),
               browser,
               waitForStart: true,
-              persistentProfile,
+              persistentProfile: true,
             }),
           })
           let payload: { error?: string } = {}
@@ -1486,20 +1461,24 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
             Укажите название урока — без него кнопка «Открыть браузер» не запустит запись.
           </p>
         )}
-        <label>Стартовая страница
-          <input
-            name="url"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            onBlur={() => {
-              if (!url.trim()) return
-              const normalized = normalizeStartUrl(url)
-              if ('url' in normalized) setUrl(normalized.url)
-            }}
-            placeholder="Можно не заполнять"
-          />
-        </label>
-        <p className="hint">Адрес можно не указывать: сначала откроется браузер, войти на портал можно уже в нём. Если сайт открывается по http://, укажите это явно.</p>
+        {shouldValidateStartUrl('launch') && (
+          <>
+            <label>Стартовая страница
+              <input
+                name="url"
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                onBlur={() => {
+                  if (!url.trim()) return
+                  const normalized = normalizeStartUrl(url)
+                  if ('url' in normalized) setUrl(normalized.url)
+                }}
+                placeholder="Можно не заполнять"
+              />
+            </label>
+            <p className="hint">Адрес можно не указывать: сначала откроется браузер, войти на портал можно уже в нём. Если сайт открывается по http://, укажите это явно.</p>
+          </>
+        )}
         <label>Режим захвата
           <select name="mode" value={mode} onChange={(event) => setMode(event.target.value as CaptureMode)}>
             <option value="auto">Авто</option>
@@ -1538,15 +1517,13 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
                   disabled={!item.available}
                   onChange={() => {
                     setBrowser(item.id)
-                    const nextPersistent = item.gostSuitable ? true : persistentProfile
-                    if (item.gostSuitable) setPersistentProfile(true)
                     void studioFetch('/api/settings', {
                       method: 'PUT',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
                         browser: item.id,
                         executablePath: item.id === 'custom' ? customPath : '',
-                        persistentProfile: nextPersistent,
+                        persistentProfile: true,
                       }),
                     }).catch(() => undefined)
                   }}
@@ -1575,7 +1552,7 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
                       void studioFetch('/api/settings', {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ browser: 'custom', executablePath: picked, persistentProfile }),
+                        body: JSON.stringify({ browser: 'custom', executablePath: picked, persistentProfile: true }),
                       }).catch(() => undefined)
                     }).catch(() => setStartError('Не удалось выбрать файл браузера'))
                   }}
@@ -1592,43 +1569,6 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
           </div>
         )}
         <p className="hint wide">{browserHint}</p>
-        <label className="check wide">
-          <input
-            type="checkbox"
-            name="persistentProfile"
-            checked={persistentProfile}
-            onChange={(event) => {
-              setPersistentProfile(event.target.checked)
-              setProfileNote('')
-            }}
-          />
-          Постоянный профиль браузера
-        </label>
-        <div className="wide">
-          <button
-            type="button"
-            className="tertiary"
-            disabled={profileBusy}
-            onClick={() => {
-              setProfileBusy(true)
-              setProfileNote('')
-              setStartError('')
-              void studioFetch('/api/record/profile/reset', { method: 'POST' }).then(async (response) => {
-                const payload = await response.json() as { error?: string }
-                if (!response.ok) {
-                  setStartError(payload.error ?? 'Не удалось сбросить сессию браузера')
-                  return
-                }
-                setProfileNote('Сессия браузера сброшена')
-              }).catch(() => {
-                setStartError('Студия не отвечает. Перезапустите её.')
-              }).finally(() => setProfileBusy(false))
-            }}
-          >
-            {profileBusy ? 'Сбрасываю…' : 'Сбросить сессию браузера'}
-          </button>
-          {profileNote && <p className="hint">{profileNote}</p>}
-        </div>
         <div className="wide">
           {chromium && (
             <ChromiumInstall
@@ -1640,39 +1580,55 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
             />
           )}
         </div>
-        {!micGranted && (
-          <div className="field wide">
-            <span>Микрофон</span>
-            <button type="button" className="primary" onClick={() => void allowMic()}>Разрешить микрофон</button>
-          </div>
-        )}
-        {micGranted && (
-          <label className="wide">Микрофон
-            <select name="mic" value={micId} onChange={(event) => {
-              setMicId(event.target.value)
-              localStorage.setItem(MIC_KEY, event.target.value)
-            }}>
-              {mics.length === 0 && <option value="">Микрофон не найден</option>}
-              {mics.map((mic) => <option key={mic.deviceId} value={mic.deviceId}>{mic.label || 'Микрофон без названия'}</option>)}
-            </select>
-          </label>
-        )}
-        {micGranted && (
-          <div className="wide">
-            <div
-              className="level"
-              role="meter"
-              aria-label="Уровень сигнала"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(level)}
-              data-level={level}
-            >
-              <span style={{ width: `${Math.min(100, level)}%` }} />
-            </div>
-            <p className="hint">Уровень выбранного микрофона. Говорите — полоска должна двигаться до начала записи.</p>
-          </div>
-        )}
+        <label className="check wide">
+          <input
+            type="checkbox"
+            name="muteMic"
+            checked={muteMic}
+            onChange={(event) => {
+              onMuteMic(event.target.checked)
+              if (event.target.checked) stopMicTest()
+            }}
+          />
+          Без звука
+        </label>
+        <label className="wide">Микрофон
+          <select name="mic" value={micId} onChange={(event) => {
+            setMicId(event.target.value)
+            localStorage.setItem(MIC_KEY, event.target.value)
+          }}>
+            {mics.length === 0 && <option value="">Микрофон не найден</option>}
+            {mics.map((mic) => <option key={mic.deviceId} value={mic.deviceId}>{mic.label || 'Микрофон без названия'}</option>)}
+          </select>
+        </label>
+        <div className="wide">
+          <button
+            type="button"
+            className="tertiary"
+            disabled={muteMic}
+            onClick={() => { if (testingMic) stopMicTest(); else void startMicTest() }}
+          >
+            {testingMic ? 'Остановить проверку' : 'Проверить микрофон'}
+          </button>
+          {testingMic && (
+            <>
+              <div
+                className="level"
+                role="meter"
+                aria-label="Уровень сигнала"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(level)}
+                data-level={level}
+              >
+                <span style={{ width: `${Math.min(100, level)}%` }} />
+              </div>
+              <p className="hint">Говорите — полоска должна двигаться. Проверка сама выключит микрофон, когда вы её остановите или уйдёте с экрана.</p>
+            </>
+          )}
+          {!testingMic && <p className="hint">Микрофон включается только во время проверки или записи. На этом экране он не остаётся открытым.</p>}
+          {micGranted && muteMic && <p className="hint">Запись пойдёт без голоса.</p>}
+        </div>
         {whisper?.ready && <p className="installed wide">Распознавание речи установлено</p>}
         {whisper && !whisper.ready && (
           <div className="whisper wide">
@@ -1706,9 +1662,10 @@ function NewLesson({ whisper, courseTitle, initial, onCancel, onError, onWhisper
   )
 }
 
-function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed, onRestart }: {
+function Recording({ bannerHost, waitForStart, muteMic, onError, onStopped, onResetFailed, onRestart }: {
   bannerHost: HTMLElement | null
   waitForStart: boolean
+  muteMic: boolean
   onError: (message: string) => void
   onResetFailed: () => void
   onRestart: () => void
@@ -1847,6 +1804,18 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
       if (payload.type === 'paused') setPaused(true)
       if (payload.type === 'resumed') setPaused(false)
     }
+    return () => {
+      window.clearInterval(timerRef.current)
+      source.close()
+      releaseMic()
+    }
+  }, [onError])
+
+  useEffect(() => {
+    if (!shouldActivateMic({ muted: muteMic, recording: phase === 'recording' && !stopped, testing: false })) {
+      releaseMic()
+      return
+    }
     let cancelled = false
     let lastLevelAt = 0
     const micId = localStorage.getItem(MIC_KEY) ?? ''
@@ -1887,11 +1856,9 @@ function Recording({ bannerHost, waitForStart, onError, onStopped, onResetFailed
     })
     return () => {
       cancelled = true
-      window.clearInterval(timerRef.current)
-      source.close()
       releaseMic()
     }
-  }, [onError])
+  }, [muteMic, onError, phase, stopped])
 
   async function refreshTabs() {
     try {
@@ -2152,9 +2119,11 @@ type StudioInfo = {
   platform: { connected: false } | { connected: true; server: string; platformVersion: string | null; apiVersion: number | null; compatible: boolean }
 }
 
-function SettingsDialog({ desktop, info, onClose }: {
+function SettingsDialog({ desktop, info, platform, onRefreshPlatform, onClose }: {
   desktop?: Window['uitrainerDesktop']
   info: StudioInfo | null
+  platform: PlatformState
+  onRefreshPlatform: () => void
   onClose: () => void
 }) {
   const [dataDir, setDataDir] = useState(info?.dataDir ?? '')
@@ -2182,6 +2151,14 @@ function SettingsDialog({ desktop, info, onClose }: {
       <div className="dialog form" role="dialog" aria-modal="true" aria-labelledby="settings-title" onMouseDown={(event) => event.stopPropagation()}>
         <h2 id="settings-title">Настройки</h2>
         {error && <p className="error" role="alert">{error}</p>}
+        <div className="platform-card" data-testid="settings-platform">
+          <p>
+            {platform.connected
+              ? `Платформа подключена: ${platform.server}`
+              : 'Платформа не подключена. В кабинете платформы нажмите «Записать в студии» — студия получит доступ сама. Если студия уже открыта, после запуска из кабинета нажмите «Проверить подключение».'}
+          </p>
+          <button type="button" className="tertiary" onClick={onRefreshPlatform}>Проверить подключение</button>
+        </div>
         <label>Папка данных
           <input value={dataDir} onChange={(event) => setDataDir(event.target.value)} readOnly={!desktop} />
         </label>
@@ -2319,14 +2296,16 @@ function ChromiumInstall({ browsers, onBrowsers }: {
   )
 }
 
-function PlatformBar({ platform, onForget }: { platform: PlatformState; onForget: () => void }) {
+function PlatformBar({ platform, onForget, onOpenSettings }: { platform: PlatformState; onForget: () => void; onOpenSettings: () => void }) {
   if (!platform.connected) {
     return (
       <div className="platform-card" data-testid="platform-status">
         <p>
           Платформа не подключена. В кабинете платформы нажмите «Записать в студии» — студия получит доступ сама.
         </p>
-        <span className="studio-pill"><i />Ожидает подключения</span>
+        <button type="button" className="studio-pill" onClick={onOpenSettings}>
+          <i />Открыть настройки и подключить
+        </button>
       </div>
     )
   }

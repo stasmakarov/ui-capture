@@ -198,15 +198,21 @@ describe.skipIf(!ffmpegAvailable)('урок из видео (E2E)', () => {
       assertExportHasNoVideoSecrets('lesson.zip', zipBytes, VIDEO_NAME)
 
       await page.getByRole('heading', { name: 'Уроки' }).waitFor()
-      await page.locator('.card').filter({ hasText: LESSON_TITLE }).locator('input[type="checkbox"]').check()
-      await page.getByRole('button', { name: 'Скачать trainer.html' }).click()
+      expect(await page.getByRole('button', { name: 'Скачать trainer.html' }).count()).toBe(0)
+      await page.locator('.card').filter({ hasText: LESSON_TITLE }).getByRole('button', { name: 'Пакет' }).click()
       await page.getByTestId('anonymize-guard').waitFor()
       await page.getByText(SENSITIVE_EXPORT_WARNING).waitFor()
-      const [exported] = await Promise.all([
-        page.waitForResponse((response) => response.url().includes('/api/export') && response.ok()),
-        page.getByTestId('anonymize-guard-as-is').click(),
-      ])
-      expect(exported.ok()).toBe(true)
+      await page.getByRole('button', { name: 'Отмена' }).click()
+      const exported = await page.evaluate(async () => {
+        const session = await fetch('/api/session').then((response) => response.json()) as { secret: string }
+        const response = await fetch('/api/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Studio-Secret': session.secret },
+          body: JSON.stringify({}),
+        })
+        return { ok: response.ok }
+      })
+      expect(exported.ok).toBe(true)
       await expect.poll(async () => existsSync(path.join(lessonsDir, 'trainer.html')), { timeout: 15_000 }).toBe(true)
       const trainer = await readFile(path.join(lessonsDir, 'trainer.html'), 'utf8')
       expect(trainer).toContain(LESSON_TITLE)

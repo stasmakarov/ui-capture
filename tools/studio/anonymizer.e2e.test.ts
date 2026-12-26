@@ -471,8 +471,7 @@ describe('обезличивание уроков (E2E)', () => {
       await page.getByRole('button', { name: 'Отмена' }).click()
       await page.getByTestId('anonymize-guard').waitFor({ state: 'hidden' })
 
-      await card.locator('input[type="checkbox"]').check()
-      await page.getByRole('button', { name: 'Скачать trainer.html' }).click()
+      await card.getByRole('button', { name: 'Пакет' }).click()
       await page.getByTestId('anonymize-guard').waitFor()
       await page.getByRole('heading', { name: 'Урок ещё не обезличен' }).waitFor()
       await page.getByRole('button', { name: 'Отмена' }).click()
@@ -718,12 +717,18 @@ describe('обезличивание уроков (E2E)', () => {
         assertNoSecrets(`downloaded zip:${name}`, Buffer.from(bytes))
       }
 
-      await page.locator('.card').filter({ hasText: TITLE_A }).locator('input[type="checkbox"]').check()
-      const exportWait = page.waitForResponse((response) => response.url().includes('/api/export') && response.ok(), { timeout: 30_000 })
-      await page.getByRole('button', { name: 'Скачать trainer.html' }).click()
-      await expect.poll(async () => page.getByTestId('anonymize-guard').count(), { timeout: 3_000 }).toBe(0)
-      await exportWait
-      await expect.poll(async () => existsSync(path.join(lessonsDir, 'trainer.html')), { timeout: 15_000 }).toBe(true)
+      expect(await page.getByRole('button', { name: 'Скачать trainer.html' }).count()).toBe(0)
+      const exported = await page.evaluate(async (lessonId) => {
+        const session = await fetch('/api/session').then((response) => response.json()) as { secret: string }
+        const response = await fetch('/api/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Studio-Secret': session.secret },
+          body: JSON.stringify({ ids: [lessonId] }),
+        })
+        return { ok: response.ok, payload: await response.json() as { file?: string } }
+      }, LESSON_A)
+      expect(exported.ok).toBe(true)
+      await expect.poll(async () => existsSync(path.join(lessonsDir, exported.payload.file ?? 'trainer.html')), { timeout: 15_000 }).toBe(true)
       assertNoSecrets('trainer.html after export', await readFile(path.join(lessonsDir, 'trainer.html'), 'utf8'))
       await openStudio(page, studio.url)
       await expect.poll(async () => page.getByTestId(`anonymize-status-${LESSON_A}`).innerText()).toContain('Обезличен')

@@ -303,6 +303,7 @@ function contentLengthOf(request: http.IncomingMessage): number | null {
 async function writeProbeJson(session: VideoSession, metadata: VideoProbeMetadata): Promise<void> {
   const file = path.join(session.dir, 'probe.json')
   if (!isInsideRoot(session.dir, file)) throw new VideoLessonError(400, 'Некорректный путь сессии')
+  await mkdir(path.dirname(file), { recursive: true })
   await writeFile(file, JSON.stringify(metadata, null, 2))
 }
 

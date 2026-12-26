@@ -418,7 +418,7 @@ export function settingsFromSaved(
   options = detectBrowsers(),
 ): StudioSettings {
   const autoRenderMatchThreshold = parseAutoRenderMatchThreshold(parsed.autoRenderMatchThreshold)
-  const persistentProfile = parsed.persistentProfile === true
+  const persistentProfile = parsed.persistentProfile !== false
   if (isBrowserId(parsed.browser) && parsed.browser !== 'custom') {
     return { browser: parsed.browser, executablePath: parsed.executablePath ?? '', autoRenderMatchThreshold, persistentProfile }
   }

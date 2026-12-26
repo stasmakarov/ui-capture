@@ -42,22 +42,23 @@ describe('settingsFromSaved', () => {
       browser: 'yandex',
       executablePath: '',
       autoRenderMatchThreshold: 85,
-      persistentProfile: false,
+      persistentProfile: true,
     })
     expect(settingsFromSaved({ channel: 'chrome' }, options)).toEqual({
       browser: 'chrome',
       executablePath: '',
       autoRenderMatchThreshold: 85,
-      persistentProfile: false,
+      persistentProfile: true,
     })
     expect(settingsFromSaved({ executablePath: '/opt/browser' }, options)).toEqual({
       browser: 'custom',
       executablePath: '/opt/browser',
       autoRenderMatchThreshold: 85,
-      persistentProfile: false,
+      persistentProfile: true,
     })
     expect(settingsFromSaved({ autoRenderMatchThreshold: 90 }, options).autoRenderMatchThreshold).toBe(90)
     expect(settingsFromSaved({ persistentProfile: true }, options).persistentProfile).toBe(true)
+    expect(settingsFromSaved({ persistentProfile: false }, options).persistentProfile).toBe(false)
   })
 })
 

@@ -192,6 +192,11 @@ body:has(.studio-gate) {
   white-space: nowrap;
 }
 
+button.studio-pill {
+  cursor: pointer;
+  font-family: inherit;
+}
+
 .studio-pill i {
   width: 8px;
   height: 8px;

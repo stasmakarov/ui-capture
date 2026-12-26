@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parseAutoRenderMatchThreshold } from '../../shared/lesson.ts'
 import { CheckpointStore, scheduleCheckpoint } from '../capture/checkpoint.ts'
@@ -149,6 +149,7 @@ export class ExtensionCaptureSession {
     const screenshotFile = `screens/${screenId}.original.png`
     const rrwebFile = `screens/${screenId}.rrweb.json`
     const frozenHtmlFile = `screens/${screenId}.freeze.html`
+    await mkdir(path.join(this.captureDir, 'screens'), { recursive: true })
     await writeFile(path.join(this.captureDir, screenshotFile), decodePng(input.screenshotPngBase64))
     await writeFile(path.join(this.captureDir, rrwebFile), JSON.stringify(input.rrweb ?? null))
     await writeFile(path.join(this.captureDir, frozenHtmlFile), input.frozenHtml || '<!DOCTYPE html><html><body></body></html>')
