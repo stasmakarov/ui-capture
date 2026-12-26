@@ -69,6 +69,8 @@ public class LessonDetailView extends StandardView {
         comment.setPlaceholder("Обязателен при возврате на доработку");
         comment.setId("transitionComment");
         actions.setDefaultVerticalComponentAlignment(FlexComponent.Alignment.END);
+        actions.setWidthFull();
+        actions.getStyle().set("flex-wrap", "wrap");
 
         versions.addColumn(v -> "v" + v.getVersionNo()).setHeader("Версия").setWidth("6em").setFlexGrow(0);
         versions.addColumn(LessonVersion::getTitle).setHeader("Заголовок").setFlexGrow(3);
@@ -138,11 +140,6 @@ public class LessonDetailView extends StandardView {
         info.getChildren().skip(1).forEach(c -> c.getElement().getStyle().set("color", "var(--lumo-secondary-text-color)"));
 
         actions.removeAll();
-        if (lesson.getCurrentVersion() != null) {
-            Button preview = LessonPortalPreview.button(lessonPreview, portalUrl, lesson, lesson.getCurrentVersion());
-            preview.setId("previewCurrentLesson");
-            actions.add(preview);
-        }
         if (access.isAdmin() || access.isTrainer()) {
             Button duplicate = new Button("Дублировать", VaadinIcon.COPY.create(), e -> confirmDuplicate(lesson));
             duplicate.setId("duplicateLesson");
@@ -175,6 +172,11 @@ public class LessonDetailView extends StandardView {
                 else button.addThemeVariants(ButtonVariant.LUMO_CONTRAST);
                 actions.add(button);
             }
+        }
+        if (lesson.getCurrentVersion() != null) {
+            Button preview = LessonPortalPreview.button(lessonPreview, portalUrl, lesson, lesson.getCurrentVersion());
+            preview.setId("previewCurrentLesson");
+            actions.add(preview);
         }
 
         versions.setItems(dataManager.load(LessonVersion.class)
