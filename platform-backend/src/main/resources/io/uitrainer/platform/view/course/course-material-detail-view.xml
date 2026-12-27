@@ -23,12 +23,12 @@
             <responsiveSteps>
                 <responsiveStep minWidth="0" columns="1"/>
             </responsiveSteps>
-            <radioButtonGroup id="typeField" property="type" required="true"/>
+            <radioButtonGroup id="typeField" property="type"/>
             <fileStorageUploadField id="fileField" property="fileRef"
                                     maxFileSize="52428800"
                                     acceptedFileTypes=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.png,.jpg,.jpeg,.webp,.zip,.rar,.7z,.odt,.ods,.rtf"/>
             <textField id="urlField" property="externalUrl"/>
-            <textField id="titleField" property="title" required="true"/>
+            <textField id="titleField" property="title"/>
             <textArea id="descriptionField" property="description" height="6em"/>
         </formLayout>
         <hbox id="detailActions" classNames="uic-detail-footer">

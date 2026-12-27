@@ -110,7 +110,8 @@ public class CourseMaterialDetailView extends StandardDetailView<CourseMaterial>
         boolean file = type == null || type == CourseMaterialType.FILE;
         fileField.setVisible(file);
         urlField.setVisible(!file);
-        fileField.setRequired(file);
-        urlField.setRequired(!file);
+        fileField.setRequired(false);
+        urlField.setRequired(false);
+        titleField.setRequired(false);
     }
 }
