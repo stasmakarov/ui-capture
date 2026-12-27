@@ -28,6 +28,9 @@ export function NewScreenshotLesson({
   const [orderDirty, setOrderDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [localError, setLocalError] = useState('')
+  const [inputMode, setInputMode] = useState<'files' | 'url'>('files')
+  const [urlText, setUrlText] = useState('')
+  const [urlStatus, setUrlStatus] = useState('')
   const shotsRef = useRef(shots)
 
   useEffect(() => {
@@ -41,6 +44,22 @@ export function NewScreenshotLesson({
     setLocalError('')
     onError('')
     try {
+      if (inputMode === 'url') {
+        setUrlStatus('Скачиваю скриншоты по ссылке…')
+        const response = await studioFetch('/api/lessons/from-screenshots-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, description, urls: urlText }),
+        })
+        const payload = await response.json() as { error?: string }
+        if (!response.ok) {
+          setLocalError(payload.error ?? 'Не удалось создать урок по ссылке')
+          return
+        }
+        const created = unwrapLessonPayload(payload)
+        onCreated(created.lesson, created.report ?? report)
+        return
+      }
       const response = await studioFetch('/api/lessons/from-screenshots', {
         method: 'POST',
         body: appendCreateForm({ title, description, shots, source, orderDirty }),
@@ -56,12 +75,14 @@ export function NewScreenshotLesson({
       setLocalError('Студия не отвечает. Перезапустите её.')
     } finally {
       setBusy(false)
+      setUrlStatus('')
     }
   }
 
   const missing: string[] = []
   if (!title.trim()) missing.push('название урока')
-  if (shots.length === 0) missing.push('хотя бы один скриншот')
+  if (inputMode === 'files' && shots.length === 0) missing.push('хотя бы один скриншот')
+  if (inputMode === 'url' && !urlText.trim()) missing.push('ссылку')
 
   return (
     <section>
@@ -77,18 +98,54 @@ export function NewScreenshotLesson({
         <label>Описание
           <textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Необязательно" />
         </label>
-        <ScreenshotDropzone
-          shots={shots}
-          source={source}
-          report={report}
-          disabled={busy}
-          onChange={(next) => {
-            setShots(next.shots)
-            setSource(next.source)
-            setReport(next.report)
-            setOrderDirty(next.orderDirty)
-          }}
-        />
+        <div className="source-tabs" role="tablist" aria-label="Источник скриншотов">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inputMode === 'files'}
+            className={inputMode === 'files' ? 'primary' : 'tertiary'}
+            disabled={busy}
+            onClick={() => setInputMode('files')}
+          >
+            Файлы / архив
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={inputMode === 'url'}
+            className={inputMode === 'url' ? 'primary' : 'tertiary'}
+            disabled={busy}
+            onClick={() => setInputMode('url')}
+          >
+            По ссылке (URL)
+          </button>
+        </div>
+        {inputMode === 'files' ? (
+          <ScreenshotDropzone
+            shots={shots}
+            source={source}
+            report={report}
+            disabled={busy}
+            onChange={(next) => {
+              setShots(next.shots)
+              setSource(next.source)
+              setReport(next.report)
+              setOrderDirty(next.orderDirty)
+            }}
+          />
+        ) : (
+          <label>Ссылки на скриншоты
+            <textarea
+              value={urlText}
+              onChange={(event) => setUrlText(event.target.value)}
+              placeholder="Одна ссылка на архив ZIP/RAR, папку Яндекс Диска или Google Диска либо список прямых ссылок на картинки — по одной на строку"
+              rows={6}
+              disabled={busy}
+            />
+            <span className="hint">Поддерживаются прямые ссылки, Яндекс Диск и Google Диск. Несколько картинок указывайте по одной на строку.</span>
+          </label>
+        )}
+        {urlStatus && <p className="meta" role="status">{urlStatus}</p>}
         <div className="action-bar">
           <button type="submit" className="primary" disabled={busy || missing.length > 0}>
             {busy ? 'Создаю урок…' : 'Создать урок'}

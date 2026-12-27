@@ -16,6 +16,7 @@ dist-inpage
 extension/unpacked
 desktop/release
 desktop/ffmpeg
+desktop/ytdlp
 dist-ssr
 src/generated
 .uitrainer

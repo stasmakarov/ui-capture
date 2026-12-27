@@ -93,7 +93,9 @@ describe('локальный сервер студии', () => {
     const mutating = [
       ['POST', 'api/import'],
       ['POST', 'api/lessons/from-screenshots'],
+      ['POST', 'api/lessons/from-screenshots-url'],
       ['POST', 'api/video-sessions'],
+      ['POST', 'api/video-sessions/from-url'],
       ['POST', 'api/video-sessions/123e4567-e89b-42d3-a456-426614174000/slice'],
       ['POST', 'api/video-sessions/123e4567-e89b-42d3-a456-426614174000/cancel'],
       ['POST', 'api/video-sessions/123e4567-e89b-42d3-a456-426614174000/lesson'],

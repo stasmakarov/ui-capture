@@ -16,6 +16,7 @@ import {
 } from './ffmpeg.ts'
 import { log } from './log.ts'
 import { hasDotSegment, isInsideRoot } from './safePath.ts'
+import { killTrackedYtdlpProcesses } from './ytdlp.ts'
 import {
   MAX_LESSON_IMAGE_BYTES,
   MAX_SCREENS_PER_LESSON,
@@ -93,10 +94,13 @@ export type VideoSliceEvent = {
   error?: string
 }
 
-export type VideoSessionPublic = VideoProbeMetadata & {
+export type VideoSessionPublic = {
   id: string
   status: VideoSessionStatus
-}
+  progress?: number
+  phase?: string
+  error?: string
+} & Partial<VideoProbeMetadata>
 
 type SliceJob = {
   phase: VideoSlicePhase
@@ -122,6 +126,9 @@ type VideoSession = {
   probe: VideoProbeMetadata | null
   slice: SliceJob | null
   lastSettings: VideoSliceSettings | null
+  downloadProgress: number
+  downloadPhase: string
+  downloadError: string
 }
 
 type ProbeStream = {
@@ -182,8 +189,22 @@ function touch(session: VideoSession): void {
 }
 
 function publicSession(session: VideoSession): VideoSessionPublic {
-  if (!session.probe) throw new VideoLessonError(409, 'Сессия ещё не готова')
-  return { id: session.id, status: session.status, ...session.probe }
+  if (!session.probe) {
+    return {
+      id: session.id,
+      status: session.status,
+      progress: session.downloadProgress,
+      phase: session.downloadPhase,
+      ...(session.downloadError ? { error: session.downloadError } : {}),
+    }
+  }
+  return {
+    id: session.id,
+    status: session.status,
+    progress: session.status === 'ready' ? 100 : session.downloadProgress,
+    phase: session.downloadPhase,
+    ...session.probe,
+  }
 }
 
 export function parseFrameRate(value: string | undefined): number {
@@ -337,6 +358,7 @@ async function destroySessionFiles(session: VideoSession): Promise<void> {
   abortSliceJob(session, 'cancelled')
   session.abort.abort()
   killTrackedFfmpegProcesses(session.id)
+  killTrackedYtdlpProcesses(session.id)
   sessions.delete(session.id)
   if (session.dir && isInsideRoot(sessionsRoot, session.dir)) {
     await rm(session.dir, { recursive: true, force: true }).catch(() => undefined)
@@ -377,6 +399,9 @@ async function createSessionDir(ext: string | null, fileName: string): Promise<V
     probe: null,
     slice: null,
     lastSettings: null,
+    downloadProgress: 0,
+    downloadPhase: '',
+    downloadError: '',
   }
   sessions.set(id, session)
   return session
@@ -648,6 +673,74 @@ export function getVideoSession(sessionId: string): VideoSessionPublic {
   return publicSession(requireSession(sessionId))
 }
 
+export async function allocateVideoDownloadSession(fileName: string): Promise<{
+  id: string
+  dir: string
+  signal: AbortSignal
+}> {
+  await requireFfmpegBinaries(await currentResolveOptions())
+  const session = await createSessionDir('.bin', safeSessionFileName(fileName, '.bin'))
+  session.downloadPhase = 'Готовлю загрузку…'
+  return { id: session.id, dir: session.dir, signal: session.abort.signal }
+}
+
+export function updateVideoDownloadProgress(sessionId: string, progress: number, phase: string): void {
+  const session = sessions.get(sessionId)
+  if (!session || session.status !== 'uploading') return
+  session.downloadProgress = Math.max(0, Math.min(100, Math.round(progress)))
+  session.downloadPhase = phase
+  touch(session)
+}
+
+export async function assignVideoSessionSource(
+  sessionId: string,
+  sourcePath: string,
+  fileName: string,
+  ext: string,
+): Promise<void> {
+  const session = requireSession(sessionId)
+  const dest = sourceFileFor(session.dir, ext)
+  if (path.resolve(sourcePath) !== dest) {
+    const { rename, copyFile, unlink } = await import('node:fs/promises')
+    try {
+      await rename(sourcePath, dest)
+    } catch {
+      await copyFile(sourcePath, dest)
+      await unlink(sourcePath).catch(() => undefined)
+    }
+  }
+  session.sourceFile = dest
+  session.fileName = safeSessionFileName(fileName, ext)
+}
+
+export async function finalizeVideoDownloadSession(sessionId: string, sizeBytes: number): Promise<VideoSessionPublic> {
+  const session = requireSession(sessionId)
+  session.downloadPhase = 'Проверяю видео…'
+  session.downloadProgress = 99
+  return finalizeUpload(session, sizeBytes)
+}
+
+export async function failVideoDownloadSession(sessionId: string, message: string): Promise<void> {
+  const session = sessions.get(sessionId)
+  if (!session) return
+  session.status = 'error'
+  session.downloadError = message
+  session.downloadPhase = message
+  touch(session)
+}
+
+export function videoSessionAbortSignal(sessionId: string): AbortSignal {
+  return requireSession(sessionId).abort.signal
+}
+
+export async function currentFfmpegResolveOptions(): Promise<FfmpegResolveOptions> {
+  return currentResolveOptions()
+}
+
+export function currentLessonsDir(): string {
+  return lessonsDirRef
+}
+
 function requireReadySession(sessionId: string): VideoSession {
   const session = requireSession(sessionId)
   if (session.status !== 'ready' || !session.probe) throw new VideoLessonError(409, 'Сессия ещё не готова')
@@ -823,6 +916,7 @@ export async function shutdownVideoSessions(): Promise<void> {
     sweepTimer = null
   }
   killTrackedFfmpegProcesses()
+  killTrackedYtdlpProcesses()
   for (const session of [...sessions.values()]) {
     await destroySessionFiles(session)
   }

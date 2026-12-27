@@ -35,6 +35,12 @@ extraResources:
       - "LICENSE*"
       - "NOTICE*"
       - "README*"
+  - from: ytdlp
+    to: ytdlp
+    filter:
+      - "yt-dlp"
+      - "yt-dlp.exe"
+      - "NOTICE*"
 asarUnpack:
   - "**/node_modules/onnxruntime-node/**"
   - "**/node_modules/sharp/**"

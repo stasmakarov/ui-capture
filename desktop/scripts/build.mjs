@@ -15,6 +15,12 @@ const ffmpegBundle = spawnSync(process.execPath, [path.join(desktop, 'scripts/bu
 })
 if (ffmpegBundle.status !== 0) process.exit(ffmpegBundle.status ?? 1)
 
+const ytdlpBundle = spawnSync(process.execPath, [path.join(desktop, 'scripts/bundleYtdlp.mjs')], {
+  cwd: root,
+  stdio: 'inherit',
+})
+if (ytdlpBundle.status !== 0) process.exit(ytdlpBundle.status ?? 1)
+
 if (!watch) {
   const vite = spawnSync('npx', ['vite', 'build'], { cwd: root, stdio: 'inherit', shell: true })
   if (vite.status !== 0) process.exit(vite.status ?? 1)

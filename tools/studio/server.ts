@@ -69,6 +69,9 @@ import {
 } from './lessonSplitMerge.ts'
 import { FfmpegError } from './ffmpeg.ts'
 import { VideoFramesError } from './videoFrames.ts'
+import { UrlDownloadError } from './urlDownload.ts'
+import { UrlLessonError, createLessonFromScreenshotUrls, startVideoSessionFromUrl, ytdlpAvailabilityForStudio } from './urlLesson.ts'
+import { YtdlpError } from './ytdlp.ts'
 import {
   VideoLessonError,
   createLessonFromVideoSession,
@@ -209,9 +212,23 @@ async function readSettings(lessonsDir: string): Promise<StudioSettings> {
   }
 }
 
-async function writeSettings(lessonsDir: string, settings: StudioSettings, ffmpegPath?: string): Promise<void> {
+async function readConfiguredYtdlpPathLocal(lessonsDir: string): Promise<string> {
+  try {
+    const parsed = JSON.parse(await readFile(settingsFile(lessonsDir), 'utf8')) as { ytdlpPath?: unknown }
+    return typeof parsed.ytdlpPath === 'string' ? parsed.ytdlpPath.trim() : ''
+  } catch {
+    return ''
+  }
+}
+
+async function writeSettings(lessonsDir: string, settings: StudioSettings, ffmpegPath?: string, ytdlpPath?: string): Promise<void> {
   const priorPath = ffmpegPath ?? await readConfiguredFfmpegPath(lessonsDir)
-  const payload = priorPath ? { ...settings, ffmpegPath: priorPath } : settings
+  const priorYtdlp = ytdlpPath ?? await readConfiguredYtdlpPathLocal(lessonsDir)
+  const payload = {
+    ...settings,
+    ...(priorPath ? { ffmpegPath: priorPath } : {}),
+    ...(priorYtdlp ? { ytdlpPath: priorYtdlp } : {}),
+  }
   const file = settingsFile(lessonsDir)
   await mkdir(path.dirname(file), { recursive: true })
   await writeFile(file, JSON.stringify(payload, null, 2))
@@ -360,6 +377,9 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
   await migratePlatformFile(lessonsDir)
   leftoverCachePromise = refreshLeftoverCache(path.dirname(lessonsDir))
   configureTranscribeQueue(lessonsDir)
+  if (!process.env.UITRAINER_YTDLP_CACHE) {
+    process.env.UITRAINER_YTDLP_CACHE = path.join(path.dirname(lessonsDir), 'ytdlp')
+  }
   await startVideoSessionRuntime(lessonsDir, {
     configuredFfmpegPath: await readConfiguredFfmpegPath(lessonsDir),
   })
@@ -430,6 +450,9 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
         || error instanceof VideoLessonError
         || error instanceof VideoFramesError
         || error instanceof FfmpegError
+        || error instanceof UrlLessonError
+        || error instanceof UrlDownloadError
+        || error instanceof YtdlpError
       ) {
         sendJson(response, error.status, { error: error.message, ...(error instanceof LessonSplitMergeError && error.details ? error.details : {}) })
         return
@@ -553,7 +576,12 @@ async function handleApi(
   if (request.method === 'GET' && url.pathname === '/api/settings') {
     const settings = await readSettings(lessonsDir)
     const ffmpegPath = await readConfiguredFfmpegPath(lessonsDir)
-    sendJson(response, 200, ffmpegPath ? { ...settings, ffmpegPath } : settings)
+    const ytdlpPath = await readConfiguredYtdlpPathLocal(lessonsDir)
+    sendJson(response, 200, {
+      ...settings,
+      ...(ffmpegPath ? { ffmpegPath } : {}),
+      ...(ytdlpPath ? { ytdlpPath } : {}),
+    })
     return
   }
   if (request.method === 'PUT' && url.pathname === '/api/settings') {
@@ -564,6 +592,7 @@ async function handleApi(
       persistentProfile?: unknown
       profilePath?: unknown
       ffmpegPath?: unknown
+      ytdlpPath?: unknown
     }
     try {
       rejectClientProfilePath(body)
@@ -581,8 +610,13 @@ async function handleApi(
       persistentProfile: true,
     })
     const ffmpegPath = typeof body.ffmpegPath === 'string' ? body.ffmpegPath.trim() : await readConfiguredFfmpegPath(lessonsDir)
-    await writeSettings(lessonsDir, settings, ffmpegPath)
-    sendJson(response, 200, ffmpegPath ? { ...settings, ffmpegPath } : settings)
+    const ytdlpPath = typeof body.ytdlpPath === 'string' ? body.ytdlpPath.trim() : await readConfiguredYtdlpPathLocal(lessonsDir)
+    await writeSettings(lessonsDir, settings, ffmpegPath, ytdlpPath)
+    sendJson(response, 200, {
+      ...settings,
+      ...(ffmpegPath ? { ffmpegPath } : {}),
+      ...(ytdlpPath ? { ytdlpPath } : {}),
+    })
     return
   }
   if (request.method === 'GET' && url.pathname === '/api/browsers') {
@@ -702,6 +736,20 @@ async function handleApi(
     }))
     return
   }
+  if (request.method === 'GET' && url.pathname === '/api/video-sessions/ytdlp') {
+    const availability = await ytdlpAvailabilityForStudio()
+    sendJson(response, 200, {
+      available: availability.available,
+      ytdlp: {
+        found: availability.ytdlp.found,
+        version: availability.ytdlp.version,
+        source: availability.ytdlp.source,
+      },
+      configuredPathSet: Boolean(availability.configuredPath),
+      configuredPathFound: availability.configuredPathFound,
+    })
+    return
+  }
   if (request.method === 'GET' && url.pathname === '/api/video-sessions/ffmpeg') {
     const availability = await ffmpegAvailabilityForStudio()
     sendJson(response, 200, {
@@ -726,6 +774,11 @@ async function handleApi(
     sendJson(response, 201, created)
     return
   }
+  if (request.method === 'POST' && url.pathname === '/api/video-sessions/from-url') {
+    const created = await startVideoSessionFromUrl(JSON.parse(await readBody(request, 1_000_000)))
+    sendJson(response, 202, created)
+    return
+  }
   const videoSessionMatch = url.pathname.match(/^\/api\/video-sessions\/([^/]+)(?:\/(.*))?$/)
   if (videoSessionMatch) {
     let sessionId = ''
@@ -735,7 +788,7 @@ async function handleApi(
       sendJson(response, 400, { error: 'Некорректный идентификатор сессии' })
       return
     }
-    if (sessionId === 'ffmpeg') {
+    if (sessionId === 'ffmpeg' || sessionId === 'ytdlp' || sessionId === 'from-url') {
       sendJson(response, 404, { error: 'Не найдено' })
       return
     }
@@ -837,6 +890,11 @@ async function handleApi(
   if (request.method === 'POST' && url.pathname === '/api/lessons/from-screenshots') {
     const form = await readMultipart(request)
     const lesson = await handleCreateFromScreenshotsMultipart(lessonsDir, form)
+    sendJson(response, 201, lesson)
+    return
+  }
+  if (request.method === 'POST' && url.pathname === '/api/lessons/from-screenshots-url') {
+    const lesson = await createLessonFromScreenshotUrls(lessonsDir, JSON.parse(await readBody(request, 1_000_000)))
     sendJson(response, 201, lesson)
     return
   }

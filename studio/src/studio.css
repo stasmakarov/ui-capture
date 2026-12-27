@@ -1465,6 +1465,23 @@ button.studio-pill {
 
 .video-wizard { display: flex; flex-direction: column; gap: var(--lumo-space-m); }
 
+.source-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.download-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.download-progress progress {
+  width: 100%;
+  height: 10px;
+}
+
 .video-steps {
   display: flex;
   flex-wrap: wrap;

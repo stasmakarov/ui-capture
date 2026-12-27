@@ -159,6 +159,9 @@ export function NewVideoLesson({
     linkedCourseId ? { containsSensitiveData: linkedCourseSensitive ?? null } : null,
   ))
   const [busy, setBusy] = useState(false)
+  const [inputMode, setInputMode] = useState<'file' | 'url'>('file')
+  const [videoUrl, setVideoUrl] = useState('')
+  const [downloadPhase, setDownloadPhase] = useState('')
   const sessionIdRef = useRef<string | null>(null)
   const createdRef = useRef(false)
   const uploadAbort = useRef<AbortController | null>(null)
@@ -257,6 +260,78 @@ export function NewVideoLesson({
     if (sessionIdRef.current === id) {
       sessionIdRef.current = null
       setSession(null)
+    }
+  }
+
+  async function waitForUrlSession(id: string, signal: AbortSignal): Promise<VideoSession> {
+    while (!signal.aborted) {
+      const response = await fetch(`/api/video-sessions/${encodeURIComponent(id)}`)
+      const payload = await response.json() as VideoSession & { error?: string; status?: string; progress?: number; phase?: string }
+      if (!response.ok) throw new Error(payload.error ?? 'Не удалось получить состояние загрузки')
+      if (payload.status === 'error') throw new Error(payload.error ?? 'Не удалось скачать видео по ссылке')
+      if (payload.status === 'ready' && payload.durationMs) {
+        setUploadPercent(100)
+        setDownloadPhase('Видео готово')
+        return payload
+      }
+      setUploadPercent(typeof payload.progress === 'number' ? payload.progress : 0)
+      setDownloadPhase(payload.phase ?? 'Скачиваю видео…')
+      await new Promise((resolve) => window.setTimeout(resolve, 400))
+    }
+    throw new Error('Загрузка отменена')
+  }
+
+  async function takeUrl() {
+    const url = videoUrl.trim()
+    if (!url) {
+      setLocalError('Укажите ссылку на видео')
+      return
+    }
+    setLocalError('')
+    onError('')
+    if (session) await deleteSession(session.id)
+    const abort = new AbortController()
+    uploadAbort.current = abort
+    setUploadPercent(0)
+    setDownloadPhase('Начинаю скачивание…')
+    try {
+      const started = await studioFetch('/api/video-sessions/from-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+        signal: abort.signal,
+      })
+      const payload = await started.json() as { id?: string; error?: string }
+      if (!started.ok || !payload.id) throw new Error(payload.error ?? 'Не удалось начать скачивание')
+      sessionIdRef.current = payload.id
+      const created = await waitForUrlSession(payload.id, abort.signal)
+      setSession(created)
+      sessionIdRef.current = created.id
+      setStartText(formatTimecode(0, true))
+      setEndText(formatTimecode(created.durationMs, true))
+      setCurrentMs(0)
+      setCrop(null)
+      setMasks([])
+      setFrames((current) => {
+        for (const frame of current) URL.revokeObjectURL(frame.previewUrl)
+        return []
+      })
+      if (!title.trim()) {
+        try {
+          const parsed = new URL(url)
+          const base = parsed.pathname.split('/').filter(Boolean).pop() ?? 'Видео по ссылке'
+          setTitle(decodeURIComponent(base).replace(/\.[^.]+$/, '') || 'Видео по ссылке')
+        } catch {
+          setTitle('Видео по ссылке')
+        }
+      }
+    } catch (error) {
+      if (sessionIdRef.current) await deleteSession(sessionIdRef.current)
+      setLocalError(error instanceof Error ? error.message : 'Не удалось скачать видео по ссылке')
+    } finally {
+      setUploadPercent(null)
+      setDownloadPhase('')
+      uploadAbort.current = null
     }
   }
 
@@ -529,6 +604,27 @@ export function NewVideoLesson({
 
       {step === 1 && (
         <div className="form">
+          <div className="source-tabs" role="tablist" aria-label="Источник видео">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inputMode === 'file'}
+              className={inputMode === 'file' ? 'primary' : 'tertiary'}
+              onClick={() => setInputMode('file')}
+            >
+              Файл
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inputMode === 'url'}
+              className={inputMode === 'url' ? 'primary' : 'tertiary'}
+              onClick={() => setInputMode('url')}
+            >
+              По ссылке (URL)
+            </button>
+          </div>
+          {inputMode === 'file' ? (
           <div
             className={`shot-dropzone${dragOver ? ' over' : ''}`}
             onDragOver={(event) => { event.preventDefault(); setDragOver(true) }}
@@ -553,6 +649,28 @@ export function NewVideoLesson({
               <p className="meta" role="status">Загрузка: {uploadPercent}%</p>
             )}
           </div>
+          ) : (
+            <div className="shot-dropzone">
+              <label>Ссылка на видео
+                <input
+                  value={videoUrl}
+                  onChange={(event) => setVideoUrl(event.target.value)}
+                  placeholder="Прямая ссылка, Яндекс Диск, Google Диск, YouTube, Rutube или VK Видео"
+                  disabled={uploadPercent !== null}
+                />
+              </label>
+              <p className="hint">Можно указать прямую ссылку на файл, публичную ссылку Яндекс Диска или Google Диска, а также YouTube, Rutube и VK Видео.</p>
+              <button type="button" className="primary" disabled={uploadPercent !== null} onClick={() => { void takeUrl() }}>
+                {uploadPercent !== null ? 'Скачиваю…' : 'Скачать видео'}
+              </button>
+              {uploadPercent !== null && (
+                <div className="download-progress" role="status">
+                  <progress max={100} value={uploadPercent} />
+                  <p className="meta">{downloadPhase || 'Скачиваю видео…'} {uploadPercent}%</p>
+                </div>
+              )}
+            </div>
+          )}
           {session && (
             <>
               <p className="meta">

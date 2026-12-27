@@ -65,6 +65,13 @@ function bundledFfmpegDir(): string | undefined {
   return candidates.find((dir) => existsSync(dir))
 }
 
+function bundledYtdlpDir(): string | undefined {
+  const candidates = app.isPackaged
+    ? [path.join(process.resourcesPath, 'ytdlp')]
+    : [path.join(__dirname, '..', 'ytdlp')]
+  return candidates.find((dir) => existsSync(dir))
+}
+
 function extensionDir(): string {
   if (app.isPackaged) return path.join(process.resourcesPath, 'browser-extension')
   return path.join(__dirname, '..', '..', 'extension', 'unpacked')
@@ -142,6 +149,9 @@ async function startHttp(current: StudioConfig): Promise<StudioServer> {
   const dirs = applyDataEnv(current)
   const ffmpegDir = bundledFfmpegDir()
   if (ffmpegDir) process.env.UITRAINER_FFMPEG_DIR = ffmpegDir
+  const ytdlpDir = bundledYtdlpDir()
+  if (ytdlpDir) process.env.UITRAINER_YTDLP_DIR = ytdlpDir
+  process.env.UITRAINER_YTDLP_CACHE = path.join(cacheRoot(), 'ytdlp')
   lessonsDir = dirs.lessonsDir
   await mkdir(dirs.lessonsDir, { recursive: true })
   await mkdir(dirs.capturesDir, { recursive: true })
