@@ -96,7 +96,7 @@ export function Stage({ lessonId, screen, documentHtml, screenshotSrc, step, ren
       if (!inline && (doc.URL === 'about:blank' || doc.URL.startsWith('about:'))) return;
       if (inline && doc.body.childElementCount === 0) return;
       if (doc.documentElement.dataset.trainerBound === 'yes') return;
-      bindDocument(doc, attemptRef, interactiveRef);
+      bindFrameTree(doc, attemptRef, interactiveRef);
       restoreFrozenScroll(doc, pageScroll);
       paintDom(doc, stepRef.current, demoRef.current, demoCheckedRef.current, highlightRef.current, autoScrollRef.current);
       onReady(token);
@@ -437,9 +437,35 @@ function ScreenshotField({
   );
 }
 
+function bindFrameTree(
+  doc: Document,
+  attemptRef: { current: ((attempt: Attempt) => void) | null },
+  interactiveRef: { current: boolean },
+) {
+  bindDocument(doc, attemptRef, interactiveRef);
+  for (const frame of doc.querySelectorAll('iframe, frame')) {
+    try {
+      const child = (frame as HTMLIFrameElement).contentDocument;
+      if (child?.documentElement) bindFrameTree(child, attemptRef, interactiveRef);
+    } catch {
+      /* sandbox or ещё не загруженный srcdoc */
+    }
+  }
+}
+
 function paintDom(doc: Document, step: LessonStep | null, demoValue: string | null, demoChecked: boolean | null = null, highlightHotspot = false, autoScroll = true) {
   doc.querySelectorAll('.trainer-target').forEach((node) => node.classList.remove('trainer-target'));
   doc.querySelectorAll('.trainer-target-preview').forEach((node) => node.classList.remove('trainer-target-preview'));
+  for (const frame of doc.querySelectorAll('iframe, frame')) {
+    try {
+      const child = (frame as HTMLIFrameElement).contentDocument;
+      if (!child) continue;
+      child.querySelectorAll('.trainer-target').forEach((node) => node.classList.remove('trainer-target'));
+      child.querySelectorAll('.trainer-target-preview').forEach((node) => node.classList.remove('trainer-target-preview'));
+    } catch {
+      /* nested frame */
+    }
+  }
   if (!step) return;
   const target = querySelectorDeep(doc, `[data-hotspot="${CSS.escape(step.hotspotId)}"]`);
   if (!target || !('classList' in target)) return;

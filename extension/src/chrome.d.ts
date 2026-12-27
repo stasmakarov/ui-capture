@@ -42,11 +42,21 @@ declare namespace chrome {
   }
   namespace scripting {
     function executeScript(injection: {
-      target: { tabId: number; allFrames?: boolean }
+      target: { tabId: number; allFrames?: boolean; frameIds?: number[] }
       files?: string[]
-      func?: (...args: never[]) => unknown
+      func?: (...args: any[]) => unknown
       args?: unknown[]
-    }): Promise<Array<{ result?: unknown }>>
+    }): Promise<Array<{ frameId?: number; result?: unknown }>>
+  }
+  namespace dom {
+    function openOrClosedShadowRoot(element: Element): ShadowRoot | null
+  }
+  namespace webNavigation {
+    function getAllFrames(details: { tabId: number }): Promise<Array<{
+      frameId: number
+      parentFrameId: number
+      url: string
+    }> | null>
   }
   namespace action {
     function setBadgeText(details: { text: string }): Promise<void>
