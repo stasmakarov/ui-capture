@@ -2,6 +2,7 @@ package io.uitrainer.platform.entity;
 
 import io.jmix.core.FileRef;
 import io.jmix.core.entity.annotation.JmixGeneratedValue;
+import io.jmix.core.entity.annotation.Listeners;
 import io.jmix.core.metamodel.annotation.InstanceName;
 import io.jmix.core.metamodel.annotation.JmixEntity;
 import jakarta.persistence.*;
@@ -12,6 +13,7 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 @JmixEntity
+@Listeners("uic_LessonVersionImmutability")
 @Table(name = "UIC_STEP_REF")
 @Entity(name = "uic_StepRef")
 public class StepRef {

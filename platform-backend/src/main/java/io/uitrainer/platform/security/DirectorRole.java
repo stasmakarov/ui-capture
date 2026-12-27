@@ -117,7 +117,7 @@ public interface DirectorRole {
     @EntityAttributePolicy(entityClass = GroupRevisionMigration.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void groupRevisionMigration();
 
-    @ViewPolicy(viewIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.TEACHER_COURSES, PlatformViews.COURSE_DETAIL, PlatformViews.COURSE_COAUTHOR_DETAIL, PlatformViews.COURSE_SHARED_WITH_DETAIL, PlatformViews.COURSE_REVISION_DETAIL, PlatformViews.COURSE_MATERIAL_DETAIL, PlatformViews.GROUP_LIST, PlatformViews.GROUP_DETAIL, PlatformViews.GROUP_COURSE_DETAIL, PlatformViews.GROUP_MEMBER_DETAIL, PlatformViews.TRAINER_REPORT, PlatformViews.GROUP_REVISION_MIGRATION, PlatformViews.REVIEW_QUEUE, PlatformViews.LESSON_DETAIL, PlatformViews.LESSON_PREVIEW, PlatformViews.COURSE_LIST})
+    @ViewPolicy(viewIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.TEACHER_COURSES, PlatformViews.COURSE_DETAIL, PlatformViews.COURSE_COAUTHOR_DETAIL, PlatformViews.COURSE_SHARED_WITH_DETAIL, PlatformViews.COURSE_REVISION_DETAIL, PlatformViews.COURSE_MATERIAL_DETAIL, PlatformViews.GROUP_LIST, PlatformViews.GROUP_DETAIL, PlatformViews.GROUP_COURSE_DETAIL, PlatformViews.GROUP_MEMBER_DETAIL, PlatformViews.TRAINER_REPORT, PlatformViews.GROUP_REVISION_MIGRATION, PlatformViews.REVIEW_QUEUE, PlatformViews.LESSON_DETAIL, PlatformViews.LESSON_PREVIEW, PlatformViews.LESSON_STEP_EDITOR, PlatformViews.COURSE_LIST})
     @MenuPolicy(menuIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.GROUP_LIST, PlatformViews.TRAINER_REPORT, PlatformViews.REVIEW_QUEUE, PlatformViews.COURSE_LIST})
     void views();
 }

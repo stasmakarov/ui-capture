@@ -54,6 +54,8 @@ public class LessonEditView extends StandardDetailView<Lesson> {
     private Checkbox publishedField;
     @ViewComponent
     private JmixButton previewLessonButton;
+    @ViewComponent
+    private JmixButton stepEditorButton;
 
     private boolean applyingPublished;
 
@@ -61,6 +63,12 @@ public class LessonEditView extends StandardDetailView<Lesson> {
     public void onInit(InitEvent event) {
         previewLessonButton.addClickListener(e -> LessonPortalPreview.open(
                 lessonPreview, portalUrl, getEditedEntity(), getEditedEntity().getCurrentVersion()));
+        stepEditorButton.addClickListener(e -> {
+            Lesson lesson = getEditedEntity();
+            if (lesson.getId() != null) {
+                getUI().ifPresent(ui -> ui.navigate("lessons/" + lesson.getId() + "/steps"));
+            }
+        });
         publishedField.addValueChangeListener(e -> {
             if (applyingPublished || entityStates.isNew(getEditedEntity())) {
                 return;
@@ -97,6 +105,7 @@ public class LessonEditView extends StandardDetailView<Lesson> {
         Lesson lesson = getEditedEntity();
         boolean canPreview = !entityStates.isNew(lesson) && lesson.getCurrentVersion() != null;
         previewLessonButton.setEnabled(canPreview);
+        stepEditorButton.setEnabled(canPreview);
         syncPublishedFieldState();
     }
 
