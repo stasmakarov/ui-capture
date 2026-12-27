@@ -107,6 +107,8 @@ public class CourseDetailView extends StandardDetailView<Course> {
     @Autowired
     private CourseMaterialService courseMaterials;
     @Autowired
+    private io.uitrainer.platform.service.FourEyesReview fourEyes;
+    @Autowired
     private Downloader downloader;
     @Value("${uitrainer.portal.url:}")
     private String portalUrl;
@@ -140,6 +142,10 @@ public class CourseDetailView extends StandardDetailView<Course> {
     @ViewComponent
     private JmixButton publishRevisionButton;
     @ViewComponent
+    private JmixButton submitRevisionReviewButton;
+    @ViewComponent
+    private JmixButton returnRevisionButton;
+    @ViewComponent
     private JmixButton archiveRevisionButton;
     @ViewComponent
     private TypedTextField<String> statusField;
@@ -147,6 +153,10 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private Span statusHint;
     @ViewComponent
     private JmixButton publishCourseButton;
+    @ViewComponent
+    private JmixButton submitCourseReviewButton;
+    @ViewComponent
+    private JmixButton returnCourseButton;
     @ViewComponent
     private JmixButton publishUpdateButton;
     @ViewComponent
@@ -211,6 +221,8 @@ public class CourseDetailView extends StandardDetailView<Course> {
         createRevisionDraftButton.addClickListener(e -> createRevisionDraft());
         editRevisionDraftButton.addClickListener(e -> openSelectedRevision());
         publishRevisionButton.addClickListener(e -> publishSelectedRevision());
+        submitRevisionReviewButton.addClickListener(e -> submitSelectedRevision());
+        returnRevisionButton.addClickListener(e -> returnSelectedRevision());
         archiveRevisionButton.addClickListener(e -> archiveSelectedRevision());
         revisionsDataGrid.addSelectionListener(e -> refreshRevisionButtons());
         revisionsDataGrid.addItemDoubleClickListener(e -> openRevision(e.getItem()));
@@ -232,6 +244,9 @@ public class CourseDetailView extends StandardDetailView<Course> {
                 .setKey("revisionLabel")
                 .setAutoWidth(true);
         publishCourseButton.addClickListener(e -> startCoursePublish(false));
+        submitCourseReviewButton.addClickListener(e -> runLifecycle(
+                () -> courseLifecycle.submitForReview(getEditedEntity()), "Курс отправлен на проверку"));
+        returnCourseButton.addClickListener(e -> askReturnCourse());
         publishUpdateButton.addClickListener(e -> startCoursePublish(true));
         unpublishCourseButton.addClickListener(e -> runLifecycle(() -> courseLifecycle.unpublish(getEditedEntity()),
                 "Публикация курса отменена"));
@@ -292,6 +307,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
         boolean editor = courseAccess.canEdit(course);
         boolean archived = course.getStatus() == CourseStatus.ARCHIVED;
         boolean manage = courseAccess.canManageAccess(course) && !archived;
+        boolean approver = access.isAdmin() || access.isReviewer() || access.isDirector();
         refreshStatusUi();
         reloadTeachers();
         reloadMaterials();
@@ -303,9 +319,14 @@ public class CourseDetailView extends StandardDetailView<Course> {
             hideTeacherMutations();
             hideMaterialMutations();
             reloadRevisions();
+            refreshRevisionButtons();
             refreshLifecycleButtons();
             refreshPreviewButton();
             refreshMaterialButtons();
+            if (approver && !archived) {
+                publishRevisionButton.setVisible(true);
+                returnRevisionButton.setVisible(true);
+            }
             return;
         }
         availableToAllTeachersField.setReadOnly(!manage);
@@ -404,9 +425,13 @@ public class CourseDetailView extends StandardDetailView<Course> {
         Checkbox box = new Checkbox();
         box.setValue(published);
         boolean editor = canMutateContent();
+        boolean fourEyesBlocked = lessonLifecycle.fourEyesBlocksPublish(lesson);
         boolean toggleable = editor
                 && (lesson.getStatus() == LessonStatus.PUBLISHED
-                || (lesson.getStatus() == LessonStatus.DRAFT && lesson.getCurrentVersion() != null));
+                || (lesson.getStatus() == LessonStatus.DRAFT && lesson.getCurrentVersion() != null && !fourEyesBlocked));
+        if (fourEyesBlocked && lesson.getStatus() == LessonStatus.DRAFT) {
+            box.getElement().setAttribute("title", io.uitrainer.platform.service.FourEyesReview.HINT);
+        }
         box.setReadOnly(!toggleable);
         box.addValueChangeListener(e -> {
             if (applyingPublished) {
@@ -552,9 +577,21 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private void refreshRevisionButtons() {
         CourseRevision selected = revisionsDataGrid.getSingleSelectedItem();
         boolean editor = canMutateContent();
+        boolean approver = access.isAdmin() || access.isReviewer() || access.isDirector();
+        boolean fourEyesBlocked = courseRevisions.fourEyesBlocksPublish(selected);
         editRevisionDraftButton.setEnabled(selected != null);
-        publishRevisionButton.setEnabled(editor && selected != null
-                && selected.getStatus() == CourseRevisionStatus.DRAFT);
+        boolean draft = selected != null && selected.getStatus() == CourseRevisionStatus.DRAFT;
+        boolean review = selected != null && selected.getStatus() == CourseRevisionStatus.REVIEW;
+        publishRevisionButton.setEnabled(selected != null && !fourEyesBlocked
+                && ((editor && draft) || (approver && (draft || review))));
+        publishRevisionButton.setVisible(editor || approver);
+        if (fourEyesBlocked) {
+            publishRevisionButton.setTooltipText(io.uitrainer.platform.service.FourEyesReview.HINT);
+        }
+        submitRevisionReviewButton.setVisible(editor && fourEyes.required());
+        submitRevisionReviewButton.setEnabled(editor && draft);
+        returnRevisionButton.setVisible(editor || approver);
+        returnRevisionButton.setEnabled((editor || approver) && review);
         archiveRevisionButton.setEnabled(editor && selected != null
                 && selected.getStatus() == CourseRevisionStatus.PUBLISHED);
     }
@@ -562,6 +599,8 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private void hideRevisionMutations() {
         createRevisionDraftButton.setVisible(false);
         publishRevisionButton.setVisible(false);
+        submitRevisionReviewButton.setVisible(false);
+        returnRevisionButton.setVisible(false);
         archiveRevisionButton.setVisible(false);
         editRevisionDraftButton.setText("Открыть редакцию");
     }
@@ -594,6 +633,61 @@ public class CourseDetailView extends StandardDetailView<Course> {
         } catch (RuntimeException ex) {
             Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE);
         }
+    }
+
+    private void submitSelectedRevision() {
+        CourseRevision selected = revisionsDataGrid.getSingleSelectedItem();
+        if (selected == null) {
+            return;
+        }
+        try {
+            courseRevisions.submitRevisionForReview(selected);
+            reloadRevisions();
+            Notification.show("Редакция отправлена на проверку", 3000, Notification.Position.BOTTOM_END);
+        } catch (RuntimeException ex) {
+            Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE);
+        }
+    }
+
+    private void returnSelectedRevision() {
+        CourseRevision selected = revisionsDataGrid.getSingleSelectedItem();
+        if (selected == null) {
+            return;
+        }
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle("Вернуть редакцию на доработку");
+        com.vaadin.flow.component.textfield.TextArea comment = new com.vaadin.flow.component.textfield.TextArea("Комментарий");
+        comment.setWidthFull();
+        dialog.add(comment);
+        Button confirm = new Button("Вернуть", e -> {
+            try {
+                courseRevisions.returnRevisionToDraft(selected, comment.getValue());
+                dialog.close();
+                reloadRevisions();
+                Notification.show("Редакция возвращена в черновик", 3000, Notification.Position.BOTTOM_END);
+            } catch (RuntimeException ex) {
+                Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE);
+            }
+        });
+        confirm.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        dialog.getFooter().add(confirm, new Button("Отмена", e -> dialog.close()));
+        dialog.open();
+    }
+
+    private void askReturnCourse() {
+        Dialog dialog = new Dialog();
+        dialog.setHeaderTitle("Вернуть курс на доработку");
+        com.vaadin.flow.component.textfield.TextArea comment = new com.vaadin.flow.component.textfield.TextArea("Комментарий");
+        comment.setWidthFull();
+        dialog.add(comment);
+        Button confirm = new Button("Вернуть", e -> {
+            dialog.close();
+            runLifecycle(() -> courseLifecycle.returnToDraft(getEditedEntity(), comment.getValue()),
+                    "Курс возвращен в черновик");
+        });
+        confirm.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
+        dialog.getFooter().add(confirm, new Button("Отмена", e -> dialog.close()));
+        dialog.open();
     }
 
     private void archiveSelectedRevision() {
@@ -763,6 +857,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
         statusField.setValue(StatusBadges.courseLabel(status));
         statusHint.setText(switch (status) {
             case DRAFT -> "Черновик не виден в открытом каталоге и его нельзя назначить новой группе.";
+            case REVIEW -> "Курс на проверке. Публикацию должен подтвердить другой проверяющий.";
             case PUBLISHED -> "Уроки можно править — действующие группы учатся по своей редакции.";
             case ARCHIVED -> "Архивный курс только для чтения. Существующие группы и отчёты остаются доступны.";
         });
@@ -772,11 +867,27 @@ public class CourseDetailView extends StandardDetailView<Course> {
         Course course = getEditedEntity();
         boolean saved = !entityStates.isNew(course) && course.getId() != null;
         boolean editor = saved && courseAccess.canEdit(course);
+        boolean approver = saved && (access.isAdmin() || access.isReviewer() || access.isDirector());
+        boolean fourEyesBlocked = saved && courseLifecycle.fourEyesBlocksPublish(course);
         CourseStatus status = course.getStatus() == null ? CourseStatus.DRAFT : course.getStatus();
-        publishCourseButton.setVisible(editor && status == CourseStatus.DRAFT);
-        archiveCourseButton.setVisible(editor && (status == CourseStatus.DRAFT || status == CourseStatus.PUBLISHED));
+        boolean canPublishStatus = status == CourseStatus.DRAFT || status == CourseStatus.REVIEW;
+        publishCourseButton.setVisible((editor || approver) && canPublishStatus);
+        publishCourseButton.setEnabled(!fourEyesBlocked && ((editor && status == CourseStatus.DRAFT)
+                || (approver && canPublishStatus && !fourEyesBlocked)));
+        if (fourEyesBlocked) {
+            publishCourseButton.setTooltipText(io.uitrainer.platform.service.FourEyesReview.HINT);
+        }
+        submitCourseReviewButton.setVisible(editor && status == CourseStatus.DRAFT && fourEyes.required());
+        returnCourseButton.setVisible((editor || approver) && status == CourseStatus.REVIEW);
+        archiveCourseButton.setVisible(editor && (status == CourseStatus.DRAFT || status == CourseStatus.PUBLISHED
+                || status == CourseStatus.REVIEW));
         boolean unpublished = saved && status == CourseStatus.PUBLISHED && courseLifecycle.canPublishUpdate(course);
-        publishUpdateButton.setVisible(editor && unpublished);
+        publishUpdateButton.setVisible((editor || approver) && unpublished);
+        publishUpdateButton.setEnabled(!fourEyesBlocked);
+        if (fourEyesBlocked) {
+            publishUpdateButton.setTooltipText(io.uitrainer.platform.service.FourEyesReview.HINT);
+            statusHint.setText(io.uitrainer.platform.service.FourEyesReview.HINT);
+        }
         unpublishCourseButton.setVisible(editor && status == CourseStatus.PUBLISHED);
         restoreCourseButton.setVisible(editor && status == CourseStatus.ARCHIVED);
     }

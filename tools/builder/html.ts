@@ -2,10 +2,22 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { JSDOM } from 'jsdom';
 import { createCache, Mirror, rebuild } from 'rrweb-snapshot';
-import { forEachComposedElement, querySelectorPiercing } from '../../shared/frozenDom.ts';
+import { FRAME_PIERCE, forEachComposedElement, querySelectorPiercing } from '../../shared/frozenDom.ts';
 import type { DescribedElement, SavedAsset } from '../capture/types.ts';
 
 const ASSET_ATTRS = ['src', 'href', 'poster'] as const;
+
+function flattenShadowRoots(root: ParentNode, document: Document): void {
+  for (const el of [...root.querySelectorAll('*')]) {
+    const shadow = el.shadowRoot;
+    if (!shadow) continue;
+    flattenShadowRoots(shadow, document);
+    const template = document.createElement('template');
+    template.setAttribute('shadowrootmode', 'open');
+    while (shadow.firstChild) template.content.appendChild(shadow.firstChild);
+    el.insertBefore(template, el.firstChild);
+  }
+}
 
 export function rebuildRrweb(snapshot: unknown, url: string): string {
   const dom = new JSDOM('<!DOCTYPE html><html><head></head><body></body></html>', { url });
@@ -16,6 +28,7 @@ export function rebuildRrweb(snapshot: unknown, url: string): string {
     hackCss: true,
     UNSAFE_allowUnprotectedRebuild: true,
   });
+  flattenShadowRoots(dom.window.document, dom.window.document);
   return dom.serialize();
 }
 
@@ -24,7 +37,11 @@ function stripActiveContent(document: Document) {
   document.querySelectorAll('link[rel="modulepreload"], link[rel="preload"][as="script"]').forEach((node) => node.remove());
   document.querySelectorAll('iframe, frame').forEach((node) => {
     node.removeAttribute('src');
-    node.removeAttribute('srcdoc');
+    const srcdoc = node.getAttribute('srcdoc');
+    if (!srcdoc) return;
+    const nested = new JSDOM(srcdoc);
+    stripActiveContent(nested.window.document);
+    node.setAttribute('srcdoc', `<!DOCTYPE html>\n${nested.window.document.documentElement.outerHTML}`);
   });
   document.querySelectorAll('base').forEach((node) => node.remove());
   const nodes = document.querySelectorAll('*');
@@ -41,6 +58,76 @@ function stripActiveContent(document: Document) {
   meta.setAttribute('http-equiv', 'Content-Security-Policy');
   meta.setAttribute('content', "script-src 'none'; object-src 'none'; base-uri 'none'");
   document.head?.prepend(meta);
+}
+
+function nodeInDocument(document: Document, node: Element): boolean {
+  if (node.ownerDocument === document && document.contains(node)) return true;
+  const root = node.getRootNode();
+  return root === document || (root as ShadowRoot).host != null && document.contains((root as ShadowRoot).host);
+}
+
+function markSelector(document: Document, selector: string, hotspotId: string): boolean {
+  const parts = selector.split(FRAME_PIERCE).map((part) => part.trim()).filter(Boolean);
+  if (!parts.length) return false;
+  let scope: Document = document;
+  let frame: Element | null = null;
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index] ?? '';
+    const last = index === parts.length - 1;
+    const node = querySelectorPiercing(scope, part);
+    if (!node) return false;
+    if (last) {
+      if (frame && scope !== document && !nodeInDocument(document, node)) {
+        node.setAttribute('data-hotspot', hotspotId);
+        frame.setAttribute('srcdoc', `<!DOCTYPE html>\n${scope.documentElement.outerHTML}`);
+        return true;
+      }
+      node.setAttribute('data-hotspot', hotspotId);
+      return true;
+    }
+    frame = node;
+    const srcdoc = frame.getAttribute('srcdoc');
+    if (srcdoc) {
+      scope = new JSDOM(srcdoc).window.document;
+      continue;
+    }
+    try {
+      const live = (frame as HTMLIFrameElement).contentDocument;
+      if (live?.documentElement) {
+        scope = live;
+        continue;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+  return false;
+}
+
+function markExtraHotspots(document: Document, start: number): number {
+  let extra = start;
+  forEachComposedElement(document, (node) => {
+    if (node.hasAttribute('data-hotspot')) return;
+    let listed = false;
+    try {
+      listed = node.matches('input, textarea, select, button, a, [role="tab"]');
+    } catch {
+      listed = false;
+    }
+    if (!listed || !kindOf(node)) return;
+    const id = `x${extra}`;
+    extra += 1;
+    node.setAttribute('data-hotspot', id);
+  });
+  for (const frame of document.querySelectorAll('iframe, frame')) {
+    const srcdoc = frame.getAttribute('srcdoc');
+    if (!srcdoc) continue;
+    const nested = new JSDOM(srcdoc);
+    extra = markExtraHotspots(nested.window.document, extra);
+    frame.setAttribute('srcdoc', `<!DOCTYPE html>\n${nested.window.document.documentElement.outerHTML}`);
+  }
+  return extra;
 }
 
 function kindOf(el: Element): DescribedElement['kind'] | null {
@@ -68,27 +155,9 @@ export function applyHotspots(html: string, elements: DescribedElement[], pageUr
   stripActiveContent(document);
   const missing: string[] = [];
   for (const element of elements) {
-    const node = querySelectorPiercing(document, element.selector);
-    if (!node) {
-      missing.push(element.selector);
-      continue;
-    }
-    node.setAttribute('data-hotspot', element.hotspotId);
+    if (!markSelector(document, element.selector, element.hotspotId)) missing.push(element.selector);
   }
-  let extra = 0;
-  forEachComposedElement(document, (node) => {
-    if (node.hasAttribute('data-hotspot')) return;
-    let listed = false;
-    try {
-      listed = node.matches('input, textarea, select, button, a, [role="tab"]');
-    } catch {
-      listed = false;
-    }
-    if (!listed || !kindOf(node)) return;
-    const id = `x${extra}`;
-    extra += 1;
-    node.setAttribute('data-hotspot', id);
-  });
+  markExtraHotspots(document, 0);
   return { html: `<!DOCTYPE html>\n${document.documentElement.outerHTML}`, missing };
 }
 
@@ -221,6 +290,13 @@ export async function localizeHtml(options: {
       node.setAttribute('srcset', parts.join(', '));
     }
   }
+  for (const frame of document.querySelectorAll('iframe, frame')) {
+    const srcdoc = frame.getAttribute('srcdoc');
+    if (!srcdoc) continue;
+    const nested = await localizeHtml({ ...options, html: srcdoc });
+    frame.setAttribute('srcdoc', nested.html);
+    for (const asset of nested.missingAssets) missingAssets.add(asset);
+  }
   return { html: `<!DOCTYPE html>\n${document.documentElement.outerHTML}`, missingAssets: [...missingAssets] };
 }
 
@@ -232,7 +308,7 @@ function frozenScopes(document: Document): ParentNode[] {
     const scope = stack.pop();
     if (!scope || seen.has(scope)) continue;
     seen.add(scope);
-    for (const template of scope.querySelectorAll('template[shadowrootmode="open"]')) {
+    for (const template of scope.querySelectorAll('template[shadowrootmode="open"], template[shadowrootmode="closed"]')) {
       const content = (template as HTMLTemplateElement).content;
       if (!content || seen.has(content)) continue;
       roots.push(content);

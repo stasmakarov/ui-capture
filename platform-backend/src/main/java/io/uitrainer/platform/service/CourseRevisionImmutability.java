@@ -39,7 +39,10 @@ public class CourseRevisionImmutability {
         }
         boolean statusOnlyArchive = stored.getStatus() == CourseRevisionStatus.PUBLISHED
                 && revision.getStatus() == CourseRevisionStatus.ARCHIVED;
-        if (statusOnlyArchive) {
+        boolean reviewDecision = stored.getStatus() == CourseRevisionStatus.REVIEW
+                && (revision.getStatus() == CourseRevisionStatus.PUBLISHED
+                || revision.getStatus() == CourseRevisionStatus.DRAFT);
+        if (statusOnlyArchive || reviewDecision) {
             return;
         }
         if (stored.getStatus() != revision.getStatus()

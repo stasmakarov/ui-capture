@@ -35,13 +35,16 @@ public class CourseRevisionService {
     private final TimeSource timeSource;
     private final CourseAccessService courseAccess;
     private final CurrentUserAccess access;
+    private final FourEyesReview fourEyes;
 
     public CourseRevisionService(DataManager dataManager, TimeSource timeSource,
-                                 CourseAccessService courseAccess, CurrentUserAccess access) {
+                                 CourseAccessService courseAccess, CurrentUserAccess access,
+                                 FourEyesReview fourEyes) {
         this.dataManager = dataManager;
         this.timeSource = timeSource;
         this.courseAccess = courseAccess;
         this.access = access;
+        this.fourEyes = fourEyes;
     }
 
     @Transactional
@@ -59,7 +62,7 @@ public class CourseRevisionService {
             }
             save.saving(snapshotLesson(draft, version, order++, true, null));
         }
-        dataManager.save(save);
+        dataManager.unconstrained().save(save);
         return reload(draft.getId());
     }
 
@@ -130,8 +133,11 @@ public class CourseRevisionService {
      */
     @Transactional
     public CourseRevision publishRevision(CourseRevision revision, @Nullable String notes) {
-        CourseRevision draft = requireDraft(revision);
-        assertCanEdit(draft.getCourse());
+        CourseRevision draft = loadRevision(revision.getId());
+        if (draft.getStatus() != CourseRevisionStatus.DRAFT && draft.getStatus() != CourseRevisionStatus.REVIEW) {
+            throw new ConflictException("Опубликовать можно только черновик редакции или редакцию на проверке");
+        }
+        assertCanPublish(draft, true);
         List<CourseRevisionLesson> lessons = lessonsOf(draft.getId());
         if (lessons.isEmpty()) {
             throw new ValidationException("Нельзя опубликовать редакцию без уроков");
@@ -141,8 +147,67 @@ public class CourseRevisionService {
         }
         draft.setStatus(CourseRevisionStatus.PUBLISHED);
         draft.setPublishedAt(timeSource.now().toOffsetDateTime());
+        draft.setSubmittedBy(null);
+        dataManager.unconstrained().save(draft);
+        return reload(draft.getId());
+    }
+
+    /** Публикация снимка при публикации курса: авторство уже проверено на уровне курса. */
+    @Transactional
+    public CourseRevision publishSnapshot(CourseRevision revision, @Nullable String notes) {
+        CourseRevision draft = loadRevision(revision.getId());
+        if (draft.getStatus() != CourseRevisionStatus.DRAFT && draft.getStatus() != CourseRevisionStatus.REVIEW) {
+            throw new ConflictException("Опубликовать можно только черновик редакции или редакцию на проверке");
+        }
+        assertCanPublish(draft, false);
+        List<CourseRevisionLesson> lessons = lessonsOf(draft.getId());
+        if (lessons.isEmpty()) {
+            throw new ValidationException("Нельзя опубликовать редакцию без уроков");
+        }
+        if (notes != null) {
+            draft.setNotes(notes);
+        }
+        draft.setStatus(CourseRevisionStatus.PUBLISHED);
+        draft.setPublishedAt(timeSource.now().toOffsetDateTime());
+        draft.setSubmittedBy(null);
+        dataManager.unconstrained().save(draft);
+        return reload(draft.getId());
+    }
+
+    @Transactional
+    public CourseRevision submitRevisionForReview(CourseRevision revision) {
+        CourseRevision draft = requireDraft(revision);
+        assertCanEdit(draft.getCourse());
+        if (lessonsOf(draft.getId()).isEmpty()) {
+            throw new ValidationException("Нельзя отправить на проверку редакцию без уроков");
+        }
+        draft.setStatus(CourseRevisionStatus.REVIEW);
+        draft.setSubmittedBy(access.username());
         dataManager.save(draft);
         return reload(draft.getId());
+    }
+
+    @Transactional
+    public CourseRevision returnRevisionToDraft(CourseRevision revision, @Nullable String comment) {
+        CourseRevision loaded = loadRevision(revision.getId());
+        if (loaded.getStatus() != CourseRevisionStatus.REVIEW) {
+            throw new ConflictException("Вернуть на доработку можно только редакцию на проверке");
+        }
+        if (comment == null || comment.trim().isEmpty()) {
+            throw new ValidationException("Чтобы вернуть редакцию на доработку, напишите комментарий");
+        }
+        assertCanPublish(loaded);
+        loaded.setStatus(CourseRevisionStatus.DRAFT);
+        loaded.setSubmittedBy(null);
+        if (comment != null && !comment.isBlank()) {
+            loaded.setNotes(comment.trim());
+        }
+        dataManager.unconstrained().save(loaded);
+        return reload(loaded.getId());
+    }
+
+    public boolean fourEyesBlocksPublish(CourseRevision revision) {
+        return revision != null && fourEyes.required() && fourEyes.isRevisionAuthor(revision);
     }
 
     /**
@@ -486,12 +551,37 @@ public class CourseRevisionService {
                 throw new ConflictException(CourseLifecycleService.ARCHIVED_READ_ONLY);
             }
         }
-        if (access.isAdmin() || "system".equals(access.username())) {
+        if (access.isAdmin() || "system".equals(access.username()) || courseAccess.canEdit(course)
+                || fourEyes.canApproveAsOtherReviewer()) {
             return;
         }
-        if (!courseAccess.canEdit(course)) {
-            throw new AccessException("Недостаточно прав для изменения редакции курса");
+        throw new AccessException("Недостаточно прав для изменения редакции курса");
+    }
+
+    private void assertCanPublish(CourseRevision revision) {
+        assertCanPublish(revision, true);
+    }
+
+    private void assertCanPublish(CourseRevision revision, boolean enforceFourEyes) {
+        Course course = revision.getCourse();
+        if (course != null && course.getId() != null) {
+            Course stored = dataManager.unconstrained().load(Course.class)
+                    .id(course.getId())
+                    .fetchPlan(FetchPlan.BASE)
+                    .optional()
+                    .orElse(course);
+            if (stored.getStatus() == io.uitrainer.platform.entity.CourseStatus.ARCHIVED) {
+                throw new ConflictException(CourseLifecycleService.ARCHIVED_READ_ONLY);
+            }
         }
+        if (enforceFourEyes && fourEyes.required() && fourEyes.isRevisionAuthor(revision)) {
+            throw new AccessException(FourEyesReview.BLOCKED);
+        }
+        if (access.isAdmin() || "system".equals(access.username()) || courseAccess.canEdit(course)
+                || fourEyes.canApproveAsOtherReviewer()) {
+            return;
+        }
+        throw new AccessException("Недостаточно прав для публикации редакции курса");
     }
 
     public record EffectiveLesson(Lesson lesson, @Nullable LessonVersion lessonVersion, int sortOrder,

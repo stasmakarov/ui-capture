@@ -170,7 +170,7 @@ public class LessonAccessListener implements BeforeDeleteEntityListener<Lesson> 
         if (access.isAdmin()) {
             return;
         }
-        if (Boolean.TRUE.equals(LIFECYCLE_SAVE.get()) && access.isReviewer()) {
+        if (Boolean.TRUE.equals(LIFECYCLE_SAVE.get()) && (access.isReviewer() || access.isDirector())) {
             return;
         }
         assertCanMutate(lesson, course, isNew);

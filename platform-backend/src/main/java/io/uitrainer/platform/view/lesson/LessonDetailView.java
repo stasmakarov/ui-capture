@@ -88,6 +88,7 @@ public class LessonDetailView extends StandardView {
         journal.addColumn(t -> StatusBadges.label(t.getToStatus())).setHeader("В статус").setFlexGrow(1);
         journal.addColumn(t -> t.getLessonVersion() == null ? "" : "v" + t.getLessonVersion().getVersionNo()).setHeader("Версия").setWidth("6em").setFlexGrow(0);
         journal.addColumn(LifecycleTransition::getComment).setHeader("Комментарий").setFlexGrow(3);
+        journal.addColumn(t -> Boolean.TRUE.equals(t.getSelfApproved()) ? "да" : "").setHeader("Самоутверждение").setFlexGrow(1);
         journal.setId("journalGrid");
 
         steps.addColumn(s -> s.getIndex() + 1).setHeader("№").setWidth("5em").setFlexGrow(0);
@@ -145,17 +146,32 @@ public class LessonDetailView extends StandardView {
             duplicate.setId("duplicateLesson");
             actions.add(duplicate);
         }
-        if (LessonLifecycleService.hasUnpublishedVersion(lesson)) {
+        boolean fourEyesBlocked = lifecycle.fourEyesBlocksPublish(lesson);
+        boolean unpublishedVersion = LessonLifecycleService.hasUnpublishedVersion(lesson);
+        if (unpublishedVersion) {
             Button publishVersion = new Button("Опубликовать версию " + lesson.getCurrentVersion().getVersionNo(),
                     e -> doPublishCurrent());
             publishVersion.setId("publishCurrentVersion");
             publishVersion.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-            actions.add(publishVersion);
+            if (fourEyesBlocked) {
+                publishVersion.setEnabled(false);
+                publishVersion.setTooltipText(io.uitrainer.platform.service.FourEyesReview.HINT);
+                actions.add(publishVersion);
+            } else if (lifecycle.canPublishCurrentVersion(lesson)) {
+                actions.add(publishVersion);
+            }
         }
         List<LessonStatus> available = lifecycle.availableTransitions(lesson);
-        if (available.isEmpty() && !LessonLifecycleService.hasUnpublishedVersion(lesson)) {
+        if (fourEyesBlocked && (lesson.getStatus() == LessonStatus.DRAFT || lesson.getStatus() == LessonStatus.REVIEW
+                || unpublishedVersion)) {
+            Span hint = new Span(io.uitrainer.platform.service.FourEyesReview.HINT);
+            hint.setId("fourEyesHint");
+            hint.getStyle().set("color", "var(--lumo-secondary-text-color)");
+            actions.add(hint);
+        }
+        if (available.isEmpty() && !unpublishedVersion && !fourEyesBlocked) {
             actions.add(new Span("Доступных переходов нет"));
-        } else if (!available.isEmpty()) {
+        } else if (!available.isEmpty() || fourEyesBlocked) {
             actions.add(comment);
             for (LessonStatus to : available) {
                 LessonStatus from = lesson.getStatus();
@@ -171,6 +187,13 @@ public class LessonDetailView extends StandardView {
                 else if (to == LessonStatus.REVIEW) button.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
                 else button.addThemeVariants(ButtonVariant.LUMO_CONTRAST);
                 actions.add(button);
+            }
+            if (fourEyesBlocked && (lesson.getStatus() == LessonStatus.DRAFT || lesson.getStatus() == LessonStatus.REVIEW)) {
+                Button blockedPublish = new Button("Опубликовать");
+                blockedPublish.setId("transition-published");
+                blockedPublish.setEnabled(false);
+                blockedPublish.setTooltipText(io.uitrainer.platform.service.FourEyesReview.HINT);
+                actions.add(blockedPublish);
             }
         }
         if (lesson.getCurrentVersion() != null) {
