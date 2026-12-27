@@ -46,6 +46,7 @@
             <button id="saveAndCloseButton" action="saveCloseAction"/>
             <button id="closeButton" action="closeAction"/>
             <button id="previewLessonButton" text="Превью" icon="EYE"/>
+            <button id="stepEditorButton" text="Редактор шагов" icon="EDIT"/>
         </hbox>
     </layout>
 </view>

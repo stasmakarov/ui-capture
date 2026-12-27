@@ -97,7 +97,7 @@ class LessonEditViewTest {
         List<String> actionIds = actions.getChildren()
                 .map(child -> child.getId().orElse(""))
                 .toList();
-        assertThat(actionIds).containsExactly("saveAndCloseButton", "closeButton", "previewLessonButton");
+        assertThat(actionIds).containsExactly("saveAndCloseButton", "closeButton", "previewLessonButton", "stepEditorButton");
         dialog.close();
     }
 

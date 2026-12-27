@@ -5,6 +5,7 @@ public final class PlatformViews {
     public static final String LESSON_DETAIL = "uic_Lesson.detail";
     public static final String LESSON_EDIT = "uic_Lesson.edit";
     public static final String LESSON_PREVIEW = "uic_LessonPreview";
+    public static final String LESSON_STEP_EDITOR = "uic_LessonStepEditor";
     public static final String STUDIO_TOKENS = "uic_StudioToken.list";
     public static final String COURSE_LIST = "uic_Course.list";
     public static final String COURSE_DETAIL = "uic_Course.detail";

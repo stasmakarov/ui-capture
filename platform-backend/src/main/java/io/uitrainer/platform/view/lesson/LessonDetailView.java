@@ -26,6 +26,7 @@ import io.uitrainer.platform.service.CurrentUserAccess;
 import io.uitrainer.platform.service.LessonCopyService;
 import io.uitrainer.platform.service.LessonLifecycleService;
 import io.uitrainer.platform.service.LessonPreviewService;
+import io.uitrainer.platform.service.LessonStepEditorService;
 import io.uitrainer.platform.view.main.MainView;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -48,6 +49,8 @@ public class LessonDetailView extends StandardView {
     private CurrentUserAccess access;
     @Autowired
     private LessonPreviewService lessonPreview;
+    @Autowired
+    private LessonStepEditorService stepEditor;
     @Value("${uitrainer.portal.url:}")
     private String portalUrl;
 
@@ -135,7 +138,7 @@ public class LessonDetailView extends StandardView {
         if (LessonLifecycleService.hasUnpublishedVersion(lesson)) {
             int currentNo = lesson.getCurrentVersion().getVersionNo();
             int publishedNo = lesson.getPublishedVersion().getVersionNo();
-            info.add(new Span("Загружена версия v" + currentNo + ", ученики видят v" + publishedNo));
+            info.add(new Span("Загружена версия v" + currentNo + ", студенты видят v" + publishedNo));
         }
         info.getChildren().skip(1).forEach(c -> c.getElement().getStyle().set("color", "var(--lumo-secondary-text-color)"));
 
@@ -177,6 +180,13 @@ public class LessonDetailView extends StandardView {
             Button preview = LessonPortalPreview.button(lessonPreview, portalUrl, lesson, lesson.getCurrentVersion());
             preview.setId("previewCurrentLesson");
             actions.add(preview);
+            Button stepEditorButton = new Button("Редактор шагов", VaadinIcon.EDIT.create(),
+                    e -> getUI().ifPresent(ui -> ui.navigate("lessons/" + lesson.getId() + "/steps")));
+            stepEditorButton.setId("openStepEditor");
+            if (!stepEditor.canEditInPlace(lesson.getId()) && lesson.getStatus() != io.uitrainer.platform.entity.LessonStatus.DRAFT) {
+                stepEditorButton.setText("Редактировать шаги (создать новый черновик)");
+            }
+            actions.add(stepEditorButton);
         }
 
         versions.setItems(dataManager.load(LessonVersion.class)
