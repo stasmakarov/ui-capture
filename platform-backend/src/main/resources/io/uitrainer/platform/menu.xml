@@ -13,6 +13,7 @@
     <item view="uic_TrainerReport" title="msg://io.uitrainer.platform/menu.reports" icon="BAR_CHART"/>
     <menu id="administration" title="msg://io.uitrainer.platform/menu.administration" icon="COG">
         <item view="uic_StudioToken.list" title="msg://io.uitrainer.platform/menu.studioTokens" icon="KEY"/>
+        <item view="uic_PlatformSettings" title="msg://io.uitrainer.platform/menu.settings" icon="COG"/>
         <item view="uic_User.list" title="msg://io.uitrainer.platform/menu.users" icon="USERS"/>
         <item view="sec_ResourceRoleModel.list"
               title="msg://io.jmix.securityflowui.view.resourcerole/resourceRoleModelListView.menu"

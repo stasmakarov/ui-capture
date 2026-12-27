@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<view xmlns="http://jmix.io/schema/flowui/view"
+      title="msg://platformSettingsView.title"
+      messagesGroup="io.uitrainer.platform.view.settings">
+    <layout>
+        <h3 text="msg://platformSettingsView.title"/>
+        <checkbox id="requireFourEyesReviewField" label="msg://requireFourEyesReview"
+                  helperText="msg://requireFourEyesReview.helper"/>
+        <hbox>
+            <button id="saveButton" text="msg://save" themeNames="primary"/>
+        </hbox>
+    </layout>
+</view>

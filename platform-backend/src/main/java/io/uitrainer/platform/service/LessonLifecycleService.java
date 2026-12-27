@@ -32,15 +32,17 @@ public class LessonLifecycleService {
     private final CourseAccessService courseAccess;
     private final TimeSource timeSource;
     private final ObjectMapper objectMapper;
+    private final FourEyesReview fourEyes;
 
     public LessonLifecycleService(DataManager dataManager, CurrentUserAccess access,
                                   CourseAccessService courseAccess, TimeSource timeSource,
-                                  ObjectMapper objectMapper) {
+                                  ObjectMapper objectMapper, FourEyesReview fourEyes) {
         this.dataManager = dataManager;
         this.access = access;
         this.courseAccess = courseAccess;
         this.timeSource = timeSource;
         this.objectMapper = objectMapper;
+        this.fourEyes = fourEyes;
     }
 
     public static boolean hasUnpublishedVersion(Lesson lesson) {
@@ -102,6 +104,9 @@ public class LessonLifecycleService {
         transition.setActor(access.authenticatedUsername());
         transition.setAt(timeSource.now().toOffsetDateTime());
         transition.setComment(text == null || text.isEmpty() ? null : text);
+        if (to == LessonStatus.PUBLISHED) {
+            transition.setSelfApproved(fourEyes.lessonSelfApproved(lesson));
+        }
         LessonAccessListener.runLifecycleSave(() ->
                 dataManager.unconstrained().save(new SaveContext().saving(lesson, transition)));
         return load(lessonId);
@@ -129,6 +134,7 @@ public class LessonLifecycleService {
         transition.setActor(access.authenticatedUsername());
         transition.setAt(timeSource.now().toOffsetDateTime());
         transition.setComment("Опубликована версия " + (current == null ? "" : current.getVersionNo()));
+        transition.setSelfApproved(fourEyes.lessonSelfApproved(lesson));
         LessonAccessListener.runLifecycleSave(() ->
                 dataManager.unconstrained().save(new SaveContext().saving(lesson, transition)));
         return load(lessonId);
@@ -149,34 +155,55 @@ public class LessonLifecycleService {
     /** null — можно; иначе причина отказа. */
     @Nullable
     String denialReason(Lesson lesson, LessonStatus to) {
+        LessonStatus from = lesson.getStatus();
+        boolean publishing = to == LessonStatus.PUBLISHED
+                && (from == LessonStatus.DRAFT || from == LessonStatus.REVIEW || from == LessonStatus.PUBLISHED);
+        if (fourEyes.required() && publishing && fourEyes.isLessonAuthor(lesson)) {
+            return FourEyesReview.BLOCKED;
+        }
         if (access.isAdmin()) return null;
         boolean trainerAuthor = access.isTrainer() && (lesson.getCourse() == null
                 ? lesson.getAuthor() != null && access.username().equals(lesson.getAuthor().getUsername())
                 : courseAccess.canEdit(lesson.getCourse()));
         boolean reviewer = access.isReviewer();
-        LessonStatus from = lesson.getStatus();
+        boolean director = access.isDirector();
+        boolean otherApprover = reviewer || director;
         if (from == LessonStatus.DRAFT && to == LessonStatus.PUBLISHED) {
+            if (fourEyes.required()) {
+                return otherApprover ? null : "Опубликовать черновик может преподаватель — автор урока";
+            }
             return trainerAuthor ? null : "Опубликовать черновик может преподаватель — автор урока";
         }
         if (from == LessonStatus.PUBLISHED && to == LessonStatus.PUBLISHED) {
-            return trainerAuthor ? null : "Опубликовать новую версию может преподаватель — автор урока";
+            if (trainerAuthor) return null;
+            if (fourEyes.required() && otherApprover) return null;
+            return "Опубликовать новую версию может преподаватель — автор урока";
         }
         if (from == LessonStatus.DRAFT && to == LessonStatus.REVIEW) {
             return trainerAuthor ? null : "Отправить на проверку может только автор урока";
         }
         if (from == LessonStatus.REVIEW && to == LessonStatus.PUBLISHED) {
-            return reviewer || trainerAuthor ? null : "Опубликовать урок на проверке может проверяющий или сам автор";
+            return otherApprover || trainerAuthor ? null : "Опубликовать урок на проверке может проверяющий или сам автор";
         }
         if (from == LessonStatus.REVIEW && to == LessonStatus.DRAFT) {
-            return reviewer || trainerAuthor ? null : "Вернуть на доработку может проверяющий или автор";
+            return otherApprover || trainerAuthor ? null : "Вернуть на доработку может проверяющий или автор";
         }
         if (from == LessonStatus.PUBLISHED && to == LessonStatus.ARCHIVED) {
-            return reviewer || trainerAuthor ? null : "Архивировать может проверяющий или автор";
+            return otherApprover || trainerAuthor ? null : "Архивировать может проверяющий или автор";
         }
         if (from == LessonStatus.PUBLISHED && to == LessonStatus.DRAFT) {
             return trainerAuthor ? null : "Снять урок с публикации может администратор, автор или соавтор курса";
         }
         return "Переход недоступен";
+    }
+
+    public boolean fourEyesBlocksPublish(Lesson lesson) {
+        return fourEyes.required() && fourEyes.isLessonAuthor(lesson);
+    }
+
+    public boolean canPublishCurrentVersion(Lesson lesson) {
+        Lesson fresh = load(lesson.getId());
+        return hasUnpublishedVersion(fresh) && denialReason(fresh, LessonStatus.PUBLISHED) == null;
     }
 
     private Lesson load(UUID id) {

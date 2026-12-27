@@ -35,7 +35,9 @@ public class CourseAccessListener {
     @EventListener
     public void onCourseSaving(EntitySavingEvent<Course> event) {
         Course course = event.getEntity();
-        if (!courseAccess.canEdit(course)) {
+        boolean approverLifecycle = CourseLifecycleService.isLifecycleSave()
+                && (access.isAdmin() || access.isReviewer() || access.isDirector() || "system".equals(access.username()));
+        if (!approverLifecycle && !courseAccess.canEdit(course)) {
             throw new AccessDeniedException("entity", "uic_Course", "update");
         }
         if (entityStates.isNew(course) || course.getId() == null) {

@@ -75,6 +75,8 @@
                     <vbox id="actionsCard" classNames="uic-course-actions" padding="true" spacing="true" width="22em">
                         <h4 id="actionsTitle" text="msg://actionsTitle"/>
                         <button id="publishCourseButton" text="msg://publishCourse" themeNames="primary"/>
+                        <button id="submitCourseReviewButton" text="Отправить на проверку"/>
+                        <button id="returnCourseButton" text="Вернуть на доработку"/>
                         <button id="publishUpdateButton" text="msg://publishCourseUpdate" themeNames="primary"/>
                         <button id="unpublishCourseButton" text="msg://unpublishCourse"/>
                         <button id="archiveCourseButton" text="msg://archiveCourse" themeNames="error tertiary"/>
@@ -155,6 +157,8 @@
                         <button id="createRevisionDraftButton" text="msg://createRevisionDraft" themeNames="primary"/>
                         <button id="editRevisionDraftButton" text="msg://editRevisionDraft"/>
                         <button id="publishRevisionButton" text="msg://publishRevision"/>
+                        <button id="submitRevisionReviewButton" text="Отправить редакцию на проверку"/>
+                        <button id="returnRevisionButton" text="Вернуть редакцию на доработку"/>
                         <button id="archiveRevisionButton" text="msg://archiveRevision"/>
                     </hbox>
                     <dataGrid id="revisionsDataGrid" dataContainer="revisionsDc" width="100%" minHeight="12em">
