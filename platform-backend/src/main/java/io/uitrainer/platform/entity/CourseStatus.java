@@ -5,6 +5,7 @@ import org.springframework.lang.Nullable;
 
 public enum CourseStatus implements EnumClass<String> {
     DRAFT("DRAFT"),
+    REVIEW("REVIEW"),
     PUBLISHED("PUBLISHED"),
     ARCHIVED("ARCHIVED");
 

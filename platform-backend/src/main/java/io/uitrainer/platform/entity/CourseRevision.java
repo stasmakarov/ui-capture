@@ -70,6 +70,9 @@ public class CourseRevision {
     @Column(name = "PUBLISHED_AT")
     private OffsetDateTime publishedAt;
 
+    @Column(name = "SUBMITTED_BY")
+    private String submittedBy;
+
     @Composition
     @OnDelete(DeletePolicy.CASCADE)
     @OrderBy("sortOrder")
@@ -114,6 +117,14 @@ public class CourseRevision {
 
     public void setPublishedAt(OffsetDateTime publishedAt) {
         this.publishedAt = publishedAt;
+    }
+
+    public String getSubmittedBy() {
+        return submittedBy;
+    }
+
+    public void setSubmittedBy(String submittedBy) {
+        this.submittedBy = submittedBy;
     }
 
     public List<CourseRevisionLesson> getLessons() {
@@ -163,6 +174,9 @@ public class CourseRevision {
         CourseRevisionStatus current = getStatus();
         if (current == CourseRevisionStatus.DRAFT) {
             return label + " · черновик";
+        }
+        if (current == CourseRevisionStatus.REVIEW) {
+            return label + " · на проверке";
         }
         if (current == CourseRevisionStatus.ARCHIVED) {
             return label + " · архив";
