@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { courseBadge, dueTone, formatDueDate, formatOpenDate, isUpcoming, plural, progressPercent } from './format.ts'
+import { JoinByCode } from './JoinByCode.tsx'
 import type { CourseSummary, ProgressSummary } from './types.ts'
 
 type FilterId = 'all' | 'progress' | 'done' | 'overdue'
@@ -15,9 +16,13 @@ type DashboardProps = {
   courses: CourseSummary[]
   progress: ProgressSummary | null
   onOpenCourse: (course: CourseSummary) => void
+  joinBusy?: boolean
+  joinError?: string | null
+  joinSuccess?: string | null
+  onJoinByCode?: (code: string) => void
 }
 
-export function Dashboard({ courses, progress, onOpenCourse }: DashboardProps) {
+export function Dashboard({ courses, progress, onOpenCourse, joinBusy = false, joinError = null, joinSuccess = null, onJoinByCode }: DashboardProps) {
   const [filter, setFilter] = useState<FilterId>('all')
   const visible = useMemo(() => courses.filter((course) => matchesFilter(course, filter)), [courses, filter])
   const groups = useMemo(() => groupCourses(visible), [visible])
@@ -26,6 +31,7 @@ export function Dashboard({ courses, progress, onOpenCourse }: DashboardProps) {
     <main className="page">
       <h1>Мои курсы</h1>
       <p className="lead">Назначенные курсы, сроки и прогресс по урокам.</p>
+      {onJoinByCode && <JoinByCode busy={joinBusy} error={joinError} success={joinSuccess} onJoin={onJoinByCode} />}
       {progress && (
         <section className="summary-bar" aria-label="Сводка прогресса">
           <article className="summary-card"><span>Курсы</span><strong>{progress.totalCourses}</strong></article>

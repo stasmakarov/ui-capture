@@ -45,7 +45,7 @@ class StudyGroupDetailViewTest {
     }
 
     @Test
-    void groupCardUsesFourTabsAndStudentLabels() {
+    void groupCardUsesFiveTabsAndStudentLabels() {
         StudyGroup group = dataManager.load(StudyGroup.class)
                 .query("select g from uic_StudyGroup g where g.name = :n")
                 .parameter("n", DemoDataInitializer.DEMO_GROUP_NAME)
@@ -59,10 +59,12 @@ class StudyGroupDetailViewTest {
         Component tabsComponent = find(view, "groupTabs");
         assertThat(tabsComponent).isNotNull();
         List<String> labels = tabLabels(tabsComponent);
-        assertThat(labels).containsExactly("Информация", "Студенты", "Курсы", "Прогресс");
+        assertThat(labels).containsExactly("Информация", "Студенты", "Курсы", "Приглашения", "Прогресс");
         assertThat(view.membersGrid()).isNotNull();
         assertThat(view.coursesGrid()).isNotNull();
         assertThat(labels).doesNotContain("Ученики");
+        assertThat(view.invitesContent()).isNotNull();
+        assertThat(find(view.invitesContent(), "generateInviteButton")).isNotNull();
     }
 
     private static List<String> tabLabels(Component tabsComponent) {

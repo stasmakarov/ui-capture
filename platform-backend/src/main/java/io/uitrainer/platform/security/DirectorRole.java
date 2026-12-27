@@ -25,6 +25,7 @@ import io.uitrainer.platform.entity.LessonCompletion;
 import io.uitrainer.platform.entity.LessonVersion;
 import io.uitrainer.platform.entity.StepResult;
 import io.uitrainer.platform.entity.StudyGroup;
+import io.uitrainer.platform.entity.StudyGroupInvite;
 import io.uitrainer.platform.entity.User;
 
 /** Директор: все преподаватели и их курсы, только просмотр. Без ролей, токенов и записи в студии. */
@@ -87,6 +88,10 @@ public interface DirectorRole {
     @EntityPolicy(entityClass = GroupMember.class, actions = EntityPolicyAction.READ)
     @EntityAttributePolicy(entityClass = GroupMember.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void groupMember();
+
+    @EntityPolicy(entityClass = StudyGroupInvite.class, actions = {EntityPolicyAction.CREATE, EntityPolicyAction.READ, EntityPolicyAction.UPDATE})
+    @EntityAttributePolicy(entityClass = StudyGroupInvite.class, attributes = "*", action = EntityAttributePolicyAction.MODIFY)
+    void studyGroupInvite();
 
     @EntityPolicy(entityClass = GroupCourseProgress.class, actions = EntityPolicyAction.READ)
     @EntityAttributePolicy(entityClass = GroupCourseProgress.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)

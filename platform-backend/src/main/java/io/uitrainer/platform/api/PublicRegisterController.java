@@ -30,7 +30,7 @@ public class PublicRegisterController {
     }
 
     public record RegisterRequest(String firstName, String lastName, String email, String phone,
-                                  String password, UUID courseId) {
+                                  String password, UUID courseId, String inviteCode) {
     }
 
     @PostMapping("/register")
@@ -42,7 +42,8 @@ public class PublicRegisterController {
             }
             rateLimiter.check(clientIp(request));
             Map<String, Object> created = registration.register(
-                    body.firstName(), body.lastName(), body.email(), body.phone(), body.password(), body.courseId());
+                    body.firstName(), body.lastName(), body.email(), body.phone(), body.password(),
+                    body.courseId(), body.inviteCode());
             return ResponseEntity.status(HttpStatus.CREATED).body(created);
         } catch (RuntimeException e) {
             return error(e);

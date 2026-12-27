@@ -21,21 +21,30 @@ public class SelfRegistrationService {
     private final UserProvisioning provisioning;
     private final RussianEmailValidator emails;
     private final SelfEnrollmentService enrollments;
+    private final StudyGroupInviteService invites;
     private final SystemAuthenticator systemAuthenticator;
 
     public SelfRegistrationService(DataManager dataManager, UserProvisioning provisioning,
                                    RussianEmailValidator emails, SelfEnrollmentService enrollments,
+                                   StudyGroupInviteService invites,
                                    SystemAuthenticator systemAuthenticator) {
         this.dataManager = dataManager;
         this.provisioning = provisioning;
         this.emails = emails;
         this.enrollments = enrollments;
+        this.invites = invites;
         this.systemAuthenticator = systemAuthenticator;
     }
 
     @Transactional
     public Map<String, Object> register(String firstName, String lastName, String email, String phone,
                                         String password, UUID courseId) {
+        return register(firstName, lastName, email, phone, password, courseId, null);
+    }
+
+    @Transactional
+    public Map<String, Object> register(String firstName, String lastName, String email, String phone,
+                                        String password, UUID courseId, String inviteCode) {
         if (firstName == null || firstName.isBlank() || lastName == null || lastName.isBlank()) {
             throw new ValidationException("Укажите имя и фамилию");
         }
@@ -48,6 +57,10 @@ public class SelfRegistrationService {
         }
         if (courseId != null) {
             enrollments.requireOpenCourse(courseId);
+        }
+        String normalizedInvite = inviteCode == null ? "" : StudyGroupInviteService.normalizeCode(inviteCode);
+        if (!normalizedInvite.isEmpty()) {
+            invites.requireRedeemable(normalizedInvite);
         }
         User created;
         try {
@@ -70,6 +83,11 @@ public class SelfRegistrationService {
             enrollments.enroll(saved, courseId);
             enrolled = true;
         }
+        Map<String, Object> joined = null;
+        if (!normalizedInvite.isEmpty()) {
+            joined = invites.joinAs(saved, normalizedInvite);
+            enrolled = true;
+        }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", saved.getId());
         out.put("username", saved.getUsername());
@@ -79,6 +97,12 @@ public class SelfRegistrationService {
         out.put("enrolled", enrolled);
         if (courseId != null) {
             out.put("courseId", courseId);
+        }
+        if (joined != null) {
+            out.put("inviteCode", normalizedInvite);
+            out.put("groupId", joined.get("groupId"));
+            out.put("groupName", joined.get("groupName"));
+            out.put("groupJoined", true);
         }
         return out;
     }

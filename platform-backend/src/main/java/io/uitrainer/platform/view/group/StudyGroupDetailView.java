@@ -10,6 +10,7 @@ import io.jmix.flowui.component.combobox.EntityComboBox;
 import io.jmix.flowui.component.grid.DataGrid;
 import io.jmix.flowui.kit.action.Action;
 import io.jmix.flowui.ViewNavigators;
+import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import io.jmix.flowui.kit.component.button.JmixButton;
 import io.jmix.flowui.model.CollectionChangeType;
 import io.jmix.flowui.model.CollectionContainer;
@@ -34,6 +35,7 @@ import io.uitrainer.platform.service.GroupLifecycleService;
 import io.uitrainer.platform.service.GroupRevisionMigrationService;
 import io.uitrainer.platform.service.GroupStudentImportService;
 import io.uitrainer.platform.service.SortOrders;
+import io.uitrainer.platform.service.StudyGroupInviteService;
 import io.uitrainer.platform.view.main.MainView;
 import io.uitrainer.platform.view.report.TrainerReportView;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,6 +63,8 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
     private GroupRevisionMigrationService migrations;
     @Autowired
     private GroupStudentImportService studentImport;
+    @Autowired
+    private StudyGroupInviteService invites;
 
     @ViewComponent
     private JmixButton activateButton;
@@ -90,6 +94,8 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
     private EntityComboBox<User> ownerField;
     @ViewComponent
     private CollectionContainer<User> trainersDc;
+    @ViewComponent
+    private VerticalLayout invitesTabContent;
 
     private boolean rearrangingCourses;
 
@@ -139,6 +145,7 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
         refreshMoveButtons();
         refreshMigrationButton();
         refreshImportButton();
+        refreshInvites();
         reportButton.setVisible((editor || access.isDirector()) && !entityStates.isNew(getEditedEntity()));
         migrateRevisionButton.setVisible((editor || access.isDirector()) && !entityStates.isNew(getEditedEntity()));
     }
@@ -177,6 +184,7 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
             StudyGroup saved = activate ? lifecycle.activate(group.getId()) : lifecycle.close(group.getId());
             studyGroupDc.setItem(saved);
             refreshLifecycleButtons();
+            refreshInvites();
             Notification.show(activate ? "Группа активна" : "Группа закрыта", 3000, Notification.Position.MIDDLE)
                     .addThemeVariants(NotificationVariant.LUMO_SUCCESS);
         } catch (ConflictException ex) {
@@ -236,6 +244,13 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
         moveUpButton.setVisible(false);
         moveDownButton.setVisible(false);
         importMembersButton.setVisible(false);
+    }
+
+    private void refreshInvites() {
+        StudyGroup group = getEditedEntity();
+        boolean saved = !entityStates.isNew(group) && group.getId() != null;
+        boolean canManage = saved && invites.canManage(group);
+        StudyGroupInvitePanel.render(invitesTabContent, group, saved, canManage, invites, this::refreshInvites);
     }
 
     private void refreshImportButton() {
@@ -318,5 +333,9 @@ public class StudyGroupDetailView extends StandardDetailView<StudyGroup> {
 
     DataGrid<GroupCourse> coursesGrid() {
         return coursesDataGrid;
+    }
+
+    VerticalLayout invitesContent() {
+        return invitesTabContent;
     }
 }

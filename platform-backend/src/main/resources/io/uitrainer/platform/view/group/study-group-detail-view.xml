@@ -127,6 +127,9 @@
                     </dataGrid>
                 </vbox>
             </tab>
+            <tab id="invitesTab" label="Приглашения">
+                <vbox id="invitesTabContent" padding="true" width="100%" spacing="true"/>
+            </tab>
             <tab id="progressTab" label="Прогресс">
                 <vbox id="progressTabContent" padding="false" width="100%">
                     <dataGrid id="progressDataGrid" dataContainer="progressDc" width="100%" minHeight="16em">
