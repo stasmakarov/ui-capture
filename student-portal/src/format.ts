@@ -1,4 +1,4 @@
-import type { CourseStatus, CourseSummary, LessonMode } from './types.ts'
+import type { CourseMaterial, CourseStatus, CourseSummary, LessonMode } from './types.ts'
 
 export function plural(count: number, one: string, few: string, many: string): string {
   const mod10 = count % 10
@@ -67,6 +67,51 @@ export function modeLabel(mode: LessonMode | string): string {
 export function progressPercent(completed: number, total: number): number {
   if (total <= 0) return 0
   return Math.max(0, Math.min(100, Math.round((completed / total) * 100)))
+}
+
+export function formatFileSize(bytes: number | null | undefined): string {
+  if (bytes == null || bytes < 0) return ''
+  if (bytes < 1024) return `${bytes} Б`
+  const kb = bytes / 1024
+  if (kb < 1024) return `${kb >= 10 ? Math.round(kb) : kb.toFixed(1)} КБ`
+  const mb = kb / 1024
+  return `${mb >= 10 ? Math.round(mb) : mb.toFixed(1)} МБ`
+}
+
+export function materialHost(url: string | null | undefined): string {
+  if (!url) return ''
+  try {
+    return new URL(url).hostname
+  } catch {
+    return url
+  }
+}
+
+export function materialBadge(material: CourseMaterial): { label: string; tone: string; open: boolean } {
+  if (material.type === 'LINK') return { label: 'Ссылка', tone: 'link', open: true }
+  const name = (material.fileName || material.title || '').toLowerCase()
+  const mime = (material.contentType || '').toLowerCase()
+  if (name.endsWith('.pdf') || mime.includes('pdf')) return { label: 'PDF', tone: 'pdf', open: true }
+  if (name.endsWith('.docx') || name.endsWith('.doc') || name.endsWith('.odt') || name.endsWith('.rtf')) {
+    return { label: name.endsWith('.doc') ? 'DOC' : 'DOCX', tone: 'doc', open: false }
+  }
+  if (name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.ods') || name.endsWith('.csv')) {
+    return { label: name.endsWith('.csv') ? 'CSV' : 'XLSX', tone: 'sheet', open: false }
+  }
+  if (name.endsWith('.pptx') || name.endsWith('.ppt')) return { label: 'PPTX', tone: 'slide', open: false }
+  if (name.endsWith('.zip') || name.endsWith('.rar') || name.endsWith('.7z')) return { label: 'ZIP', tone: 'zip', open: false }
+  if (name.endsWith('.png') || name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.webp')
+      || mime.startsWith('image/png') || mime.startsWith('image/jpeg') || mime.startsWith('image/webp')) {
+    return { label: 'IMG', tone: 'image', open: true }
+  }
+  return { label: 'Файл', tone: 'file', open: false }
+}
+
+export function materialMeta(material: CourseMaterial): string {
+  if (material.type === 'LINK') return materialHost(material.externalUrl)
+  const size = formatFileSize(material.fileSize)
+  if (material.fileName && size) return `${material.fileName} · ${size}`
+  return material.fileName || size
 }
 
 function parseDate(value: string): Date | null {

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<view xmlns="http://jmix.io/schema/flowui/view"
+      title="msg://courseMaterialDetailView.title"
+      focusComponent="titleField">
+    <data>
+        <instance id="courseMaterialDc"
+                  class="io.uitrainer.platform.entity.CourseMaterial">
+            <fetchPlan extends="_base">
+                <property name="course" fetchPlan="_instance_name"/>
+            </fetchPlan>
+            <loader id="courseMaterialDl"/>
+        </instance>
+    </data>
+    <facets>
+        <dataLoadCoordinator auto="true"/>
+    </facets>
+    <actions>
+        <action id="saveCloseAction" type="detail_saveClose"/>
+        <action id="closeAction" type="detail_close"/>
+    </actions>
+    <layout classNames="uic-detail-shell" height="100%">
+        <formLayout id="form" dataContainer="courseMaterialDc" width="100%">
+            <responsiveSteps>
+                <responsiveStep minWidth="0" columns="1"/>
+            </responsiveSteps>
+            <radioButtonGroup id="typeField" property="type" required="true"/>
+            <fileStorageUploadField id="fileField" property="fileRef"
+                                    maxFileSize="52428800"
+                                    acceptedFileTypes=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.png,.jpg,.jpeg,.webp,.zip,.rar,.7z,.odt,.ods,.rtf"/>
+            <textField id="urlField" property="externalUrl"/>
+            <textField id="titleField" property="title" required="true"/>
+            <textArea id="descriptionField" property="description" height="6em"/>
+        </formLayout>
+        <hbox id="detailActions" classNames="uic-detail-footer">
+            <button id="saveAndCloseButton" action="saveCloseAction"/>
+            <button id="closeButton" action="closeAction"/>
+        </hbox>
+    </layout>
+</view>

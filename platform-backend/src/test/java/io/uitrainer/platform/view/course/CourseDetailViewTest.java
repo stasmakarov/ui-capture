@@ -5,6 +5,7 @@ import com.vaadin.flow.component.menubar.MenuBar;
 import com.vaadin.flow.router.RouteParameters;
 import io.jmix.core.DataManager;
 import io.jmix.flowui.ViewNavigators;
+import io.jmix.flowui.component.tabsheet.JmixTabSheet;
 import io.jmix.flowui.testassist.FlowuiTestAssistConfiguration;
 import io.jmix.flowui.testassist.UiTest;
 import io.jmix.flowui.testassist.UiTestAuthenticator;
@@ -62,6 +63,22 @@ class CourseDetailViewTest {
                         "Из набора скриншотов (папка или архив)",
                         "Из видео");
         assertThat(find(view, "recordInStudio")).isNull();
+        JmixTabSheet tabs = (JmixTabSheet) find(view, "courseTabs");
+        assertThat(tabs).isNotNull();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        int materialsIndex = -1;
+        for (int i = 0; i < tabs.getTabCount(); i++) {
+            String label = tabs.getTabAt(i).getLabel();
+            labels.add(label);
+            if ("Материалы".equals(label)) {
+                materialsIndex = i;
+            }
+        }
+        assertThat(labels).contains("Информация", "Преподаватели", "Уроки", "Материалы", "Редакции");
+        tabs.setSelectedIndex(materialsIndex);
+        assertThat(view.materialsGrid()).isNotNull();
+        assertThat(view.addMaterialButton()).isNotNull();
+        assertThat(view.addMaterialButton().getText()).isEqualTo("Добавить");
     }
 
     private static Component find(Component root, String id) {

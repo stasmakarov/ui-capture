@@ -76,6 +76,9 @@ public interface TrainerOwnDataRole {
     @JpqlRowLevelPolicy(entityClass = CourseRevisionLesson.class, where = REVISION_LESSON_VISIBLE)
     void courseRevisionLesson();
 
+    @JpqlRowLevelPolicy(entityClass = CourseMaterial.class, where = CHILD_COURSE_VISIBLE)
+    void courseMaterial();
+
     @JpqlRowLevelPolicy(entityClass = StudyGroup.class, where = "{E}.owner.username = :current_user_username")
     void studyGroup();
 

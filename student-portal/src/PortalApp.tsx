@@ -18,6 +18,7 @@ import type {
   AttemptFinishResult,
   CourseDetail,
   CourseLesson,
+  CourseMaterial,
   CourseSummary,
   LessonMode,
   Me,
@@ -306,6 +307,33 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player, previewFet
     navigate(`/free/lessons/${encodeURIComponent(lesson.lessonId)}?mode=${mode}&courseId=${encodeURIComponent(publicCourse.courseId)}`)
   }
 
+  async function downloadMaterial(material: CourseMaterial, authenticatedDownload: boolean) {
+    if (material.type === 'LINK' && material.externalUrl) {
+      window.open(material.externalUrl, '_blank', 'noopener,noreferrer')
+      return
+    }
+    if (!material.downloadUrl) return
+    try {
+      const blob = await api.downloadMaterial(material.downloadUrl, authenticatedDownload)
+      const objectUrl = URL.createObjectURL(blob)
+      const mime = (material.contentType || blob.type || '').toLowerCase()
+      const openInline = mime.includes('pdf') || mime.includes('image/png') || mime.includes('image/jpeg') || mime.includes('image/webp')
+      if (openInline) {
+        window.open(objectUrl, '_blank', 'noopener,noreferrer')
+      } else {
+        const link = document.createElement('a')
+        link.href = objectUrl
+        link.download = material.fileName || material.title || 'material'
+        document.body.append(link)
+        link.click()
+        link.remove()
+      }
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000)
+    } catch (cause) {
+      setBootError(cause instanceof Error ? cause.message : 'Не удалось скачать материал')
+    }
+  }
+
   function backToCourse() {
     if (session?.publicAccess) {
       const params = new URLSearchParams(window.location.search)
@@ -370,6 +398,7 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player, previewFet
           }}
           onLogout={authenticated ? logout : undefined}
           onOpenCourses={() => navigate(authenticated ? '/' : '/')}
+          onDownloadMaterial={(material) => void downloadMaterial(material, false)}
         />
       )
     }
@@ -480,7 +509,12 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player, previewFet
       {bootError && <p className="error-banner page" role="alert">{bootError}</p>}
       {loading && !course && route.name === 'dashboard' && <p className="loading page">Загрузка курсов…</p>}
       {route.name === 'course' && course && (
-        <CourseView course={course} onBack={() => navigate('/')} onPlay={playLesson} />
+        <CourseView
+          course={course}
+          onBack={() => navigate('/')}
+          onPlay={playLesson}
+          onDownloadMaterial={(material) => void downloadMaterial(material, true)}
+        />
       )}
       {route.name === 'course' && !course && loading && <p className="loading page">Загрузка уроков…</p>}
       {(route.name === 'dashboard' || route.name === 'login') && (

@@ -29,16 +29,19 @@ public class ApiSecurityConfiguration {
                     if (path.startsWith("/api/preview/")) {
                         return false;
                     }
+                    if (path.startsWith("/api/portal/") || path.startsWith("/api/public/")) {
+                        return false;
+                    }
                     if (path.startsWith("/api/v1/public/")) {
                         return true;
                     }
                     return path.startsWith("/api/") && !path.startsWith("/api/v1/");
                 })
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/public/**").permitAll()
-                        .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/api/v1/public/**").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/public/**", "/api/public/**").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/api/v1/public/**", "/api/public/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/public/register").permitAll()
-                        .requestMatchers("/api/v1/public/**").denyAll()
+                        .requestMatchers("/api/v1/public/**", "/api/public/**").denyAll()
                         .anyRequest().permitAll())
                 .cors(org.springframework.security.config.Customizer.withDefaults())
                 .csrf(csrf -> csrf.disable())

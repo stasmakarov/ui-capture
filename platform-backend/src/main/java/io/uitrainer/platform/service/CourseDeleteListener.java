@@ -16,13 +16,16 @@ public class CourseDeleteListener implements BeforeDeleteEntityListener<Course> 
     private final EntityStates entityStates;
     private final CurrentUserAccess access;
     private final JdbcTemplate jdbc;
+    private final CourseMaterialService materials;
 
     public CourseDeleteListener(DataManager dataManager, EntityStates entityStates,
-                                CurrentUserAccess access, JdbcTemplate jdbc) {
+                                CurrentUserAccess access, JdbcTemplate jdbc,
+                                CourseMaterialService materials) {
         this.dataManager = dataManager;
         this.entityStates = entityStates;
         this.access = access;
         this.jdbc = jdbc;
+        this.materials = materials;
     }
 
     @Override
@@ -47,6 +50,8 @@ public class CourseDeleteListener implements BeforeDeleteEntityListener<Course> 
         if (assigned != null && assigned > 0) {
             throw new DeletePolicyException("uic_Course", "uic_GroupCourse");
         }
+        materials.cleanupCourseFiles(course.getId());
+        jdbc.update("delete from UIC_COURSE_MATERIAL where COURSE_ID = ?", course.getId());
         jdbc.update("delete from UIC_COURSE_COAUTHOR where COURSE_ID = ?", course.getId());
         jdbc.update("delete from UIC_COURSE_SHARED_WITH where COURSE_ID = ?", course.getId());
         jdbc.update("delete from UIC_COURSE_REVISION_LESSON where COURSE_REVISION_ID in "

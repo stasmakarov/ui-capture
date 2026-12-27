@@ -1,5 +1,6 @@
+import { CourseMaterials } from './CourseMaterials.tsx'
 import { plural } from './format.ts'
-import type { LessonMode, Me, PublicCourseDetail, PublicCourseLesson } from './types.ts'
+import type { CourseMaterial, LessonMode, Me, PublicCourseDetail, PublicCourseLesson } from './types.ts'
 import { AppHeader } from './AppHeader.tsx'
 
 type FreeCourseViewProps = {
@@ -12,6 +13,7 @@ type FreeCourseViewProps = {
   onLogin?: () => void
   onLogout?: () => void
   onOpenCourses?: () => void
+  onDownloadMaterial?: (material: CourseMaterial) => void
 }
 
 const MODES: { id: LessonMode; label: string }[] = [
@@ -30,6 +32,7 @@ export function FreeCourseView({
   onLogin,
   onLogout,
   onOpenCourses,
+  onDownloadMaterial,
 }: FreeCourseViewProps) {
   const lessons = [...course.lessons].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
   return (
@@ -60,6 +63,7 @@ export function FreeCourseView({
             </button>
           </div>
         </section>
+        <CourseMaterials materials={course.materials} onDownload={onDownloadMaterial} />
         <div className="lesson-list">
           {lessons.map((lesson, index) => (
             <article key={lesson.lessonId} className="lesson-row">

@@ -18,7 +18,9 @@ import com.vaadin.flow.data.renderer.ComponentRenderer;
 import com.vaadin.flow.router.Route;
 import io.jmix.core.DataManager;
 import io.jmix.core.EntityStates;
+import io.jmix.core.FileRef;
 import io.jmix.flowui.DialogWindows;
+import io.jmix.flowui.download.Downloader;
 import io.jmix.flowui.component.grid.DataGrid;
 import io.jmix.flowui.kit.action.Action;
 import io.jmix.flowui.component.textfield.TypedTextField;
@@ -36,6 +38,8 @@ import io.jmix.flowui.view.ViewComponent;
 import io.jmix.flowui.view.ViewController;
 import io.jmix.flowui.view.ViewDescriptor;
 import io.uitrainer.platform.entity.Course;
+import io.uitrainer.platform.entity.CourseMaterial;
+import io.uitrainer.platform.entity.CourseMaterialType;
 import io.uitrainer.platform.entity.CourseRevision;
 import io.uitrainer.platform.entity.CourseRevisionStatus;
 import io.uitrainer.platform.entity.CourseSharing;
@@ -46,6 +50,7 @@ import io.uitrainer.platform.entity.User;
 import io.uitrainer.platform.security.PlatformViews;
 import io.uitrainer.platform.service.CourseAccessService;
 import io.uitrainer.platform.service.CourseLifecycleService;
+import io.uitrainer.platform.service.CourseMaterialService;
 import io.uitrainer.platform.service.CoursePublishPlan;
 import io.uitrainer.platform.service.CourseRevisionService;
 import io.uitrainer.platform.service.CourseTeacherAccessService;
@@ -99,6 +104,10 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private DialogWindows dialogWindows;
     @Autowired
     private LessonPreviewService lessonPreview;
+    @Autowired
+    private CourseMaterialService courseMaterials;
+    @Autowired
+    private Downloader downloader;
     @Value("${uitrainer.portal.url:}")
     private String portalUrl;
 
@@ -156,6 +165,24 @@ public class CourseDetailView extends StandardDetailView<Course> {
     private JmixButton addTeacherButton;
     @ViewComponent
     private JmixButton removeTeacherButton;
+    @ViewComponent
+    private DataGrid<CourseMaterial> materialsDataGrid;
+    @ViewComponent
+    private CollectionContainer<CourseMaterial> materialsDc;
+    @ViewComponent
+    private io.jmix.flowui.model.CollectionLoader<CourseMaterial> materialsDl;
+    @ViewComponent
+    private JmixButton addMaterialButton;
+    @ViewComponent
+    private JmixButton editMaterialButton;
+    @ViewComponent
+    private JmixButton removeMaterialButton;
+    @ViewComponent
+    private JmixButton materialUpButton;
+    @ViewComponent
+    private JmixButton materialDownButton;
+    @ViewComponent
+    private JmixButton openMaterialButton;
 
     private boolean rearrangingLessons;
     private boolean applyingTeachers;
@@ -229,6 +256,23 @@ public class CourseDetailView extends StandardDetailView<Course> {
                 .setKey("coauthorFlag")
                 .setAutoWidth(true);
         statusHint.getStyle().set("color", "var(--lumo-secondary-text-color)");
+        materialsDl.setParameter("courseId", new UUID(0L, 0L));
+        addMaterialButton.addClickListener(e -> openMaterialDialog(null));
+        editMaterialButton.addClickListener(e -> openMaterialDialog(materialsDataGrid.getSingleSelectedItem()));
+        removeMaterialButton.addClickListener(e -> removeSelectedMaterial());
+        materialUpButton.addClickListener(e -> moveMaterial(-1));
+        materialDownButton.addClickListener(e -> moveMaterial(1));
+        openMaterialButton.addClickListener(e -> openOrDownloadMaterial());
+        materialsDataGrid.addSelectionListener(e -> refreshMaterialButtons());
+        materialsDataGrid.addItemDoubleClickListener(e -> openOrDownloadMaterial());
+        materialsDataGrid.addColumn(this::materialTargetLabel)
+                .setHeader("Файл / Ссылка")
+                .setKey("materialTarget")
+                .setFlexGrow(1);
+        var titleColumn = materialsDataGrid.getColumnByKey("title");
+        if (titleColumn != null) {
+            titleColumn.setFlexGrow(1);
+        }
     }
 
     @Subscribe
@@ -250,15 +294,18 @@ public class CourseDetailView extends StandardDetailView<Course> {
         boolean manage = courseAccess.canManageAccess(course) && !archived;
         refreshStatusUi();
         reloadTeachers();
+        reloadMaterials();
         if (!editor || archived) {
             setReadOnly(true);
             saveAndCloseButton.setVisible(editor && !archived);
             hideLessonMutations();
             hideRevisionMutations();
             hideTeacherMutations();
+            hideMaterialMutations();
             reloadRevisions();
             refreshLifecycleButtons();
             refreshPreviewButton();
+            refreshMaterialButtons();
             return;
         }
         availableToAllTeachersField.setReadOnly(!manage);
@@ -274,6 +321,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
         refreshRevisionButtons();
         refreshLifecycleButtons();
         refreshTeacherButtons();
+        refreshMaterialButtons();
     }
 
     @Subscribe
@@ -701,6 +749,7 @@ public class CourseDetailView extends StandardDetailView<Course> {
             refreshLifecycleButtons();
             reloadRevisions();
             reloadLessons();
+            reloadMaterials();
             onBeforeShow(new BeforeShowEvent(this));
             Notification.show(success, 3000, Notification.Position.BOTTOM_END);
         } catch (RuntimeException ex) {
@@ -851,8 +900,159 @@ public class CourseDetailView extends StandardDetailView<Course> {
         return course.getStatus() != CourseStatus.ARCHIVED && courseAccess.canEdit(course);
     }
 
+    private void reloadMaterials() {
+        Course course = getEditedEntity();
+        if (entityStates.isNew(course) || course.getId() == null) {
+            materialsDc.getMutableItems().clear();
+            refreshMaterialButtons();
+            return;
+        }
+        materialsDl.setParameter("courseId", course.getId());
+        materialsDl.load();
+        refreshMaterialButtons();
+    }
+
+    private void refreshMaterialButtons() {
+        CourseMaterial selected = materialsDataGrid.getSingleSelectedItem();
+        boolean editor = canMutateContent() && !entityStates.isNew(getEditedEntity());
+        List<CourseMaterial> ordered = SortOrders.sorted(new ArrayList<>(materialsDc.getItems()), CourseMaterial::getSortOrder);
+        int index = selected == null ? -1 : indexOfMaterial(ordered, selected);
+        addMaterialButton.setEnabled(editor);
+        editMaterialButton.setEnabled(editor && selected != null);
+        removeMaterialButton.setEnabled(editor && selected != null);
+        materialUpButton.setEnabled(editor && index > 0);
+        materialDownButton.setEnabled(editor && index >= 0 && index < ordered.size() - 1);
+        openMaterialButton.setEnabled(selected != null);
+        openMaterialButton.setVisible(true);
+    }
+
+    private void hideMaterialMutations() {
+        addMaterialButton.setVisible(false);
+        editMaterialButton.setVisible(false);
+        removeMaterialButton.setVisible(false);
+        materialUpButton.setVisible(false);
+        materialDownButton.setVisible(false);
+        openMaterialButton.setVisible(true);
+    }
+
+    private void openMaterialDialog(CourseMaterial existing) {
+        Course course = getEditedEntity();
+        if (entityStates.isNew(course) || course.getId() == null) {
+            Notification.show("Сначала сохраните курс", 4000, Notification.Position.MIDDLE);
+            return;
+        }
+        if (existing != null && !canMutateContent()) {
+            openOrDownloadMaterial();
+            return;
+        }
+        DialogWindow<CourseMaterialDetailView> dialog;
+        if (existing == null) {
+            dialog = dialogWindows.detail(this, CourseMaterial.class)
+                    .newEntity()
+                    .withViewClass(CourseMaterialDetailView.class)
+                    .build();
+        } else {
+            dialog = dialogWindows.detail(this, CourseMaterial.class)
+                    .editEntity(existing)
+                    .withViewClass(CourseMaterialDetailView.class)
+                    .build();
+        }
+        dialog.getView().setCourse(course);
+        dialog.getView().setReadOnly(!canMutateContent());
+        dialog.addAfterCloseListener(e -> reloadMaterials());
+        dialog.open();
+    }
+
+    private void removeSelectedMaterial() {
+        CourseMaterial selected = materialsDataGrid.getSingleSelectedItem();
+        if (selected == null || !canMutateContent()) {
+            return;
+        }
+        ConfirmDialog dialog = new ConfirmDialog();
+        dialog.setHeader("Удалить материал");
+        dialog.setText("Материал будет удален из курса.");
+        dialog.setCancelable(true);
+        dialog.setCancelText("Отмена");
+        dialog.setConfirmText("Удалить");
+        dialog.addConfirmListener(e -> {
+            try {
+                courseMaterials.delete(selected);
+                reloadMaterials();
+            } catch (RuntimeException ex) {
+                Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE);
+            }
+        });
+        dialog.open();
+    }
+
+    private void moveMaterial(int delta) {
+        CourseMaterial selected = materialsDataGrid.getSingleSelectedItem();
+        Course course = getEditedEntity();
+        if (selected == null || course.getId() == null || !canMutateContent()) {
+            return;
+        }
+        try {
+            courseMaterials.reorder(course.getId(), selected.getId(), delta);
+            reloadMaterials();
+            materialsDc.getItems().stream()
+                    .filter(item -> item.getId().equals(selected.getId()))
+                    .findFirst()
+                    .ifPresent(materialsDataGrid::select);
+        } catch (RuntimeException ex) {
+            Notification.show(ex.getMessage(), 4000, Notification.Position.MIDDLE);
+        }
+    }
+
+    private void openOrDownloadMaterial() {
+        CourseMaterial selected = materialsDataGrid.getSingleSelectedItem();
+        if (selected == null) {
+            return;
+        }
+        if (selected.getType() == CourseMaterialType.LINK) {
+            String url = selected.getExternalUrl();
+            if (url != null && !url.isBlank()) {
+                getUI().ifPresent(ui -> ui.getPage().open(url, "_blank"));
+            }
+            return;
+        }
+        FileRef file = selected.getFileRef();
+        if (file != null) {
+            downloader.download(file);
+        }
+    }
+
+    private String materialTargetLabel(CourseMaterial material) {
+        if (material.getType() == CourseMaterialType.LINK) {
+            String host = CourseMaterialService.hostOf(material.getExternalUrl());
+            return host.isBlank() ? (material.getExternalUrl() == null ? "" : material.getExternalUrl()) : host;
+        }
+        String name = material.getFileName() == null ? "" : material.getFileName();
+        String size = CourseMaterialService.formatSize(material.getFileSize());
+        if (name.isBlank()) {
+            return size;
+        }
+        return size.isBlank() ? name : name + " · " + size;
+    }
+
+    private static int indexOfMaterial(List<CourseMaterial> ordered, CourseMaterial selected) {
+        for (int i = 0; i < ordered.size(); i++) {
+            if (ordered.get(i).getId() != null && ordered.get(i).getId().equals(selected.getId())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     MenuBar createLessonMenu() {
         return createLessonMenu;
+    }
+
+    DataGrid<CourseMaterial> materialsGrid() {
+        return materialsDataGrid;
+    }
+
+    JmixButton addMaterialButton() {
+        return addMaterialButton;
     }
 
     private MenuBar buildCreateLessonMenu() {

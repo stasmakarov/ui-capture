@@ -42,6 +42,10 @@ public interface StudentRole {
     @EntityAttributePolicy(entityClass = CourseRevisionLesson.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void courseRevisionLesson();
 
+    @EntityPolicy(entityClass = CourseMaterial.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = CourseMaterial.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void courseMaterial();
+
     @EntityPolicy(entityClass = StudyGroup.class, actions = EntityPolicyAction.READ)
     @EntityAttributePolicy(entityClass = StudyGroup.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void studyGroup();

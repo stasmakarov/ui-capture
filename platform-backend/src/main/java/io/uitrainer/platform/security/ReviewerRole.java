@@ -46,6 +46,10 @@ public interface ReviewerRole {
     @EntityAttributePolicy(entityClass = CourseRevisionLesson.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void courseRevisionLesson();
 
+    @EntityPolicy(entityClass = CourseMaterial.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = CourseMaterial.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void courseMaterial();
+
     @EntityPolicy(entityClass = User.class, actions = EntityPolicyAction.READ)
     @EntityAttributePolicy(entityClass = User.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void user();
@@ -62,7 +66,7 @@ public interface ReviewerRole {
     @EntityAttributePolicy(entityClass = LessonCompletion.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void lessonCompletion();
 
-    @ViewPolicy(viewIds = {PlatformViews.REVIEW_QUEUE, PlatformViews.LESSON_DETAIL, PlatformViews.LESSON_PREVIEW, PlatformViews.COURSE_LIST, PlatformViews.COURSE_DETAIL, PlatformViews.COURSE_REVISION_DETAIL})
+    @ViewPolicy(viewIds = {PlatformViews.REVIEW_QUEUE, PlatformViews.LESSON_DETAIL, PlatformViews.LESSON_PREVIEW, PlatformViews.COURSE_LIST, PlatformViews.COURSE_DETAIL, PlatformViews.COURSE_REVISION_DETAIL, PlatformViews.COURSE_MATERIAL_DETAIL})
     @MenuPolicy(menuIds = {PlatformViews.REVIEW_QUEUE, PlatformViews.COURSE_LIST})
     void views();
 }
