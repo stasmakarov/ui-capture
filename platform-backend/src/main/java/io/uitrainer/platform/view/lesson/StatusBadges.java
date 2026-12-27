@@ -53,12 +53,14 @@ public final class StatusBadges {
     public static Span revisionBadge(CourseRevisionStatus status) {
         String label = switch (status == null ? CourseRevisionStatus.DRAFT : status) {
             case DRAFT -> "Черновик";
+            case REVIEW -> "На проверке";
             case PUBLISHED -> "Опубликована";
             case ARCHIVED -> "В архиве";
         };
         Span span = new Span(label);
         String theme = switch (status == null ? CourseRevisionStatus.DRAFT : status) {
             case DRAFT -> "badge";
+            case REVIEW -> "badge contrast";
             case PUBLISHED -> "badge success";
             case ARCHIVED -> "badge error";
         };
@@ -74,6 +76,7 @@ public final class StatusBadges {
         }
         return switch (status) {
             case DRAFT -> "Черновик";
+            case REVIEW -> "На проверке";
             case PUBLISHED -> "Опубликован";
             case ARCHIVED -> "Архив";
         };
@@ -84,6 +87,7 @@ public final class StatusBadges {
         Span span = new Span(courseLabel(current));
         String theme = switch (current) {
             case DRAFT -> "badge";
+            case REVIEW -> "badge contrast";
             case PUBLISHED -> "badge success";
             case ARCHIVED -> "badge error";
         };

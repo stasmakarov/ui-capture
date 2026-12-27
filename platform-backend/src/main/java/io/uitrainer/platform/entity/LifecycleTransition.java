@@ -60,6 +60,9 @@ public class LifecycleTransition {
     @Column(name = "COMMENT_")
     private String comment;
 
+    @Column(name = "SELF_APPROVED")
+    private Boolean selfApproved;
+
     public Lesson getLesson() { return lesson; }
     public void setLesson(Lesson lesson) { this.lesson = lesson; }
     public LessonVersion getLessonVersion() { return lessonVersion; }
@@ -74,6 +77,8 @@ public class LifecycleTransition {
     public void setAt(OffsetDateTime at) { this.at = at; }
     public String getComment() { return comment; }
     public void setComment(String comment) { this.comment = comment; }
+    public Boolean getSelfApproved() { return selfApproved; }
+    public void setSelfApproved(Boolean selfApproved) { this.selfApproved = selfApproved; }
 
     public UUID getId() { return id; }
     public void setId(UUID id) { this.id = id; }

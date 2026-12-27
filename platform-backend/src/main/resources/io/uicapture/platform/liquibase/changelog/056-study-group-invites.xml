@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.0.xsd">
+  <changeSet id="1" author="ui-capture">
+    <comment>Приглашения в учебную группу: короткий код, срок, лимит использований.</comment>
+    <createTable tableName="UIC_STUDY_GROUP_INVITE">
+      <column name="ID" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="VERSION" type="INT"><constraints nullable="false"/></column>
+      <column name="CREATED_BY" type="VARCHAR(255)"/>
+      <column name="CREATED_DATE" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="LAST_MODIFIED_BY" type="VARCHAR(255)"/>
+      <column name="LAST_MODIFIED_DATE" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="GROUP_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="CODE" type="VARCHAR(16)"><constraints nullable="false"/></column>
+      <column name="ACTIVE" type="BOOLEAN" defaultValueBoolean="true"><constraints nullable="false"/></column>
+      <column name="EXPIRES_AT" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="MAX_USES" type="INT"/>
+      <column name="USED_COUNT" type="INT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+    </createTable>
+  </changeSet>
+  <changeSet id="2" author="ui-capture">
+    <addForeignKeyConstraint baseTableName="UIC_STUDY_GROUP_INVITE" baseColumnNames="GROUP_ID"
+                             constraintName="FK_UIC_STUDY_GROUP_INVITE_GROUP"
+                             referencedTableName="UIC_STUDY_GROUP" referencedColumnNames="ID"
+                             onDelete="CASCADE"/>
+    <createIndex tableName="UIC_STUDY_GROUP_INVITE" indexName="IDX_UIC_STUDY_GROUP_INVITE_GROUP">
+      <column name="GROUP_ID"/>
+    </createIndex>
+    <addUniqueConstraint tableName="UIC_STUDY_GROUP_INVITE" columnNames="CODE"
+                         constraintName="UQ_UIC_STUDY_GROUP_INVITE_CODE"/>
+  </changeSet>
+</databaseChangeLog>

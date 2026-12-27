@@ -82,6 +82,10 @@ public interface TrainerRole {
     @EntityAttributePolicy(entityClass = GroupMember.class, attributes = "*", action = EntityAttributePolicyAction.MODIFY)
     void groupMember();
 
+    @EntityPolicy(entityClass = StudyGroupInvite.class, actions = {EntityPolicyAction.CREATE, EntityPolicyAction.READ, EntityPolicyAction.UPDATE, EntityPolicyAction.DELETE})
+    @EntityAttributePolicy(entityClass = StudyGroupInvite.class, attributes = "*", action = EntityAttributePolicyAction.MODIFY)
+    void studyGroupInvite();
+
     @EntityPolicy(entityClass = GroupCourseProgress.class, actions = EntityPolicyAction.READ)
     @EntityAttributePolicy(entityClass = GroupCourseProgress.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void groupCourseProgress();

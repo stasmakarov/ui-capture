@@ -8,11 +8,14 @@ export type RegisterPayload = {
   phone?: string
   password: string
   courseId?: string
+  inviteCode?: string
 }
 
 type RegisterFormProps = {
   courseId?: string
   courseTitle?: string
+  inviteCode?: string
+  groupName?: string
   busy: boolean
   error: string | null
   success: string | null
@@ -25,6 +28,8 @@ type RegisterFormProps = {
 export function RegisterForm({
   courseId,
   courseTitle,
+  inviteCode,
+  groupName,
   busy,
   error,
   success,
@@ -63,6 +68,7 @@ export function RegisterForm({
       phone: phone.trim() || undefined,
       password,
       courseId,
+      inviteCode,
     })
   }
 
@@ -71,9 +77,11 @@ export function RegisterForm({
       <div className="auth-card register-card">
         <h1>Регистрация</h1>
         <p>
-          {courseTitle
-            ? `Создайте аккаунт, чтобы записаться на курс «${courseTitle}» и сохранить прогресс.`
-            : 'Создайте аккаунт ученика, чтобы записываться на открытые курсы и сохранять прогресс.'}
+          {inviteCode
+            ? `Создайте аккаунт студента, чтобы вступить в группу${groupName ? ` «${groupName}»` : ''} по приглашению.`
+            : courseTitle
+              ? `Создайте аккаунт, чтобы записаться на курс «${courseTitle}» и сохранить прогресс.`
+              : 'Создайте аккаунт студента, чтобы записываться на открытые курсы и сохранять прогресс.'}
         </p>
         {(error || localError) && <p className="error-banner" role="alert">{error || localError}</p>}
         {success && (

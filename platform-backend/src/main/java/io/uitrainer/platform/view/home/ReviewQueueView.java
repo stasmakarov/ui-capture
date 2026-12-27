@@ -21,6 +21,10 @@ public class ReviewQueueView extends StandardView {
     @Autowired
     private LessonLifecycleService lifecycle;
     @Autowired
+    private io.uitrainer.platform.service.CourseLifecycleService courseLifecycle;
+    @Autowired
+    private io.uitrainer.platform.service.CourseRevisionService courseRevisions;
+    @Autowired
     private TimeSource timeSource;
 
     public ReviewQueueView() {
@@ -38,6 +42,6 @@ public class ReviewQueueView extends StandardView {
     public void onInit(InitEvent event) {
         H2 title = new H2("Очередь проверки");
         title.getStyle().set("margin", "0");
-        getContent().add(title, new ReviewQueuePanel(dataManager, lifecycle, timeSource));
+        getContent().add(title, new ReviewQueuePanel(dataManager, lifecycle, timeSource, courseLifecycle, courseRevisions));
     }
 }

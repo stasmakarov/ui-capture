@@ -34,12 +34,12 @@ public interface ReviewerRole {
     @EntityAttributePolicy(entityClass = LifecycleTransition.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void transition();
 
-    @EntityPolicy(entityClass = Course.class, actions = EntityPolicyAction.READ)
-    @EntityAttributePolicy(entityClass = Course.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    @EntityPolicy(entityClass = Course.class, actions = {EntityPolicyAction.READ, EntityPolicyAction.UPDATE})
+    @EntityAttributePolicy(entityClass = Course.class, attributes = "*", action = EntityAttributePolicyAction.MODIFY)
     void course();
 
-    @EntityPolicy(entityClass = CourseRevision.class, actions = EntityPolicyAction.READ)
-    @EntityAttributePolicy(entityClass = CourseRevision.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    @EntityPolicy(entityClass = CourseRevision.class, actions = {EntityPolicyAction.READ, EntityPolicyAction.UPDATE})
+    @EntityAttributePolicy(entityClass = CourseRevision.class, attributes = "*", action = EntityAttributePolicyAction.MODIFY)
     void courseRevision();
 
     @EntityPolicy(entityClass = CourseRevisionLesson.class, actions = EntityPolicyAction.READ)

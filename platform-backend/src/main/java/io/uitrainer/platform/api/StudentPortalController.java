@@ -17,6 +17,7 @@ import io.uitrainer.platform.service.CurrentUserAccess;
 import io.uitrainer.platform.service.SelfEnrollmentService;
 import io.uitrainer.platform.service.StepResultPayload;
 import io.uitrainer.platform.service.StudentPortalService;
+import io.uitrainer.platform.service.StudyGroupInviteService;
 import io.uitrainer.platform.service.ValidationException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.io.InputStreamResource;
@@ -63,16 +64,19 @@ public class StudentPortalController {
     private final CurrentUserAccess access;
     private final AssetSignatureService signatures;
     private final SelfEnrollmentService selfEnrollments;
+    private final StudyGroupInviteService invites;
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 
     public StudentPortalController(StudentPortalService portal, AttemptService attempts,
                                    CurrentUserAccess access, AssetSignatureService signatures,
-                                   SelfEnrollmentService selfEnrollments) {
+                                   SelfEnrollmentService selfEnrollments,
+                                   StudyGroupInviteService invites) {
         this.portal = portal;
         this.attempts = attempts;
         this.access = access;
         this.signatures = signatures;
         this.selfEnrollments = selfEnrollments;
+        this.invites = invites;
     }
 
     @GetMapping("/me")
@@ -114,6 +118,17 @@ public class StudentPortalController {
     @GetMapping("/me/progress")
     public ResponseEntity<?> progress() {
         return ok(() -> portal.progress());
+    }
+
+    @PostMapping("/me/invites/{code}/join")
+    public ResponseEntity<?> joinInvite(@PathVariable("code") String code) {
+        try {
+            Map<String, Object> joined = invites.joinCurrent(code);
+            boolean created = Boolean.TRUE.equals(joined.get("created"));
+            return ResponseEntity.status(created ? HttpStatus.CREATED : HttpStatus.OK).body(joined);
+        } catch (RuntimeException e) {
+            return error(e);
+        }
     }
 
     /**

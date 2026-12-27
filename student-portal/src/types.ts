@@ -127,6 +127,27 @@ export type PublicCourseDetail = PublicCourseSummary & {
   materials?: CourseMaterial[]
 }
 
+export type InvitePreview = {
+  code: string | null
+  valid: boolean
+  reason: string | null
+  message: string | null
+  groupName?: string
+  courseCount?: number
+  courseNames?: string[]
+}
+
+export type InviteJoinResult = {
+  groupId: string
+  groupName: string
+  status: string | null
+  joined: boolean
+  created: boolean
+  alreadyMember: boolean
+  courseCount: number
+  courses: { courseId: string; title: string }[]
+}
+
 export type PublicLessonPayload = PublicCourseLesson & {
   content: unknown
   manifest: unknown

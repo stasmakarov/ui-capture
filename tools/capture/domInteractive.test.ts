@@ -138,16 +138,24 @@ describe('открытый shadow DOM', () => {
     expect(np.value).toBe('n3w-live');
   });
 
-  it('закрытый shadow не роняет обход и не попадает в снимок', () => {
+  it('закрытый shadow попадает в снимок и не открывает el.shadowRoot для страницы', () => {
     document.body.innerHTML = '<div id="closed"></div><button id="go">OK</button>';
     const host = document.querySelector('#closed');
     const button = document.querySelector('#go');
     if (!host || !button) throw new Error('нет элементов');
     const shadow = host.attachShadow({ mode: 'closed' });
-    shadow.innerHTML = '<input type="password" value="closed-secret">';
+    shadow.innerHTML = '<button id="inner">Закрытый</button><input id="secret" type="password" value="closed-secret">';
+    const inner = shadow.querySelector('#inner');
+    if (!inner) throw new Error('нет inner');
     stubRect(button, 0, 0, 20, 20);
-    expect(() => listInteractive(document)).not.toThrow();
-    expect(freezeDocument(document)).not.toContain('closed-secret');
+    stubRect(inner, 4, 8, 40, 16);
+    expect(host.shadowRoot).toBeNull();
+    expect(selectorFor(inner)).toBe('#closed >>> #inner');
+    expect(listInteractive(document).some((item) => item.selector === '#closed >>> #inner')).toBe(true);
+    const html = freezeDocument(document);
+    expect(html).toContain('shadowrootmode="open"');
+    expect(html).toContain('Закрытый');
+    expect(html).not.toContain('closed-secret');
   });
 });
 

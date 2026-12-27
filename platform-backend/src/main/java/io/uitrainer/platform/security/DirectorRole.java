@@ -25,6 +25,7 @@ import io.uitrainer.platform.entity.LessonCompletion;
 import io.uitrainer.platform.entity.LessonVersion;
 import io.uitrainer.platform.entity.StepResult;
 import io.uitrainer.platform.entity.StudyGroup;
+import io.uitrainer.platform.entity.StudyGroupInvite;
 import io.uitrainer.platform.entity.User;
 
 /** Директор: все преподаватели и их курсы, только просмотр. Без ролей, токенов и записи в студии. */
@@ -40,7 +41,7 @@ public interface DirectorRole {
     @EntityAttributePolicy(entityClass = RoleAssignmentEntity.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void roleAssignment();
 
-    @EntityPolicy(entityClass = Course.class, actions = EntityPolicyAction.READ)
+    @EntityPolicy(entityClass = Course.class, actions = {EntityPolicyAction.READ, EntityPolicyAction.UPDATE})
     @EntityAttributePolicy(entityClass = Course.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void course();
 
@@ -52,7 +53,7 @@ public interface DirectorRole {
     @EntityAttributePolicy(entityClass = CourseSharedWith.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void courseSharedWith();
 
-    @EntityPolicy(entityClass = CourseRevision.class, actions = EntityPolicyAction.READ)
+    @EntityPolicy(entityClass = CourseRevision.class, actions = {EntityPolicyAction.READ, EntityPolicyAction.UPDATE})
     @EntityAttributePolicy(entityClass = CourseRevision.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void courseRevision();
 
@@ -64,9 +65,13 @@ public interface DirectorRole {
     @EntityAttributePolicy(entityClass = CourseMaterial.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void courseMaterial();
 
-    @EntityPolicy(entityClass = Lesson.class, actions = EntityPolicyAction.READ)
+    @EntityPolicy(entityClass = Lesson.class, actions = {EntityPolicyAction.READ, EntityPolicyAction.UPDATE})
     @EntityAttributePolicy(entityClass = Lesson.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void lesson();
+
+    @EntityPolicy(entityClass = io.uitrainer.platform.entity.LifecycleTransition.class, actions = {EntityPolicyAction.CREATE, EntityPolicyAction.READ})
+    @EntityAttributePolicy(entityClass = io.uitrainer.platform.entity.LifecycleTransition.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void transition();
 
     @EntityPolicy(entityClass = LessonVersion.class, actions = EntityPolicyAction.READ)
     @EntityAttributePolicy(entityClass = LessonVersion.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
@@ -83,6 +88,10 @@ public interface DirectorRole {
     @EntityPolicy(entityClass = GroupMember.class, actions = EntityPolicyAction.READ)
     @EntityAttributePolicy(entityClass = GroupMember.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void groupMember();
+
+    @EntityPolicy(entityClass = StudyGroupInvite.class, actions = {EntityPolicyAction.CREATE, EntityPolicyAction.READ, EntityPolicyAction.UPDATE})
+    @EntityAttributePolicy(entityClass = StudyGroupInvite.class, attributes = "*", action = EntityAttributePolicyAction.MODIFY)
+    void studyGroupInvite();
 
     @EntityPolicy(entityClass = GroupCourseProgress.class, actions = EntityPolicyAction.READ)
     @EntityAttributePolicy(entityClass = GroupCourseProgress.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
@@ -108,7 +117,7 @@ public interface DirectorRole {
     @EntityAttributePolicy(entityClass = GroupRevisionMigration.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void groupRevisionMigration();
 
-    @ViewPolicy(viewIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.TEACHER_COURSES, PlatformViews.COURSE_DETAIL, PlatformViews.COURSE_COAUTHOR_DETAIL, PlatformViews.COURSE_SHARED_WITH_DETAIL, PlatformViews.COURSE_REVISION_DETAIL, PlatformViews.COURSE_MATERIAL_DETAIL, PlatformViews.LESSON_DETAIL, PlatformViews.LESSON_PREVIEW, PlatformViews.LESSON_STEP_EDITOR, PlatformViews.GROUP_LIST, PlatformViews.GROUP_DETAIL, PlatformViews.GROUP_COURSE_DETAIL, PlatformViews.GROUP_MEMBER_DETAIL, PlatformViews.TRAINER_REPORT, PlatformViews.GROUP_REVISION_MIGRATION})
-    @MenuPolicy(menuIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.GROUP_LIST, PlatformViews.TRAINER_REPORT})
+    @ViewPolicy(viewIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.TEACHER_COURSES, PlatformViews.COURSE_DETAIL, PlatformViews.COURSE_COAUTHOR_DETAIL, PlatformViews.COURSE_SHARED_WITH_DETAIL, PlatformViews.COURSE_REVISION_DETAIL, PlatformViews.COURSE_MATERIAL_DETAIL, PlatformViews.GROUP_LIST, PlatformViews.GROUP_DETAIL, PlatformViews.GROUP_COURSE_DETAIL, PlatformViews.GROUP_MEMBER_DETAIL, PlatformViews.TRAINER_REPORT, PlatformViews.GROUP_REVISION_MIGRATION, PlatformViews.REVIEW_QUEUE, PlatformViews.LESSON_DETAIL, PlatformViews.LESSON_PREVIEW, PlatformViews.LESSON_STEP_EDITOR, PlatformViews.COURSE_LIST})
+    @MenuPolicy(menuIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.GROUP_LIST, PlatformViews.TRAINER_REPORT, PlatformViews.REVIEW_QUEUE, PlatformViews.COURSE_LIST})
     void views();
 }

@@ -8,6 +8,8 @@ import { CourseView } from './CourseView.tsx'
 import { Dashboard } from './Dashboard.tsx'
 import { FreeCatalog } from './FreeCatalog.tsx'
 import { FreeCourseView } from './FreeCourseView.tsx'
+import { JoinInviteView } from './JoinInviteView.tsx'
+import { clearPendingInvite, readPendingInvite, rememberPendingInvite } from './inviteCode.ts'
 import { LessonPlayView, type PlayerComponent } from './LessonPlayView.tsx'
 import { PreviewPlayView } from './PreviewPlayView.tsx'
 import { LoginScreen } from './LoginScreen.tsx'
@@ -20,6 +22,7 @@ import type {
   CourseLesson,
   CourseMaterial,
   CourseSummary,
+  InvitePreview,
   LessonMode,
   Me,
   PlaySession,
@@ -38,7 +41,8 @@ export type PortalAppProps = {
 
 type Route =
   | { name: 'login' }
-  | { name: 'register'; courseId?: string }
+  | { name: 'register'; courseId?: string; inviteCode?: string }
+  | { name: 'join'; code: string }
   | { name: 'callback' }
   | { name: 'dashboard' }
   | { name: 'course'; courseId: string; groupId: string }
@@ -69,7 +73,15 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player, previewFet
   const [registerBusy, setRegisterBusy] = useState(false)
   const [registerError, setRegisterError] = useState<string | null>(null)
   const [registerSuccess, setRegisterSuccess] = useState<string | null>(null)
+  const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null)
+  const [inviteError, setInviteError] = useState<string | null>(null)
+  const [inviteLoading, setInviteLoading] = useState(false)
+  const [joinBusy, setJoinBusy] = useState(false)
+  const [joinError, setJoinError] = useState<string | null>(null)
+  const [joinSuccess, setJoinSuccess] = useState<string | null>(null)
   const callbackStarted = useRef(false)
+  const pendingJoinStarted = useRef(false)
+  const autoJoinAfterAuth = useRef(false)
 
   const navigate = useCallback((to: string) => {
     window.history.pushState({}, '', to)
@@ -110,7 +122,14 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player, previewFet
       .then(async () => {
         setAuthenticated(true)
         setLoginError(null)
-        setRoute({ name: 'dashboard' })
+        const pending = readPendingInvite()
+        if (pending) {
+          autoJoinAfterAuth.current = true
+          window.history.replaceState({}, '', `/join/${encodeURIComponent(pending)}`)
+          setRoute({ name: 'join', code: pending })
+        } else {
+          setRoute({ name: 'dashboard' })
+        }
         await loadDashboard()
       })
       .catch((cause: unknown) => {
@@ -125,6 +144,39 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player, previewFet
     if (!authenticated || route.name === 'callback' || route.name === 'preview' || isFreeRoute(route) || route.name === 'register') return
     void loadDashboard()
   }, [authenticated, loadDashboard, route])
+
+  useEffect(() => {
+    if (route.name !== 'join') {
+      setInvitePreview(null)
+      setInviteError(null)
+      return
+    }
+    rememberPendingInvite(route.code)
+    let cancelled = false
+    setInviteLoading(true)
+    setInviteError(null)
+    void api.publicInvite(route.code)
+      .then((preview) => {
+        if (!cancelled) setInvitePreview(preview)
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setInviteError(cause instanceof Error ? cause.message : 'Не удалось проверить приглашение')
+      })
+      .finally(() => {
+        if (!cancelled) setInviteLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api, route])
+
+  useEffect(() => {
+    if (!authenticated || route.name !== 'join' || pendingJoinStarted.current || !autoJoinAfterAuth.current) return
+    if (!invitePreview?.valid) return
+    pendingJoinStarted.current = true
+    autoJoinAfterAuth.current = false
+    void redeemInvite(route.code, true)
+  }, [authenticated, invitePreview, route])
 
   useEffect(() => {
     if (!authenticated) return
@@ -274,9 +326,12 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player, previewFet
     setRegisterError(null)
     try {
       await api.register(payload)
-      setRegisterSuccess(payload.courseId
-        ? 'Регистрация прошла успешно. Войдите в аккаунт — запись на курс уже сохранена.'
-        : 'Регистрация прошла успешно. Войдите в аккаунт, чтобы начать обучение.')
+      if (payload.inviteCode) rememberPendingInvite(payload.inviteCode)
+      setRegisterSuccess(payload.inviteCode
+        ? 'Регистрация прошла успешно. Войдите в аккаунт — вы уже вступили в группу.'
+        : payload.courseId
+          ? 'Регистрация прошла успешно. Войдите в аккаунт — запись на курс уже сохранена.'
+          : 'Регистрация прошла успешно. Войдите в аккаунт, чтобы начать обучение.')
     } catch (cause) {
       setRegisterError(cause instanceof Error ? cause.message : 'Не удалось зарегистрироваться')
     } finally {
@@ -305,6 +360,29 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player, previewFet
   function playPublicLesson(lesson: PublicCourseLesson, mode: LessonMode) {
     if (!publicCourse || !lesson.publishedVersionId) return
     navigate(`/free/lessons/${encodeURIComponent(lesson.lessonId)}?mode=${mode}&courseId=${encodeURIComponent(publicCourse.courseId)}`)
+  }
+
+  async function redeemInvite(code: string, silent: boolean) {
+    setJoinBusy(true)
+    setJoinError(null)
+    setJoinSuccess(null)
+    setBootError(null)
+    try {
+      const joined = await api.joinInvite(code)
+      clearPendingInvite()
+      pendingJoinStarted.current = false
+      await loadDashboard()
+      setJoinSuccess(joined.alreadyMember
+        ? `Вы уже состоите в группе «${joined.groupName}».`
+        : `Вы вступили в группу «${joined.groupName}».`)
+      navigate('/')
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Не удалось вступить в группу'
+      setJoinError(message)
+      if (!silent) setBootError(message)
+    } finally {
+      setJoinBusy(false)
+    }
   }
 
   async function downloadMaterial(material: CourseMaterial, authenticatedDownload: boolean) {
@@ -441,18 +519,51 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player, previewFet
 
   if (route.name === 'register' && !authenticated) {
     const courseId = route.courseId
+    const inviteCode = route.inviteCode
     const title = publicCourse && publicCourse.courseId === courseId ? publicCourse.title : undefined
     return (
       <RegisterForm
         courseId={courseId}
         courseTitle={title}
+        inviteCode={inviteCode}
+        groupName={invitePreview?.groupName}
         busy={registerBusy}
         error={registerError}
         success={registerSuccess}
         onSubmit={(payload) => void submitRegister(payload)}
-        onLogin={() => void startLogin()}
-        onCancel={() => navigate(courseId ? `/free/courses/${encodeURIComponent(courseId)}` : '/')}
+        onLogin={() => {
+          if (inviteCode) rememberPendingInvite(inviteCode)
+          void startLogin()
+        }}
+        onCancel={() => navigate(inviteCode
+          ? `/join/${encodeURIComponent(inviteCode)}`
+          : courseId ? `/free/courses/${encodeURIComponent(courseId)}` : '/')}
         onOpenFree={() => navigate('/free')}
+      />
+    )
+  }
+
+  if (route.name === 'join') {
+    return (
+      <JoinInviteView
+        code={route.code}
+        preview={invitePreview}
+        loading={inviteLoading}
+        error={inviteError || joinError}
+        authenticated={authenticated}
+        joinBusy={joinBusy}
+        onJoin={() => void redeemInvite(route.code, false)}
+        onLogin={() => {
+          rememberPendingInvite(route.code)
+          void startLogin()
+        }}
+        onRegister={() => {
+          rememberPendingInvite(route.code)
+          setRegisterError(null)
+          setRegisterSuccess(null)
+          navigate(`/register?inviteCode=${encodeURIComponent(route.code)}`)
+        }}
+        onOpenCourses={() => navigate('/')}
       />
     )
   }
@@ -518,7 +629,15 @@ export function PortalApp({ auth = getAuth(), api = getApi(), player, previewFet
       )}
       {route.name === 'course' && !course && loading && <p className="loading page">Загрузка уроков…</p>}
       {(route.name === 'dashboard' || route.name === 'login') && (
-        <Dashboard courses={courses} progress={progress} onOpenCourse={openCourse} />
+        <Dashboard
+          courses={courses}
+          progress={progress}
+          onOpenCourse={openCourse}
+          joinBusy={joinBusy}
+          joinError={joinError}
+          joinSuccess={joinSuccess}
+          onJoinByCode={(code) => void redeemInvite(code, false)}
+        />
       )}
     </div>
   )
@@ -538,8 +657,14 @@ function readRoute(): Route {
   }
   if (path === '/play') return { name: 'play' }
   if (path === '/register' || path === '/register/') {
-    const courseId = params.get('courseId')
-    return courseId ? { name: 'register', courseId } : { name: 'register' }
+    const courseId = params.get('courseId') ?? undefined
+    const inviteCode = params.get('inviteCode') ?? undefined
+    if (courseId || inviteCode) return { name: 'register', courseId, inviteCode }
+    return { name: 'register' }
+  }
+  const joinMatch = /^\/join\/([^/]+)$/.exec(path)
+  if (joinMatch) {
+    return { name: 'join', code: decodeURIComponent(joinMatch[1] ?? '') }
   }
   if (path === '/free' || path === '/free/') return { name: 'free' }
   const freeCourse = /^\/free\/courses\/([^/]+)$/.exec(path)

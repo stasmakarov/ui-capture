@@ -27,6 +27,7 @@ public interface AdminRole {
             PlatformViews.SELF_ENROLLMENTS,
             PlatformViews.TRAINER_REPORT,
             PlatformViews.STUDIO_TOKENS,
+            PlatformViews.PLATFORM_SETTINGS,
             PlatformViews.USER_LIST,
             "administration",
             "sec_ResourceRoleModel.list",

@@ -42,15 +42,17 @@ public class CourseLifecycleService {
     private final CourseRevisionService courseRevisions;
     private final LessonLifecycleService lessonLifecycle;
     private final CurrentUserAccess access;
+    private final FourEyesReview fourEyes;
 
     public CourseLifecycleService(DataManager dataManager, CourseAccessService courseAccess,
                                   CourseRevisionService courseRevisions, LessonLifecycleService lessonLifecycle,
-                                  CurrentUserAccess access) {
+                                  CurrentUserAccess access, FourEyesReview fourEyes) {
         this.dataManager = dataManager;
         this.courseAccess = courseAccess;
         this.courseRevisions = courseRevisions;
         this.lessonLifecycle = lessonLifecycle;
         this.access = access;
+        this.fourEyes = fourEyes;
     }
 
     public static boolean isLifecycleSave() {
@@ -129,14 +131,16 @@ public class CourseLifecycleService {
 
     @Transactional
     public Course publish(Course course, Collection<UUID> draftLessonIds, Collection<UUID> newerVersionLessonIds) {
-        Course loaded = requireEditable(course);
-        if (loaded.getStatus() != CourseStatus.DRAFT) {
-            throw new ConflictException("Опубликовать можно только курс в статусе «Черновик»");
+        Course loaded = requirePublisher(course);
+        if (loaded.getStatus() != CourseStatus.DRAFT && loaded.getStatus() != CourseStatus.REVIEW) {
+            throw new ConflictException("Опубликовать можно только курс в статусе «Черновик» или «На проверке»");
         }
+        assertFourEyesAllowsPublish(loaded);
         applyLessonSelections(loaded, draftLessonIds, newerVersionLessonIds);
         requirePublishedLesson(loaded);
         snapshotIfNeeded(loaded);
         loaded.setStatus(CourseStatus.PUBLISHED);
+        loaded.setSubmittedBy(null);
         return saveLifecycle(loaded);
     }
 
@@ -147,10 +151,11 @@ public class CourseLifecycleService {
 
     @Transactional
     public Course publishUpdate(Course course, Collection<UUID> draftLessonIds, Collection<UUID> newerVersionLessonIds) {
-        Course loaded = requireEditable(course);
+        Course loaded = requirePublisher(course);
         if (loaded.getStatus() != CourseStatus.PUBLISHED) {
             throw new ConflictException("Обновление можно опубликовать только у опубликованного курса");
         }
+        assertFourEyesAllowsPublish(loaded);
         applyLessonSelections(loaded, draftLessonIds, newerVersionLessonIds);
         requirePublishedLesson(loaded);
         if (!hasUnpublishedLessonChanges(loaded)) {
@@ -167,14 +172,42 @@ public class CourseLifecycleService {
             throw new ConflictException("Отменить публикацию можно только у опубликованного курса");
         }
         loaded.setStatus(CourseStatus.DRAFT);
+        loaded.setSubmittedBy(null);
+        return saveLifecycle(loaded);
+    }
+
+    @Transactional
+    public Course submitForReview(Course course) {
+        Course loaded = requireEditable(course);
+        if (loaded.getStatus() != CourseStatus.DRAFT) {
+            throw new ConflictException("Отправить на проверку можно только курс в статусе «Черновик»");
+        }
+        requirePublishedOrReviewLesson(loaded);
+        loaded.setStatus(CourseStatus.REVIEW);
+        loaded.setSubmittedBy(access.username());
+        return saveLifecycle(loaded);
+    }
+
+    @Transactional
+    public Course returnToDraft(Course course, String comment) {
+        Course loaded = requirePublisher(course);
+        if (loaded.getStatus() != CourseStatus.REVIEW) {
+            throw new ConflictException("Вернуть на доработку можно только курс на проверке");
+        }
+        if (comment == null || comment.trim().isEmpty()) {
+            throw new ValidationException("Чтобы вернуть курс на доработку, напишите комментарий");
+        }
+        loaded.setStatus(CourseStatus.DRAFT);
+        loaded.setSubmittedBy(null);
         return saveLifecycle(loaded);
     }
 
     @Transactional
     public Course archive(Course course) {
         Course loaded = requireEditable(course);
-        if (loaded.getStatus() != CourseStatus.DRAFT && loaded.getStatus() != CourseStatus.PUBLISHED) {
-            throw new ConflictException("В архив можно перевести черновик или опубликованный курс");
+        if (loaded.getStatus() != CourseStatus.DRAFT && loaded.getStatus() != CourseStatus.PUBLISHED
+                && loaded.getStatus() != CourseStatus.REVIEW) {
+            throw new ConflictException("В архив можно перевести черновик, курс на проверке или опубликованный курс");
         }
         loaded.setStatus(CourseStatus.ARCHIVED);
         return saveLifecycle(loaded);
@@ -231,12 +264,26 @@ public class CourseLifecycleService {
             return;
         }
         CourseRevision draft = courseRevisions.createDraftFromCourse(course);
-        courseRevisions.publishRevision(draft, null);
+        courseRevisions.publishSnapshot(draft, null);
     }
 
     private void requirePublishedLesson(Course course) {
         if (publishedLessonSnaps(course.getId()).isEmpty()) {
             throw new ValidationException(PUBLISH_NEEDS_LESSON);
+        }
+    }
+
+    private void requirePublishedOrReviewLesson(Course course) {
+        if (!publishedLessonSnaps(course.getId()).isEmpty()) {
+            return;
+        }
+        long review = dataManager.unconstrained().loadValue(
+                        "select count(l) from uic_Lesson l where l.course.id = :c and l.status = :st", Long.class)
+                .parameter("c", course.getId())
+                .parameter("st", LessonStatus.REVIEW.getId())
+                .one();
+        if (review == 0) {
+            throw new ValidationException("Чтобы отправить курс на проверку, сначала опубликуйте урок или отправьте его на проверку");
         }
     }
 
@@ -251,10 +298,32 @@ public class CourseLifecycleService {
         return loaded;
     }
 
+    private Course requirePublisher(Course course) {
+        Course loaded = load(course);
+        if (loaded == null) {
+            throw new AccessException("Курс не найден");
+        }
+        if (access.isAdmin() || "system".equals(access.username()) || courseAccess.canEdit(loaded)
+                || fourEyes.canApproveAsOtherReviewer()) {
+            return loaded;
+        }
+        throw new AccessException("Недостаточно прав для публикации курса");
+    }
+
+    private void assertFourEyesAllowsPublish(Course course) {
+        if (fourEyes.required() && fourEyes.isCourseAuthor(course)) {
+            throw new AccessException(FourEyesReview.BLOCKED);
+        }
+    }
+
+    public boolean fourEyesBlocksPublish(Course course) {
+        return fourEyes.required() && fourEyes.isCourseAuthor(course);
+    }
+
     private Course saveLifecycle(Course course) {
         LIFECYCLE_SAVE.set(Boolean.TRUE);
         try {
-            dataManager.save(course);
+            dataManager.unconstrained().save(course);
         } finally {
             LIFECYCLE_SAVE.remove();
         }
@@ -267,7 +336,7 @@ public class CourseLifecycleService {
         }
         return dataManager.unconstrained().load(Course.class)
                 .id(course.getId())
-                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE).add("owner", FetchPlan.INSTANCE_NAME))
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE).add("owner", FetchPlan.BASE))
                 .optional()
                 .orElse(course);
     }
@@ -275,7 +344,7 @@ public class CourseLifecycleService {
     private Course reload(UUID id) {
         return dataManager.load(Course.class)
                 .id(id)
-                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE).add("owner", FetchPlan.INSTANCE_NAME))
+                .fetchPlan(fp -> fp.addFetchPlan(FetchPlan.BASE).add("owner", FetchPlan.BASE))
                 .one();
     }
 

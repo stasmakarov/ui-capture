@@ -317,6 +317,7 @@ public class GroupRevisionMigrationView extends StandardView implements BeforeEn
         if (revision.getStatus() != null) {
             label += " · " + switch (revision.getStatus()) {
                 case DRAFT -> "черновик";
+                case REVIEW -> "на проверке";
                 case PUBLISHED -> "опубликована";
                 case ARCHIVED -> "архив";
             };

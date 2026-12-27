@@ -69,6 +69,9 @@ public class Course {
     @Column(name = "STATUS", nullable = false, length = 20)
     private String status = CourseStatus.DRAFT.getId();
 
+    @Column(name = "SUBMITTED_BY")
+    private String submittedBy;
+
     @Composition
     @OnDelete(DeletePolicy.CASCADE)
     @OneToMany(mappedBy = "course")
@@ -112,6 +115,8 @@ public class Course {
     public void setPublicAccess(Boolean publicAccess) { this.publicAccess = Boolean.TRUE.equals(publicAccess); }
     public CourseStatus getStatus() { return status == null ? null : CourseStatus.fromId(status); }
     public void setStatus(CourseStatus status) { this.status = status == null ? null : status.getId(); }
+    public String getSubmittedBy() { return submittedBy; }
+    public void setSubmittedBy(String submittedBy) { this.submittedBy = submittedBy; }
     public List<CourseCoauthor> getCoauthors() { return coauthors; }
     public void setCoauthors(List<CourseCoauthor> coauthors) { this.coauthors = coauthors; }
     public List<CourseSharedWith> getSharedWith() { return sharedWith; }
