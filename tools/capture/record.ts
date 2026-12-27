@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { chromium, type Locator, type Page } from 'playwright';
 import { readPageScroll } from '../../shared/frozenDom.ts';
+import { freezePage, listPageInteractive, snapshotPage } from './frameCapture.ts';
 import { loadInpageScript } from './inpageBundle.ts';
 import type { Scenario } from './scenarios.ts';
 import type { CaptureAction, CaptureBundle, CaptureScreen, DescribedElement, SavedAsset } from './types.ts';
@@ -79,31 +80,11 @@ async function captureScreen(
   const screenshotFile = `screens/${screenId}.original.png`;
   await page.screenshot({ path: path.join(captureDir, screenshotFile), fullPage: false });
   const scroll = await page.evaluate(readPageScroll).catch(() => ({ x: 0, y: 0 }));
-  const elements = await page.evaluate(() => {
-    const api = (window as Window & { __trainer?: TrainerApi }).__trainer;
-    if (!api) throw new Error('Скрипт снимка не установлен');
-    return api.listInteractive();
-  });
-  const snapshot = await page.evaluate(() => {
-    const api = (window as Window & { __trainer?: TrainerApi }).__trainer;
-    if (!api) throw new Error('Скрипт снимка не установлен');
-    try {
-      return api.takeSnapshot();
-    } catch (error) {
-      return { __error: error instanceof Error ? error.message : String(error) };
-    }
-  });
+  const elements = await listPageInteractive(page);
+  const snapshot = await snapshotPage(page);
   const rrwebFile = `screens/${screenId}.rrweb.json`;
   await writeFile(path.join(captureDir, rrwebFile), JSON.stringify(snapshot));
-  const frozen = await page.evaluate(() => {
-    const api = (window as Window & { __trainer?: TrainerApi }).__trainer;
-    if (!api) throw new Error('Скрипт снимка не установлен');
-    try {
-      return api.freeze();
-    } catch (error) {
-      return `<!DOCTYPE html><html><body><p>${error instanceof Error ? error.message : 'freeze failed'}</p></body></html>`;
-    }
-  });
+  const frozen = await freezePage(page);
   const frozenHtmlFile = `screens/${screenId}.freeze.html`;
   await writeFile(path.join(captureDir, frozenHtmlFile), frozen);
   return {

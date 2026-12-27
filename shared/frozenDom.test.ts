@@ -64,6 +64,16 @@ describe('селекторы shadow и iframe', () => {
     expect(querySelectorPiercing(document, `#frame${FRAME_PIERCE}#go`)).toBe(button);
   });
 
+  it('находит узел в закрытом shadow после перехвата attachShadow', () => {
+    document.body.innerHTML = '<div id="host"></div>';
+    const host = document.querySelector('#host');
+    if (!host) throw new Error('нет host');
+    const shadow = host.attachShadow({ mode: 'closed' });
+    shadow.innerHTML = '<button id="go">OK</button>';
+    expect(host.shadowRoot).toBeNull();
+    expect(querySelectorPiercing(document, '#host >>> #go')?.id).toBe('go');
+  });
+
   it('querySelectorDeep находит hotspot внутри открытого shadow', () => {
     document.body.innerHTML = '<div id="host"></div>';
     const host = document.querySelector('#host');

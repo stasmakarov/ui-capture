@@ -6,6 +6,8 @@ import {
   TRAINER_SCROLL_TOP,
   forEachComposedElement,
   isShadowRootNode,
+  sameOriginDocument,
+  shadowRootOf,
 } from '../../shared/frozenDom.ts';
 
 const INTERACTIVE_SELECTOR = [
@@ -399,13 +401,17 @@ export function labelOf(el: Element): string {
   return el.tagName.toLowerCase();
 }
 
-function hotspotId(selector: string): string {
+export function hotspotIdFor(selector: string): string {
   let hash = 2166136261;
   for (let i = 0; i < selector.length; i += 1) {
     hash ^= selector.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
   return `h${(hash >>> 0).toString(16)}`;
+}
+
+function hotspotId(selector: string): string {
+  return hotspotIdFor(selector);
 }
 
 export function viewportBox(el: Element): Box {
@@ -429,8 +435,18 @@ export function viewportBox(el: Element): Box {
     const frameRect = frameEl.getBoundingClientRect();
     const borderLeft = 'clientLeft' in frameEl ? frameEl.clientLeft : 0;
     const borderTop = 'clientTop' in frameEl ? frameEl.clientTop : 0;
-    x += frameRect.left + borderLeft;
-    y += frameRect.top + borderTop;
+    let padLeft = 0;
+    let padTop = 0;
+    try {
+      const style = frameEl.ownerDocument.defaultView?.getComputedStyle(frameEl);
+      padLeft = Number.parseFloat(style?.paddingLeft || '0') || 0;
+      padTop = Number.parseFloat(style?.paddingTop || '0') || 0;
+    } catch {
+      padLeft = 0;
+      padTop = 0;
+    }
+    x += frameRect.left + borderLeft + padLeft;
+    y += frameRect.top + borderTop + padTop;
     view = parent;
   }
   return { x, y, width: rect.width, height: rect.height };
@@ -497,7 +513,7 @@ export function listInteractive(root?: Document): DescribedElement[] {
 
 /** Тот же код, что исполняется внутри страницы при записи кликов. */
 export function recorderHelperSource(): string {
-  const source = [tabIndexValue, isUserTabStop, hasWidgetAffordance, controlOfLabel, isLooseControl, isWidgetRole, isStrongControl, kindOf, isShadowRootLike, findClickTarget]
+  const source = [cssEscape, tabIndexValue, isUserTabStop, hasWidgetAffordance, isShadowRootNode, controlOfLabel, isLooseControl, isWidgetRole, isStrongControl, kindOf, isShadowRootLike, findClickTarget]
     .map((fn) => fn.toString())
     .join('\n');
   if (!source.includes('function findClickTarget') || !source.includes('function controlOfLabel') || !source.includes('function kindOf')) {
@@ -594,12 +610,7 @@ function adoptedCss(root: Document | ShadowRoot): string {
 }
 
 function writeShadow(live: Element, clone: Element): void {
-  let shadow: ShadowRoot | null = null;
-  try {
-    if (live.shadowRoot && live.shadowRoot.mode === 'open') shadow = live.shadowRoot;
-  } catch {
-    return;
-  }
+  const shadow = shadowRootOf(live);
   if (!shadow) return;
   const doc = clone.ownerDocument;
   if (!doc) return;
@@ -631,10 +642,24 @@ function writeShadow(live: Element, clone: Element): void {
   clone.insertBefore(template, clone.firstChild);
 }
 
+function writeFrame(live: Element, clone: Element): void {
+  if (live.tagName !== 'IFRAME' && live.tagName !== 'FRAME') return;
+  const child = sameOriginDocument(live);
+  if (!child) return;
+  try {
+    const html = freezeDocument(child);
+    clone.setAttribute('srcdoc', html);
+    clone.removeAttribute('src');
+  } catch {
+    /* cross-origin или ещё не загруженный фрейм доберёт Playwright */
+  }
+}
+
 function bakePair(live: Element, clone: Element): void {
   bakeControl(live, clone);
   bakeScroll(live, clone);
   writeShadow(live, clone);
+  writeFrame(live, clone);
   const liveChildren = elementChildren(live);
   const cloneChildren = elementChildren(clone);
   const count = Math.min(liveChildren.length, cloneChildren.length);

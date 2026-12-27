@@ -81,6 +81,21 @@ describe('recorderScript в shadow и iframe', () => {
     expect(view.__trainerBaseline.name?.value).toBe('ann');
   });
 
+  it('клик внутри закрытого shadow пишет внутреннюю кнопку', () => {
+    const dom = new JSDOM('<!DOCTYPE html><div id="host"></div>', { url: 'https://example.test/', runScripts: 'dangerously' });
+    const { window, view } = install(dom);
+    const host = window.document.querySelector('#host');
+    if (!host) throw new Error('нет host');
+    const shadow = host.attachShadow({ mode: 'closed' });
+    shadow.innerHTML = '<button id="inner"><span id="label">OK</span></button>';
+    const button = shadow.querySelector('#label');
+    if (!button) throw new Error('нет кнопки');
+    button.dispatchEvent(new window.MouseEvent('click', { bubbles: true, composed: true }));
+    const click = view.__trainerQueue.find((item) => item.type === 'click');
+    expect(click?.described?.hotspotId).toBe('inner');
+    expect(host.shadowRoot).toBeNull();
+  });
+
   it('видит поля same-origin iframe и пропускает пароль, а чужой фрейм не роняет скрипт', () => {
     const dom = new JSDOM('<!DOCTYPE html><button id="go">Дальше</button><iframe id="frame"></iframe>', {
       url: 'https://example.test/',
@@ -137,8 +152,12 @@ describe('recorderScript в shadow и iframe', () => {
       const blockedScript = blockedWindow.document.createElement('script');
       blockedScript.textContent = recorderScript;
       expect(() => blockedWindow.document.body.appendChild(blockedScript)).not.toThrow();
-      blockedWindow.document.body.dispatchEvent(new blockedWindow.MouseEvent('click', { bubbles: true }));
-      expect((blockedWindow as unknown as { __trainerQueue?: unknown[] }).__trainerQueue).toBeUndefined();
+      blockedWindow.document.body.innerHTML = '<button id="framed">Во фрейме</button>';
+      (blockedWindow as unknown as { __trainer: { describe: (el: Element) => { hotspotId: string } } }).__trainer = {
+        describe: (el) => ({ hotspotId: el.id || el.tagName }),
+      };
+      blockedWindow.document.querySelector('#framed')?.dispatchEvent(new blockedWindow.MouseEvent('click', { bubbles: true }));
+      expect((blockedWindow as unknown as { __trainerQueue?: Array<{ described?: { hotspotId: string } }> }).__trainerQueue?.some((item) => item.described?.hotspotId === 'framed')).toBe(true);
     } finally {
       delete (window.document as unknown as { documentElement?: unknown }).documentElement;
     }

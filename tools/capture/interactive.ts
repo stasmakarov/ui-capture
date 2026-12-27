@@ -1,8 +1,16 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright';
 import { recorderHelperSource } from './domInteractive.ts';
+import {
+  adjustFrameReport,
+  evaluateInFrames,
+  freezePage,
+  listPageInteractive,
+  setBaselineInFrames,
+  snapshotPage,
+} from './frameCapture.ts';
 import { explainLaunchError, explainOpenError } from './errors.ts';
 import { loadInpageScript } from './inpageBundle.ts';
 import { readPageScroll } from '../../shared/frozenDom.ts';
@@ -76,14 +84,6 @@ function sourceFromStartUrl(url: string): { origin: string; href: string } {
   return { origin: '', href: url || 'about:blank' };
 }
 
-type TrainerApi = {
-  describe: (el: Element) => DescribedElement;
-  listInteractive: () => DescribedElement[];
-  freeze: () => string;
-  takeSnapshot: () => unknown;
-  setBaseline?: () => void;
-};
-
 type Reported = {
   id: string;
   type: 'click' | 'fill' | 'select';
@@ -99,12 +99,6 @@ export const recorderScript = `
 (() => {
   if (window.__trainerRecorder) return;
   window.__trainerRecorder = true;
-  try {
-    // В чужом iframe доступ к top.document бросает SecurityError — запись там не ведём.
-    if (window.top && window.top !== window) void window.top.document.documentElement;
-  } catch {
-    return;
-  }
   ${recorderHelperSource()}
   window.__trainerQueue = window.__trainerQueue || [];
   let seq = 0;
@@ -112,9 +106,35 @@ export const recorderScript = `
     try {
       if (window.top && window.top.location) return window.top.location.href;
     } catch {
-      /* оставляем адрес фрейма */
+      /* чужой iframe: Node подставит адрес вкладки */
     }
     return location.href;
+  };
+  const shadowOf = (el) => {
+    if (!el) return null;
+    try {
+      if (el.shadowRoot) return el.shadowRoot;
+    } catch {
+      /* закрытый корень */
+    }
+    try {
+      const helper = window.__trainerShadowRoot;
+      if (typeof helper === 'function') {
+        const found = helper(el);
+        if (found) return found;
+      }
+    } catch {
+      /* helper ещё не установлен */
+    }
+    try {
+      const api = window.chrome && window.chrome.dom;
+      if (api && typeof api.openOrClosedShadowRoot === 'function') {
+        return api.openOrClosedShadowRoot(el);
+      }
+    } catch {
+      /* расширение без chrome.dom */
+    }
+    return null;
   };
   const push = (payload) => {
     // timeOrigin свой у каждого документа: после перехода и в новой вкладке номера не повторяются
@@ -151,9 +171,10 @@ export const recorderScript = `
       }
       for (const el of all) {
         try {
-          if (el.shadowRoot && el.shadowRoot.mode === 'open') walk(el.shadowRoot);
+          const shadow = shadowOf(el);
+          if (shadow) walk(shadow);
         } catch {
-          /* закрытый shadow */
+          /* нет доступа к shadow */
         }
         if (el.tagName !== 'IFRAME' && el.tagName !== 'FRAME') continue;
         try {
@@ -163,7 +184,7 @@ export const recorderScript = `
             walk(doc);
           }
         } catch {
-          /* cross-origin iframe */
+          /* cross-origin iframe пишет свои события сам */
         }
       }
     };
@@ -175,6 +196,13 @@ export const recorderScript = `
       if (node instanceof Element) return node;
     }
     return event.target instanceof Element ? event.target : null;
+  };
+  const fromClosedShadow = (event) => {
+    if (event.currentTarget !== document) return false;
+    const first = composedTarget(event);
+    if (!first) return false;
+    const shadow = shadowOf(first);
+    return !!(shadow && shadow.mode === 'closed');
   };
   const closestControl = (start) => {
     const selector = 'a, button, input, select, textarea, [role="tab"], [role="button"]';
@@ -231,8 +259,9 @@ export const recorderScript = `
     window.__trainerBaseline = map;
   };
   let skipControl = null;
-  document.addEventListener('click', (event) => {
+  const onClick = (event) => {
     if (!window.__trainer) return;
+    if (fromClosedShadow(event)) return;
     let host = findClickTarget(event);
     if (!host) return;
     // Клик по label синхронно шлёт второй click на связанный контрол — пишем только один.
@@ -261,9 +290,10 @@ export const recorderScript = `
       confirm: null,
       changedInputs: changedInputs(),
     });
-  }, true);
-  document.addEventListener('keydown', (event) => {
+  };
+  const onKeydown = (event) => {
     if (event.key !== 'Enter' || !window.__trainer) return;
+    if (fromClosedShadow(event)) return;
     const target = composedTarget(event);
     if (!target) return;
     if (target.tagName !== 'INPUT' && target.tagName !== 'TEXTAREA') return;
@@ -275,8 +305,9 @@ export const recorderScript = `
       confirm: 'enter',
       changedInputs: [],
     });
-  }, true);
-  document.addEventListener('change', (event) => {
+  };
+  const onChange = (event) => {
+    if (fromClosedShadow(event)) return;
     const start = composedTarget(event);
     if (!start || !window.__trainer) return;
     const found = findClickTarget(event);
@@ -291,7 +322,55 @@ export const recorderScript = `
       confirm: null,
       changedInputs: [],
     });
-  }, true);
+  };
+  const bindRoot = (root) => {
+    if (!root || root.__trainerBound) return;
+    root.__trainerBound = true;
+    root.addEventListener('click', onClick, true);
+    root.addEventListener('keydown', onKeydown, true);
+    root.addEventListener('change', onChange, true);
+  };
+  const scanClosed = (scope) => {
+    if (!scope || !scope.querySelectorAll) return;
+    let all = [];
+    try {
+      all = [...scope.querySelectorAll('*')];
+    } catch {
+      return;
+    }
+    for (const el of all) {
+      const shadow = shadowOf(el);
+      if (!shadow) continue;
+      if (shadow.mode === 'closed') bindRoot(shadow);
+      scanClosed(shadow);
+    }
+  };
+  bindRoot(document);
+  scanClosed(document);
+  const watchClosed = () => {
+    scanClosed(document);
+  };
+  try {
+    const observer = new MutationObserver(watchClosed);
+    observer.observe(document.documentElement || document, { childList: true, subtree: true });
+  } catch {
+    /* нет MutationObserver */
+  }
+  const attach = Element.prototype.attachShadow;
+  if (typeof attach === 'function' && !attach.__trainerRecorderHook) {
+    const wrapped = function (init) {
+      const root = attach.call(this, init);
+      try {
+        if (root && root.mode === 'closed') bindRoot(root);
+        scanClosed(root);
+      } catch {
+        /* корень уже снят */
+      }
+      return root;
+    };
+    wrapped.__trainerRecorderHook = true;
+    Element.prototype.attachShadow = wrapped;
+  }
 })();
 `;
 
@@ -486,38 +565,15 @@ async function captureScreen(
   const screenshotFile = `screens/${screenId}.original.png`;
   await page.screenshot({ path: path.join(captureDir, screenshotFile), fullPage: false });
   const scroll = await page.evaluate(readPageScroll).catch(() => ({ x: 0, y: 0 }));
-  const elements = await page.evaluate(() => {
-    const api = (window as Window & { __trainer?: TrainerApi }).__trainer;
-    if (!api) throw new Error('Скрипт снимка не установлен');
-    return api.listInteractive();
-  });
-  const snapshot = await page.evaluate(() => {
-    const api = (window as Window & { __trainer?: TrainerApi }).__trainer;
-    if (!api) return null;
-    try {
-      return api.takeSnapshot();
-    } catch (error) {
-      return { __error: error instanceof Error ? error.message : String(error) };
-    }
-  });
+  const elements = await listPageInteractive(page);
+  const snapshot = await snapshotPage(page);
   const rrwebFile = `screens/${screenId}.rrweb.json`;
   await writeFile(path.join(captureDir, rrwebFile), JSON.stringify(snapshot));
-  const frozen = await page.evaluate(() => {
-    const api = (window as Window & { __trainer?: TrainerApi }).__trainer;
-    if (!api) return '<!DOCTYPE html><html><body></body></html>';
-    try {
-      return api.freeze();
-    } catch (error) {
-      return `<!DOCTYPE html><html><body><p>${error instanceof Error ? error.message : 'freeze failed'}</p></body></html>`;
-    }
-  });
+  const frozen = await freezePage(page);
   const frozenHtmlFile = `screens/${screenId}.freeze.html`;
   await writeFile(path.join(captureDir, frozenHtmlFile), frozen);
   const pageTitle = await page.title();
-  await page.evaluate(() => {
-    const setBaseline = (window as Window & { __trainerSetBaseline?: () => void }).__trainerSetBaseline;
-    setBaseline?.();
-  });
+  await setBaselineInFrames(page);
   return {
     id: screenId,
     title: pageTitle.trim() || `Экран ${screenId.slice(1)}`,
@@ -644,8 +700,12 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
     active = from;
     schedule();
   };
-  await context.exposeBinding('__trainerReport', (source: { page: Page }, payload: Reported) => {
-    rememberEvent(source.page, payload);
+  await context.exposeBinding('__trainerReport', async (source: { page: Page; frame: Frame }, payload: Reported) => {
+    try {
+      rememberEvent(source.page, await adjustFrameReport(source.page, source.frame, payload));
+    } catch {
+      rememberEvent(source.page, payload);
+    }
   });
   await context.exposeBinding('__trainerFocus', (source: { page: Page }) => {
     active = source.page;
@@ -680,13 +740,23 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
     pulls += 1;
     try {
       if (target.isClosed()) return;
-      const batch = await target.evaluate(() => {
-        const queue = (window as Window & { __trainerQueue?: Reported[] }).__trainerQueue ?? [];
-        (window as Window & { __trainerQueue?: Reported[] }).__trainerQueue = [];
-        return queue;
-      }).catch(() => [] as Reported[]);
+      const batches = await Promise.all(target.frames().map(async (frame) => {
+        try {
+          if (frame.isDetached()) return [] as Reported[];
+          const batch = await frame.evaluate(() => {
+            const queue = (window as Window & { __trainerQueue?: Reported[] }).__trainerQueue ?? [];
+            (window as Window & { __trainerQueue?: Reported[] }).__trainerQueue = [];
+            return queue;
+          });
+          const adjusted: Reported[] = [];
+          for (const item of batch) adjusted.push(await adjustFrameReport(target, frame, item));
+          return adjusted;
+        } catch {
+          return [] as Reported[];
+        }
+      }));
       if (paused || (options.waitForStart === true && !recordingStarted)) return;
-      for (const item of batch) rememberEvent(target, item);
+      for (const item of batches.flat()) rememberEvent(target, item);
     } finally {
       pulls -= 1;
     }
@@ -806,7 +876,7 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
     pending.length = 0;
     for (const target of [...pages]) {
       if (target.isClosed()) continue;
-      await target.evaluate(() => {
+      await evaluateInFrames(target, () => {
         const queue = (window as Window & { __trainerQueue?: unknown[] }).__trainerQueue;
         if (queue) queue.length = 0;
       }).catch(() => undefined);
@@ -928,10 +998,7 @@ export async function recordInteractive(options: RecordOptions): Promise<string>
             if (current && target && !target.isClosed()) {
               currentPage = target;
               currentPrint = prints.get(current.id) ?? currentPrint;
-              await target.evaluate(() => {
-                const setBaseline = (window as Window & { __trainerSetBaseline?: () => void }).__trainerSetBaseline;
-                setBaseline?.();
-              }).catch(() => undefined);
+              await setBaselineInFrames(target).catch(() => undefined);
               const livePrint = await fingerprint(target).catch(() => target.url());
               if (shouldRecaptureAfterUndo(currentPrint, livePrint)) {
                 const recaptured = await adopt(target, { linkPrevious: false });

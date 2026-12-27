@@ -1,7 +1,11 @@
-/** Прокол открытого shadow root: `host >>> inner`. Не совпадает с обычным ` > `. */
+import { installShadowRootHook, shadowRootOf } from './shadowRoots.ts';
+
+export { installShadowRootHook, shadowRootOf };
+
+/** Прокол shadow root: `host >>> inner`. Не совпадает с обычным ` > `. */
 export const SHADOW_PIERCE = ' >>> ';
 
-/** Переход в same-origin iframe: `frame >> inner`. Не является подстрокой ` >>> `. */
+/** Переход в iframe: `frame >> inner`. Не является подстрокой ` >>> `. */
 export const FRAME_PIERCE = ' >> ';
 
 export const TRAINER_SCROLL_TOP = 'data-trainer-scroll-top';
@@ -19,35 +23,59 @@ export function isShadowRootNode(node: unknown): node is ShadowRoot {
   return root.nodeType === 11 && !!root.host && typeof root.mode === 'string';
 }
 
-/** Документ same-origin iframe. Cross-origin и пустой фрейм дают null, без SecurityError наружу. */
-export function sameOriginDocument(el: Element): Document | null {
-  if (el.tagName !== 'IFRAME' && el.tagName !== 'FRAME') return null;
+function srcdocDocument(el: Element): Document | null {
+  const srcdoc = el.getAttribute('srcdoc');
+  if (srcdoc == null) return null;
+  const owner = el.ownerDocument;
+  if (!owner) return null;
   try {
-    const frame = el as HTMLIFrameElement;
-    const doc = frame.contentDocument;
-    if (!doc || doc.nodeType !== 9 || !doc.documentElement) return null;
-    if (doc.defaultView) void doc.defaultView.location.href;
-    if (doc === el.ownerDocument) return null;
-    return doc;
+    const parsed = owner.implementation.createHTMLDocument('');
+    parsed.open();
+    parsed.write(srcdoc);
+    parsed.close();
+    if (!parsed.documentElement) return null;
+    return parsed;
   } catch {
     return null;
   }
 }
 
-/** Живой open shadowRoot или ещё не поднятый `<template shadowrootmode="open">`. */
-export function shadowContent(el: Element): ParentNode | null {
+/** Документ iframe: same-origin `contentDocument` или разобранный `srcdoc`. */
+export function sameOriginDocument(el: Element): Document | null {
+  if (el.tagName !== 'IFRAME' && el.tagName !== 'FRAME') return null;
   try {
-    if (el.shadowRoot && el.shadowRoot.mode === 'open') return el.shadowRoot;
-  } catch {
-    return null;
-  }
-  for (const child of el.children) {
-    if (child.tagName === 'TEMPLATE' && child.getAttribute('shadowrootmode') === 'open') {
-      const content = (child as HTMLTemplateElement).content;
-      if (content) return content;
+    const frame = el as HTMLIFrameElement;
+    const doc = frame.contentDocument;
+    if (doc && doc.nodeType === 9 && doc.documentElement) {
+      if (doc.defaultView) void doc.defaultView.location.href;
+      if (doc !== el.ownerDocument) return doc;
     }
+  } catch {
+    /* cross-origin: ниже пробуем srcdoc замороженного экрана */
+  }
+  return srcdocDocument(el);
+}
+
+/** Живой shadowRoot (open/closed) или декларативный `<template shadowrootmode>`. */
+export function shadowContent(el: Element): ParentNode | null {
+  const live = shadowRootOf(el);
+  if (live) return live;
+  for (const child of el.children) {
+    if (child.tagName !== 'TEMPLATE') continue;
+    const mode = child.getAttribute('shadowrootmode');
+    if (mode !== 'open' && mode !== 'closed') continue;
+    const content = (child as HTMLTemplateElement).content;
+    if (content) return content;
   }
   return null;
+}
+
+if (typeof window !== 'undefined') {
+  try {
+    installShadowRootHook(window);
+  } catch {
+    /* jsdom без полного DOM */
+  }
 }
 
 export function forEachComposedElement(root: ParentNode, visit: (el: Element) => void): void {
@@ -216,11 +244,35 @@ export function restoreFrozenScroll(docOrScroll?: Document | PageScroll | null, 
           /* jsdom */
         }
       }
-      const shadow = el.shadowRoot;
-      if (shadow && shadow.mode === 'open') stack.push(shadow);
-      if (el.tagName === 'TEMPLATE' && el.getAttribute('shadowrootmode') === 'open') {
-        const content = (el as HTMLTemplateElement).content;
-        if (content) stack.push(content);
+      let shadow: ShadowRoot | null = null;
+      try {
+        shadow = el.shadowRoot;
+      } catch {
+        shadow = null;
+      }
+      if (!shadow) {
+        try {
+          const helper = (el.ownerDocument?.defaultView as Window & { __trainerShadowRoot?: (node: Element) => ShadowRoot | null } | null)?.__trainerShadowRoot;
+          if (typeof helper === 'function') shadow = helper(el);
+        } catch {
+          shadow = null;
+        }
+      }
+      if (!shadow) {
+        try {
+          const chromeDom = (globalThis as { chrome?: { dom?: { openOrClosedShadowRoot?: (node: Element) => ShadowRoot | null } } }).chrome?.dom;
+          if (chromeDom && typeof chromeDom.openOrClosedShadowRoot === 'function') shadow = chromeDom.openOrClosedShadowRoot(el);
+        } catch {
+          shadow = null;
+        }
+      }
+      if (shadow) stack.push(shadow);
+      if (el.tagName === 'TEMPLATE') {
+        const mode = el.getAttribute('shadowrootmode');
+        if (mode === 'open' || mode === 'closed') {
+          const content = (el as HTMLTemplateElement).content;
+          if (content) stack.push(content);
+        }
       }
       if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
         try {
