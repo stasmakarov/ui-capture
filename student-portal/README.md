@@ -1,4 +1,4 @@
-# Портал ученика
+# Портал студента
 
 React SPA: вход через OAuth2 Authorization Code + PKCE, «Мои курсы», прохождение в режимах Покажи / Попробуй / Проверь и отправка попыток. Плеер берётся из `@uitrainer/player` (`LessonPlayer` + `HttpSource` + `AttemptReporter`), данные — с платформы `/api/v1/**`.
 

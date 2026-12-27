@@ -20,7 +20,7 @@ export function AppHeader({
   onOpenCourses,
   onOpenFree,
 }: AppHeaderProps) {
-  const name = me?.fullName || me?.username || 'Ученик'
+  const name = me?.fullName || me?.username || 'Студент'
   const detail = me?.email || me?.username || ''
   const initials = initialsOf(name)
 
@@ -71,7 +71,7 @@ export function AppHeader({
 
 function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
-  const first = parts[0]?.[0] ?? 'У'
+  const first = parts[0]?.[0] ?? 'С'
   const second = parts[1]?.[0] ?? ''
   return `${first}${second}`.toUpperCase()
 }

@@ -45,7 +45,7 @@ export function BrandLockup({ compact = false }: { compact?: boolean }) {
       <BrandMark size={compact ? 28 : 32} />
       <div>
         <strong>Тренажёр FinXXI</strong>
-        <span className="brand-pill">Портал ученика</span>
+        <span className="brand-pill">Портал студента</span>
       </div>
     </div>
   )

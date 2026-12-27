@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.7.0",
   "type": "module",
-  "description": "Портал ученика: вход PKCE, курсы, прохождение уроков.",
+  "description": "Портал студента: вход PKCE, курсы, прохождение уроков.",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5174 --strictPort",
     "build": "tsc -b && vite build",
