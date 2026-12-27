@@ -1,6 +1,6 @@
 # Учебная платформа uitrainer — дизайн-документ (черновик на согласование)
 
-Репозиторий по-прежнему называется `ui-capture`. Текущие имена пакетов, команды и схемы — в [design-document.md](design-document.md#имена-и-пакеты). Ниже исторический план; команды в нём приведены к текущему CLI. Обновлено по фактическому состоянию репозитория: версия 0.6.0 (Windows-студия 0.7.0), `tools/cli.ts` и остальные `tools/*` на месте, M1 и M2 закрыты (см. §8), фактические REST-пути — в §6.
+Репозиторий по-прежнему называется `ui-capture`. Текущие имена пакетов, команды и схемы — в [design-document.md](design-document.md#имена-и-пакеты). Ниже исторический план; команды в нем приведены к текущему CLI. Обновлено по фактическому состоянию репозитория: версия 0.6.0 (Windows-студия 0.7.0), `tools/cli.ts` и остальные `tools/*` на месте, M1 и M2 закрыты (см. §8), фактические REST-пути — в §6. Состояние после PR #92–#97 (материалы курса, проверка в четыре глаза, закрытый Shadow DOM и cross-origin iframe, приглашения в группы, «Редактор шагов» на платформе, руководства пользователя) — в §12.
 
 Автор: Grok Bot · Согласовал: Станислав Макаров · Дата: 04.11.2026 · Статус: согласован; M1 — 0.5.0, M2 (бэкенд Jmix, публикация из студии, ЖЦ урока) — 0.6.0
 
@@ -43,13 +43,15 @@ MVP:
 
 Развёртывание не зависит от хостинга: для разработки — Docker Compose (postgres, backend, portal за nginx, опционально MinIO); площадка выбирается позже.
 
-Позже: xAPI/LRS, SCORM-экспорт, SSO и AD/LDAP (на старте только локальные учётки Jmix; подключение позже через Jmix LDAP add-on без изменения модели), уведомления по почте, редактор шагов в веб-интерфейсе платформы, сертификаты, мультиарендность, мобильная вёрстка портала, аналитика по тепловым картам ошибок.
+Позже: xAPI/LRS, SCORM-экспорт, SSO (на старте только локальные учетки Jmix), уведомления по почте, сертификаты, мультиарендность, мобильная верстка портала, аналитика по тепловым картам ошибок.
+
+AD/LDAP — **отложено** по решению пользователя: не входит в текущий этап и сейчас не планируется. Редактор шагов на платформе сделан, см. §12.
 
 ## 2. Архитектура
 
 ```mermaid
 flowchart LR
-  subgraph Mac["Mac тренера (российский IP)"]
+  subgraph Win["Windows-компьютер тренера (российский IP)"]
     ST[studio/ Node+Playwright\nзапись, Whisper, редактор]
   end
   subgraph Server["Сервер платформы"]
@@ -84,7 +86,7 @@ npm workspaces для `lesson-schema`, `player`, `studio`, `student-portal`; Gra
 Тренер в кабинете платформы открывает курс и жмёт «Записать в студии». Платформа не шлёт долгоживущий токен в ссылке.
 
 1. Сервер выпускает одноразовый короткоживущий `ticket` (минуты, один обмен, привязан к курсу и пользователю).
-2. Платформа открывает `uitrainer://new?course=…&server=…&ticket=…`. На Mac схема описана в `studio/macos/` (обмен ticket в M1 не делается).
+2. Платформа открывает `uitrainer://new?course=…&server=…&ticket=…`. Studio работает только на Windows; протокол `uitrainer://` регистрирует установщик NSIS (`studio/macos/` — устаревший каркас).
 3. Студия обменивает ticket на обычный `StudioToken`/короткий JWT через платформу и запоминает `course`.
 4. Если схема не открылась, платформа пингует `http://127.0.0.1:44731/api/health`. Ответ есть — передаёт то же задание локальному API студии. Нет ответа — показывает инструкцию: установить студию, `npm start`, повторить.
 5. После «Стоп» тренер жмёт «Опубликовать на сервер»: студия собирает `.lesson.zip` (с `trainer.html` для предпросмотра) и отправляет его в этот курс как версию в статусе «Черновик» (`POST /api/lessons/import`, `Authorization: Bearer <StudioToken>`, `X-Course-Id`). Реализовано в M2 (0.6.0).
@@ -153,16 +155,16 @@ erDiagram
 
 **Шаги: JSON или реляционно.** Решение — `lesson.json` целиком в `JSONB` в неизменяемой `LessonVersion`, плюс тонкая проекция `StepRef` для отчётов.
 - Схему владеет TS-код студии/плеера; дублировать её в JPA = двойная поддержка и риск расхождения при `schemaVersion: 2`.
-- Версия неизменяема — нормализация ради редактирования не нужна; правка = новая версия из студии.
+- Опубликованная версия неизменяема — нормализация ради редактирования не нужна; правка = новая версия из студии или новый черновик версии из «Редактора шагов» на платформе (§12).
 - Плееру нужен ровно этот JSON — отдаём без сборки.
 - Отчётам («на каком шаге ошибаются») хватает `StepRef` + `StepResult.stepId`.
-- Тексты (`hint`, `errorText`, название) можно поправить в черновике на платформе — правка пишется в `metaOverride` и применяется при выдаче JSON; после публикации — только новой версией.
+- Тексты шагов (`instruction`, `hint`, `expectedValue`), действие, подпись и рамку hotspot, порядок и состав шагов можно поправить в черновике на платформе в «Редакторе шагов» (`LessonStepEditorView`, `LessonStepEditorService`): правка пишется прямо в `content` черновика, `StepRef` пересоздается. Для опубликованной версии или версии на проверке редактор создает новый черновик версии с копией файлов.
 
 **Хранение файлов.** Экраны 1–2,5 МБ HTML, ассеты, аудио: урок ≈ 5–15 МБ. MVP — Jmix `FileStorage` с локальной ФС (просто, бэкап вместе с томом); интерфейс тот же, поэтому переход на MinIO/S3 (`jmix-awsfs`) — конфигурацией, без изменения модели. Дедупликация по `sha256` внутри версии; между версиями — позже.
 
 ## 4. Жизненные циклы
 
-Проверка обязательна и для версий урока, и для ревизий курса. Одобрять может **reviewer** (ресурсная роль Jmix, выдаёт admin), admin или **сам автор/владелец** — самоодобрение разрешено по умолчанию; контроль обеспечивается записью перехода в `LifecycleTransition` (кто, когда, комментарий; в журнале помечается `selfApproved=true`). Настройка `platform.review.allowSelfApprove` (по умолчанию `true`) оставлена на случай, если позже понадобится правило «четырёх глаз».
+Проверка обязательна и для версий урока, и для ревизий курса. Одобрять может **reviewer** (ресурсная роль Jmix, выдает admin), admin или **сам автор/владелец** — самоодобрение разрешено по умолчанию; контроль обеспечивается записью перехода в `LifecycleTransition` (кто, когда, комментарий; в журнале помечается `selfApproved=true`). Правило «четырех глаз» реализовано необязательной настройкой `PlatformSettings.requireFourEyesReview` (по умолчанию `false`, меняет администратор в «Администрирование → Настройки»): при включении автор не может сам опубликовать свой черновик урока, курса или редакции, см. §12.
 
 ### 4.1. Версия урока (`LessonVersion.status`)
 
@@ -180,7 +182,7 @@ stateDiagram-v2
 
 | Состояние | Что можно менять | Кто видит | Можно включить в курс |
 |---|---|---|---|
-| Черновик | тексты через `metaOverride` (название, описание, instruction/hint/errorText), `defaultPassScore`; удалить; заменить пакет нельзя — новая загрузка = новый черновик | автор, reviewer, admin; предпросмотр в Vaadin | нет |
+| Черновик | тексты и шаги в «Редакторе шагов» (instruction, hint, ожидаемое значение, действие, hotspot, порядок и состав шагов), `defaultPassScore`; удалить; заменить пакет нельзя — новая загрузка = новый черновик | автор, reviewer, admin; предпросмотр в Vaadin | нет |
 | На проверке | ничего (только комментарий проверяющего) | автор, reviewer, admin | нет |
 | Отклонён | ничего; комментарий виден автору | автор, reviewer, admin | нет |
 | Опубликован | ничего (неизменяем); только перевод в архив | все, у кого есть доступ к курсу | да |
@@ -262,7 +264,7 @@ Row-level: `trainer` — `{E}.owner = :current_user` для `Group`, `Course`, `
 > **Обновлено по факту реализации на `main` (волны Student Portal, PR #54–#60):** студия по-прежнему на `/api/lessons/import`, `/api/studio/exchange`, `/api/studio/whoami`, `/api/version`. Портал ученика реализован на **`/api/v1/**`** (`StudentPortalController`, OAuth2 PKCE, public client `student-portal`). REST перевода групп на новую ревизию в MVP нет — мастер Vaadin `GroupRevisionMigrationView` вызывает `GroupRevisionMigrationService` напрямую; сквозной сценарий портала + миграции покрыт `PortalRevisionMigrationApiTest`.
 
 Аутентификация — Jmix Authorization Server (Spring Authorization Server), JWT:
-- **Портал**: Authorization Code + PKCE, public client `student-portal`, access 15 мин, refresh 8 ч. Учётки — локальные пользователи Jmix (AD/LDAP — позже).
+- **Портал**: Authorization Code + PKCE, public client `student-portal`, access 15 мин, refresh 8 ч. Учетки — локальные пользователи Jmix (AD/LDAP отложено по решению пользователя, см. §12).
 - **Студия**: персональный `StudioToken` (opaque, хэш в БД, срок, отзыв) в `Authorization: Bearer`; обмен тикета на токен — через `POST /api/studio/exchange`. **Решение:** в MVP — персональный отзываемый токен (выпуск/отзыв тренером в Vaadin, показывается один раз, срок по умолчанию 90 дней). Причины: студия — локальный CLI/страница без пользовательского входа, токен проще и не требует браузерного редиректа на `127.0.0.1`. Device Code flow — после MVP.
 
 Студия → платформа (фактически в 0.6.0):
@@ -323,11 +325,11 @@ Row-level: `trainer` — `{E}.owner = :current_user` для `Group`, `Course`, `
 Оценки ниже — в часах работы агента (Cursor Agent): написание кода, тестов, скриншотов и прогон сборки. Время человека на ревью, демо и решения сюда не входит. Жизненные циклы добавляют ≈2–3 ч, проверка курса и мастер перевода с решениями тренера — ещё ≈2–3 ч.
 
 1. **M1 — монорепо и схема (≈3–4 ч агента, выполнено в 0.5.0)** Перенос в `studio/`, `player/`, `lesson-schema/` без изменения поведения; **техзадача:** сверить фактические пути экранов/аудио в `lesson.json` и наличие `tools/cli.ts`, `tools/capture/*`, `tools/pack/*` (в просмотренном дереве их нет, а `package.json` на них ссылается); JSON Schema из `lesson.ts`; команда `uitrainer package <id>` → `.lesson.zip`; Docker Compose для dev. *Демо:* старые команды и `trainer.html` работают, пакет валидируется.
-2. **M2 — бэкенд, публикация и ЖЦ урока (≈5–7 ч агента, выполнено в 0.6.0; `metaOverride` и отдельная очередь «На проверке» перенесены в M3 — пока это фильтр статуса в списке)** Jmix-проект, сущности, роли (admin/reviewer/trainer), FileStorage, `StudioToken`, загрузка из студии → черновик, `metaOverride`, очередь «На проверке», одобрение (включая самоодобрение)/отклонение с комментарием, журнал переходов, предпросмотр в Vaadin, выпуск/отзыв токена студии. Сюда же запуск с кнопки «Записать в студии»: `uitrainer://` (одноразовый ticket), запасной путь через `127.0.0.1:44731`, после «Стоп» черновик в выбранный курс (§2.1). *Демо:* записал на Mac → черновик → на проверку → возврат с комментарием → исправленная версия одобрена автором, переход виден в журнале.
+2. **M2 — бэкенд, публикация и ЖЦ урока (≈5–7 ч агента, выполнено в 0.6.0; `metaOverride` и отдельная очередь «На проверке» перенесены в M3 — пока это фильтр статуса в списке)** Jmix-проект, сущности, роли (admin/reviewer/trainer), FileStorage, `StudioToken`, загрузка из студии → черновик, `metaOverride`, очередь «На проверке», одобрение (включая самоодобрение)/отклонение с комментарием, журнал переходов, предпросмотр в Vaadin, выпуск/отзыв токена студии. Сюда же запуск с кнопки «Записать в студии»: `uitrainer://` (одноразовый ticket), запасной путь через `127.0.0.1:44731`, после «Стоп» черновик в выбранный курс (§2.1). *Демо:* записал в Studio на Windows → черновик → на проверку → возврат с комментарием → исправленная версия одобрена автором, переход виден в журнале.
 3. **M3 — курсы с ревизиями, портал и прохождение (выполнено волной 1 Student Portal, PR #54–#58)** ЖЦ ревизий курса (`CourseRevisionService`, `CourseRevision` / `CourseRevisionLesson`), закрепление ревизии в `GroupCourse` при активации группы (`GroupAssignmentListener`), Authorization Server + PKCE для `student-portal`, REST `/api/v1/**`, попытки `Attempt` / `StepResult` / `LessonCompletion` (`AttemptService`), React-портал с `player/` (`LessonSource`, `HttpSource`, `AttemptReporter`). Тесты: `PortalAuthAndApiTest`, `npm run test:portal:e2e` (`student-portal/e2e/portal.e2e.test.ts`). *Демо закрыто:* ученик проходит «Проверь» через портал; группа остаётся на ревизии 1 после публикации ревизии 2.
 4. **M4 — прогресс, перевод и отчёты (выполнено волной 2 Student Portal, PR #59–#60 и фаза 3)** Прогресс группы с `dueDate` и `OVERDUE` (`GroupProgressService`), мастер перевода `GroupRevisionMigrationView` + `GroupRevisionMigrationService` (CREDIT/RETAKE по уроку и per-student override, аудит `GroupRevisionMigration`), отчёты `TrainerReportView` + `TrainerReportService` (матрица, трудные шаги, CSV через `CsvExport`), Playwright E2E отчётов в CI. Тесты: `CourseRevisionServiceTest`, `GroupRevisionMigrationServiceTest`, `TrainerReportServiceTest`, `PortalRevisionMigrationApiTest`. *Демо закрыто:* перевод группы на ревизию 2 с зачётом/пересдачей и отражением в CSV.
 
-Итого ≈ 25–35 ч работы агента. Плюс на каждый этап ≈1–2 ч человека на ревью и приёмку демо; инфраструктура (хостинг, AD/LDAP) — отдельно.
+Итого ≈ 25–35 ч работы агента. Плюс на каждый этап ≈1–2 ч человека на ревью и приемку демо; инфраструктура (хостинг) — отдельно; AD/LDAP отложено по решению пользователя.
 
 ## 9. Риски
 
@@ -340,7 +342,7 @@ Row-level: `trainer` — `{E}.owner = :current_user` для `Group`, `Course`, `
 
 ## 10. Принятые решения и открытые вопросы
 
-Решения (04.11.2026): хостинг выбирается позже (dev — Docker Compose); ЖЦ урока и курса с обязательной проверкой и самоодобрением; оценка Test = `firstTryCorrect / stepCount`, порог — настройка урока/курса; AD/LDAP — после MVP; храним только результат шага; перенос прогресса при смене версии урока — решение тренера; студия — персональный отзываемый токен; `trainer.html` в MVP собирается только студией.
+Решения (04.11.2026): хостинг выбирается позже (dev — Docker Compose); ЖЦ урока и курса с обязательной проверкой и самоодобрением; оценка Test = `firstTryCorrect / stepCount`, порог — настройка урока/курса; AD/LDAP — отложено по решению пользователя, в текущий этап не входит; храним только результат шага; перенос прогресса при смене версии урока — решение тренера; студия — персональный отзываемый токен; `trainer.html` в MVP собирается только студией.
 
 Открытых вопросов к Станиславу нет. Техническая сверка путей и `tools/*` выполнена в M1, см. `docs/m1-paths.md`.
 
@@ -366,6 +368,24 @@ Row-level: `trainer` — `{E}.owner = :current_user` для `Group`, `Course`, `
 | Ревизии курса | `CourseRevision`, `CourseRevisionLesson`, `CourseRevisionService`, Vaadin `CourseDetailView` | `CourseRevisionServiceTest` |
 | Закрепление ревизии | `GroupCourse.courseRevision` при активации; «живой» состав при `null` | `CourseRevisionServiceTest` (`pinnedGroupKeepsRevisionOne…`) |
 | Миграция группы | `GroupRevisionMigrationService`, мастер `GroupRevisionMigrationView`, `GroupRevisionMigration` | `GroupRevisionMigrationServiceTest` |
-| Сквозной REST-сценарий | Два ученика, pinning, CREDIT/RETAKE, доработка через `/api/v1/attempts` | `PortalRevisionMigrationApiTest` |
+| Сквозной REST-сценарий | Два студента, pinning, CREDIT/RETAKE, доработка через `/api/v1/attempts` | `PortalRevisionMigrationApiTest` |
 
 Команды верификации из корня монорепозитория: `./platform-backend/gradlew test`; `npx tsc -b`; `npm test`; `npm run build:portal`; `npm run test:portal:e2e`.
+
+## 12. Что добавлено после волн Student Portal (статус на `main`, `bea28c0`)
+
+Раздел фиксирует функции, влитые в `main` после §11, по фактическому коду. Пошаговые инструкции для пользователей — в [user-guide-teachers.md](user-guide-teachers.md) и [user-guide-students.md](user-guide-students.md).
+
+| Функция | Реализация | Хранение / API | Проверка |
+|---|---|---|---|
+| Библиотека материалов курса (PR #92, `a4302be`) | `CourseMaterial`, `CourseMaterialType` (`FILE` / `LINK`), `CourseMaterialService`, `CourseMaterialRules`, `CourseMaterialAccess`; вкладка «Материалы» в `CourseDetailView`, `CourseMaterialDetailView`. Файл до 50 МБ, разрешенные расширения pdf, doc(x), xls(x), ppt(x), txt, csv, png, jpg, jpeg, webp, zip, rar, 7z, odt, ods, rtf; исполняемые файлы и html/svg/js запрещены; ссылка только `http://` или `https://`. Материалы привязаны к курсу целиком, а не к редакции | Liquibase `054-course-materials.xml`, таблица `UIC_COURSE_MATERIAL`; список приходит в поле `materials` ответа о курсе; скачивание — `CourseMaterialDownloadController`: `/api/v1/courses/{courseId}/materials/{materialId}/download`, `/api/v1/me/courses/{courseId}/materials/{materialId}/download`, `/api/portal/courses/{courseId}/materials/{materialId}/download`, для открытых курсов — `/api/public/courses/{courseId}/materials/{materialId}/download` и `/api/v1/public/courses/{courseId}/materials/{materialId}/download`. Портал: блок «Материалы курса» (`student-portal/src/CourseMaterials.tsx`) | `CourseMaterialServiceTest`, `CourseMaterialRulesTest`, `CourseMaterialApiTest`, `CourseMaterials.test.tsx` |
+| Необязательный режим проверки в четыре глаза (PR #93, `042daab`) | `PlatformSettings.requireFourEyesReview` (по умолчанию `false`), `PlatformSettingsService`, `FourEyesReview`; экран «Администрирование → Настройки» (`PlatformSettingsView`, маршрут `settings`, только администратор). При включенном режиме автор черновика урока, курса или редакции не может опубликовать его сам: материал отправляют на проверку, публикует другой проверяющий, директор или администратор. Автором считается владелец/автор, создатель, загрузивший версию или отправивший на проверку (`submittedBy`, последний переход в «На проверке»). Публикацию блокируют `LessonLifecycleService`, `CourseLifecycleService`, `CourseRevisionService`; подсказка показывается в карточке урока/курса и в очереди проверки | Liquibase `055-four-eyes-review.xml`: таблица `UIC_PLATFORM_SETTINGS`, колонка `UIC_LIFECYCLE_TRANSITION.SELF_APPROVED`, колонки `SUBMITTED_BY` в `UIC_COURSE` и `UIC_COURSE_REVISION`. Настройки `platform.review.allowSelfApprove` из §4 в коде нет | `FourEyesReviewTest` |
+| Закрытый Shadow DOM и cross-origin iframe (PR #94, `9d29237`) | `shared/shadowRoots.ts`: перехват `Element.prototype.attachShadow` с сохранением корней в `WeakMap` (отдельно для каждого окна), запасной путь `chrome.dom.openOrClosedShadowRoot`; `el.shadowRoot` для кода страницы не меняется. Замороженный экран сохраняет и декларативный `<template shadowrootmode>`. `tools/capture/frameCapture.ts`: обход всех `page.frames()`, для фреймов, недоступных родителю, селекторы получают префикс цепочки фреймов (` >> `), координаты переводятся в систему координат viewport страницы (`frameOffset`: положение элемента фрейма плюс рамка и отступы). Содержимое дочерних фреймов встраивается в замороженный экран через `srcdoc`; если фрейм нельзя прочитать, вместо него вставляется его скриншот. Расширение MV3 внедряет скрипты записи во все фреймы вкладки (`allFrames: true`) | — | `tools/capture/shadowFrame.e2e.test.ts`, `shared/frozenDom.test.ts`, `tools/capture/composedRecord.test.ts` |
+| Приглашения в учебные группы по ссылке и коду (PR #95, `67f1e91`) | `StudyGroupInvite`, `StudyGroupInviteService`, панель `StudyGroupInvitePanel` на вкладке «Приглашения» карточки группы: «Создать приглашение», «Копировать код», «Копировать ссылку», «Отозвать», «Создать новое»; необязательные «Действует до» и «Лимит использований». Код — 8 символов из алфавита без похожих знаков. Создавать приглашения может владелец группы, директор или администратор; закрытая группа по приглашению не принимает. Портал: страница `/join/:code` (`JoinInviteView`), блок «Вступить по коду» в кабинете (`JoinByCode`), регистрация с `inviteCode` | Liquibase `056-study-group-invites.xml`, таблица `UIC_STUDY_GROUP_INVITE` (`CODE` уникален, `ACTIVE`, `EXPIRES_AT`, `MAX_USES`, `USED_COUNT`). `GET /api/v1/public/invites/{code}` — предпросмотр (`PublicInviteController`), `POST /api/v1/me/invites/{code}/join` — вступление. Полная ссылка строится от `UITRAINER_PORTAL_URL` | `StudyGroupInviteServiceTest`, `StudyGroupInviteApiTest`, `JoinInvite.test.tsx` |
+| «Редактор шагов» на платформе (PR #96, `bea28c0`) | `LessonStepEditorView` (маршрут `lessons/:id/steps`), кнопка «Редактор шагов» в карточке урока. `LessonStepEditorService`: правка на месте, если текущая версия — редактируемый черновик; для опубликованной версии или версии на проверке — `cloneCurrentToDraft`: новый черновик версии с копией файлов и `StepRef`, урок «На проверке» возвращается в «Черновик», переход пишется в журнал. Можно менять инструкцию, подсказку, ожидаемое значение, действие, подпись и рамку hotspot, порядок и состав шагов (хотя бы один шаг остается). Перед сохранением `lesson.json` проверяется `LessonJsonValidator`, пересчитываются `contentSha256` и `stepCount`, проекция `StepRef` пересоздается. Править могут автор урока, владелец курса, директор и администратор; архивный урок и урок архивного курса — нет | Без новой миграции; запись черновика идет через `LessonVersionImmutability.runDraftEdit` | `LessonStepEditorServiceTest` |
+| Руководства пользователя (PR #97, `a60ed5f`) | [user-guide-teachers.md](user-guide-teachers.md) — платформа, роли, запись в Studio, курсы, материалы, группы, приглашения, аналитика; [user-guide-students.md](user-guide-students.md) — вход, вступление по коду или ссылке, режимы «Покажи» / «Попробуй» / «Проверь», материалы курса | — | — |
+
+Решения по объему:
+- **AD/LDAP — отложено** по решению пользователя: интеграция не входит в текущий этап и сейчас не планируется. Учетные записи остаются локальными пользователями Jmix.
+- **Studio — только Windows.** Установщик собирается для Windows (Electron + NSIS, workflow `studio-windows`, артефакт `uitrainer-studio-windows`); сборки Studio для macOS и Linux не являются целевыми. Каталог `studio/macos/` — устаревший каркас.
+- Редактор шагов в веб-интерфейсе платформы, ранее стоявший в списке «Позже» (§1), сделан (PR #96).
