@@ -37,14 +37,17 @@ public class PublicCatalogService {
     private final CourseRevisionService courseRevisions;
     private final FileStorageLocator fileStorageLocator;
     private final AssetSignatureService signatures;
+    private final CourseMaterialService courseMaterials;
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 
     public PublicCatalogService(DataManager dataManager, CourseRevisionService courseRevisions,
-                                FileStorageLocator fileStorageLocator, AssetSignatureService signatures) {
+                                FileStorageLocator fileStorageLocator, AssetSignatureService signatures,
+                                CourseMaterialService courseMaterials) {
         this.dataManager = dataManager;
         this.courseRevisions = courseRevisions;
         this.fileStorageLocator = fileStorageLocator;
         this.signatures = signatures;
+        this.courseMaterials = courseMaterials;
     }
 
     public List<Map<String, Object>> listCourses() {
@@ -76,6 +79,7 @@ public class PublicCatalogService {
             rows.add(lessonRow(lesson));
         }
         out.put("lessons", rows);
+        out.put("materials", courseMaterials.publicDtos(course.getId()));
         return out;
     }
 

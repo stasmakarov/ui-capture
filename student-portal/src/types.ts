@@ -41,8 +41,23 @@ export type CourseLesson = {
   availableFrom?: string | null
 }
 
+export type CourseMaterialType = 'FILE' | 'LINK'
+
+export type CourseMaterial = {
+  id: string
+  type: CourseMaterialType | string
+  title: string
+  description: string | null
+  fileName: string | null
+  contentType: string | null
+  fileSize: number | null
+  downloadUrl: string | null
+  externalUrl: string | null
+}
+
 export type CourseDetail = CourseSummary & {
   lessons: CourseLesson[]
+  materials?: CourseMaterial[]
   courseRevisionId?: string | null
   courseRevisionNumber?: number | null
 }
@@ -109,6 +124,7 @@ export type PublicCourseLesson = {
 
 export type PublicCourseDetail = PublicCourseSummary & {
   lessons: PublicCourseLesson[]
+  materials?: CourseMaterial[]
 }
 
 export type PublicLessonPayload = PublicCourseLesson & {

@@ -727,6 +727,67 @@ button, input { font: inherit; }
 .lesson-row h3 { margin: 0 0 4px; font-size: 18px; }
 .lesson-meta { color: var(--muted); font-size: 14px; }
 
+.course-materials {
+  margin: 0 0 22px;
+}
+
+.course-materials h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+
+.material-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.material-row {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: 16px 18px;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+}
+
+.material-row h3 { margin: 0 0 4px; font-size: 17px; }
+
+.material-badge {
+  min-width: 64px;
+  height: 40px;
+  border-radius: var(--radius-control);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  font-family: var(--font-mono);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+
+.material-badge-pdf { background: #fdecea; color: #c5362a; }
+.material-badge-doc { background: #e8f1fb; color: #1d4f91; }
+.material-badge-sheet { background: #e7f6ee; color: #0f7a62; }
+.material-badge-zip { background: #fff4e4; color: #b86a12; }
+.material-badge-link { background: var(--accent-soft); color: var(--accent-hover); }
+
+.material-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
 .mode-picker {
   display: flex;
   flex-wrap: wrap;
@@ -1366,6 +1427,8 @@ button, input { font: inherit; }
   .header-user span { max-width: 140px; }
   .summary-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lesson-row { grid-template-columns: 48px minmax(0, 1fr); }
+  .material-row { grid-template-columns: 64px minmax(0, 1fr); }
+  .material-row .material-action, .material-row button { grid-column: 1 / -1; justify-self: start; }
   .mode-picker { grid-column: 1 / -1; justify-content: flex-start; }
   .player-shell .panel { border-left: 0; border-top: 1px solid var(--line); }
 }

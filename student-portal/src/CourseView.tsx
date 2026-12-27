@@ -1,10 +1,12 @@
+import { CourseMaterials } from './CourseMaterials.tsx'
 import { dueTone, formatDueDate, formatOpenDate, isUpcoming, plural, progressPercent, statusBadge } from './format.ts'
-import type { CourseDetail, CourseLesson, LessonMode } from './types.ts'
+import type { CourseDetail, CourseLesson, CourseMaterial, LessonMode } from './types.ts'
 
 type CourseViewProps = {
   course: CourseDetail
   onBack: () => void
   onPlay: (lesson: CourseLesson, mode: LessonMode) => void
+  onDownloadMaterial?: (material: CourseMaterial) => void
 }
 
 const MODES: { id: LessonMode; label: string }[] = [
@@ -13,7 +15,7 @@ const MODES: { id: LessonMode; label: string }[] = [
   { id: 'test', label: 'Проверь' },
 ]
 
-export function CourseView({ course, onBack, onPlay }: CourseViewProps) {
+export function CourseView({ course, onBack, onPlay, onDownloadMaterial }: CourseViewProps) {
   const badge = statusBadge(course.status)
   const percent = progressPercent(course.completedLessons, course.totalLessons)
   const due = formatDueDate(course.dueDate)
@@ -49,6 +51,7 @@ export function CourseView({ course, onBack, onPlay }: CourseViewProps) {
           {due && <span className={`due ${tone ?? 'normal'}`}>Срок: {due}</span>}
         </div>
       </section>
+      <CourseMaterials materials={course.materials} onDownload={onDownloadMaterial} />
       <div className="lesson-list">
         {lessons.map((lesson, index) => (
           <article key={lesson.lessonId} className="lesson-row">

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.0.xsd">
+  <changeSet id="1" author="ui-capture">
+    <comment>Материалы курса: файлы и внешние ссылки, независимо от редакции.</comment>
+    <createTable tableName="UIC_COURSE_MATERIAL">
+      <column name="ID" type="UUID"><constraints primaryKey="true" nullable="false"/></column>
+      <column name="VERSION" type="INT"><constraints nullable="false"/></column>
+      <column name="CREATED_BY" type="VARCHAR(255)"/>
+      <column name="CREATED_DATE" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="LAST_MODIFIED_BY" type="VARCHAR(255)"/>
+      <column name="LAST_MODIFIED_DATE" type="TIMESTAMP WITH TIME ZONE"/>
+      <column name="COURSE_ID" type="UUID"><constraints nullable="false"/></column>
+      <column name="TYPE_" type="VARCHAR(20)"><constraints nullable="false"/></column>
+      <column name="TITLE" type="VARCHAR(255)"><constraints nullable="false"/></column>
+      <column name="DESCRIPTION" type="VARCHAR(1000)"/>
+      <column name="SORT_ORDER" type="INT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+      <column name="FILE_REF" type="VARCHAR(1024)"/>
+      <column name="FILE_NAME" type="VARCHAR(255)"/>
+      <column name="CONTENT_TYPE" type="VARCHAR(255)"/>
+      <column name="FILE_SIZE" type="BIGINT"/>
+      <column name="EXTERNAL_URL" type="VARCHAR(2048)"/>
+    </createTable>
+  </changeSet>
+  <changeSet id="2" author="ui-capture">
+    <addForeignKeyConstraint baseTableName="UIC_COURSE_MATERIAL" baseColumnNames="COURSE_ID"
+                             constraintName="FK_UIC_COURSE_MATERIAL_COURSE"
+                             referencedTableName="UIC_COURSE" referencedColumnNames="ID"
+                             onDelete="CASCADE"/>
+    <createIndex tableName="UIC_COURSE_MATERIAL" indexName="IDX_UIC_COURSE_MATERIAL_COURSE">
+      <column name="COURSE_ID"/>
+    </createIndex>
+  </changeSet>
+</databaseChangeLog>

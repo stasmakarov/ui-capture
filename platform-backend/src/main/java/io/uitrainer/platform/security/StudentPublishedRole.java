@@ -4,6 +4,7 @@ import io.jmix.security.role.annotation.JpqlRowLevelPolicy;
 import io.jmix.security.role.annotation.RowLevelRole;
 import io.uitrainer.platform.entity.Attempt;
 import io.uitrainer.platform.entity.Course;
+import io.uitrainer.platform.entity.CourseMaterial;
 import io.uitrainer.platform.entity.CourseRevision;
 import io.uitrainer.platform.entity.CourseRevisionLesson;
 import io.uitrainer.platform.entity.GroupCourse;
@@ -78,4 +79,11 @@ public interface StudentPublishedRole {
 
     @JpqlRowLevelPolicy(entityClass = SelfEnrollment.class, where = "{E}.student.username = :current_user_username")
     void selfEnrollment();
+
+    @JpqlRowLevelPolicy(entityClass = CourseMaterial.class,
+            where = "{E}.course.id in (select gc.course.id from uic_GroupCourse gc, uic_GroupMember m "
+                    + "where gc.group = m.group and m.student.username = :current_user_username and gc.group.status = 'ACTIVE')"
+                    + " or {E}.course.id in (select se.course.id from uic_SelfEnrollment se where se.student.username = :current_user_username)"
+                    + " or ({E}.course.publicAccess = true and {E}.course.status = 'PUBLISHED')")
+    void courseMaterial();
 }

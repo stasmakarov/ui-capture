@@ -446,6 +446,7 @@ describe('PortalApp', () => {
     expect(screen.getAllByText(/Порог: 85%/).length).toBeGreaterThan(0)
     expect(screen.getByText('Пройден · 90%')).toBeTruthy()
     expect(screen.getByText('Не пройден')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Материалы курса' })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Проверь' }))
     expect(await screen.findByText('Плеер v2 · test')).toBeTruthy()
     expect(screen.getByText('Режим: Проверь')).toBeTruthy()
@@ -459,6 +460,124 @@ describe('PortalApp', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Уроки курса' })).toBeTruthy()
     })
+  })
+
+  it('показывает материалы курса и скрывает блок без материалов', async () => {
+    const user = userEvent.setup()
+    const auth = seedAuth()
+    const withMaterials: CourseDetail = {
+      ...courseDetail,
+      materials: [
+        {
+          id: 'm-file',
+          type: 'FILE',
+          title: 'Памятка PDF',
+          description: 'Кратко о курсе',
+          fileName: 'pamyatka.pdf',
+          contentType: 'application/pdf',
+          fileSize: 2048,
+          downloadUrl: '/api/portal/courses/c-overdue/materials/m-file/download',
+          externalUrl: null,
+        },
+        {
+          id: 'm-link',
+          type: 'LINK',
+          title: 'Нормативный акт',
+          description: null,
+          fileName: null,
+          contentType: null,
+          fileSize: null,
+          downloadUrl: null,
+          externalUrl: 'https://publication.pravo.gov.ru/document/1',
+        },
+      ],
+    }
+    const api = new PortalApi({
+      apiBaseUrl: 'https://platform.test',
+      auth,
+      fetchImpl: (async (input) => {
+        const url = String(input)
+        if (url.endsWith('/api/v1/me')) return jsonResponse(me)
+        if (url.endsWith('/api/v1/me/courses')) return jsonResponse(courses)
+        if (url.endsWith('/api/v1/me/progress')) return jsonResponse(progress)
+        if (url.includes('/api/v1/me/courses/c-overdue')) return jsonResponse(withMaterials)
+        return jsonResponse({ error: `unexpected ${url}` }, 404)
+      }) as typeof fetch,
+    })
+    render(<PortalApp auth={auth} api={api} player={StubPlayer} />)
+    await screen.findByRole('heading', { name: 'Мои курсы' })
+    await user.click(screen.getByRole('button', { name: /Работа с реестром/ }))
+    expect(await screen.findByRole('heading', { name: 'Материалы курса' })).toBeTruthy()
+    expect(screen.getByText('Памятка PDF')).toBeTruthy()
+    expect(screen.getByText('PDF')).toBeTruthy()
+    expect(screen.getByText('Нормативный акт')).toBeTruthy()
+    expect(screen.getByText('Ссылка')).toBeTruthy()
+    expect(screen.getByText('publication.pravo.gov.ru')).toBeTruthy()
+    const link = screen.getByRole('link', { name: 'Открыть' })
+    expect(link.getAttribute('href')).toBe('https://publication.pravo.gov.ru/document/1')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+  })
+
+  it('показывает материалы на открытом курсе /free', async () => {
+    const user = userEvent.setup()
+    const auth = new AuthClient({
+      apiBaseUrl: 'https://platform.test',
+      storage: memoryStorage(),
+    })
+    const api = new PortalApi({
+      apiBaseUrl: 'https://platform.test',
+      auth,
+      fetchImpl: (async (input) => {
+        const url = String(input)
+        if (url.endsWith('/api/v1/public/courses')) {
+          return jsonResponse([{
+            courseId: 'free-1',
+            title: 'Открытый вводный курс',
+            description: 'Можно пройти без входа',
+            code: 'FREE',
+            totalLessons: 1,
+          }])
+        }
+        if (url.endsWith('/api/v1/public/courses/free-1')) {
+          return jsonResponse({
+            courseId: 'free-1',
+            title: 'Открытый вводный курс',
+            description: 'Можно пройти без входа',
+            code: 'FREE',
+            totalLessons: 1,
+            lessons: [{
+              lessonId: 'l-free',
+              title: 'Первый урок',
+              sortOrder: 1,
+              publishedVersionId: 'v-free',
+              stepCount: 2,
+              effectivePassScore: 85,
+            }],
+            materials: [{
+              id: 'm-zip',
+              type: 'FILE',
+              title: 'Архив шаблонов',
+              description: null,
+              fileName: 'templates.zip',
+              contentType: 'application/zip',
+              fileSize: 4096,
+              downloadUrl: '/api/public/courses/free-1/materials/m-zip/download',
+              externalUrl: null,
+            }],
+          })
+        }
+        return jsonResponse({ error: `unexpected ${url}` }, 404)
+      }) as typeof fetch,
+    })
+    render(<PortalApp auth={auth} api={api} player={StubPlayer} />)
+    await user.click(screen.getByRole('button', { name: 'Открытые курсы без входа' }))
+    expect(await screen.findByRole('heading', { name: 'Открытые курсы' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: /Открытый вводный курс/ }))
+    expect(await screen.findByRole('heading', { name: 'Материалы курса' })).toBeTruthy()
+    expect(screen.getByText('Архив шаблонов')).toBeTruthy()
+    expect(screen.getByText('ZIP')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Скачать' })).toBeTruthy()
   })
 
   it('открывает превью без входа и не создаёт попытку', async () => {

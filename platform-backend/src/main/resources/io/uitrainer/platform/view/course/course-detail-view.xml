@@ -38,6 +38,16 @@
                 <property name="trainer" fetchPlan="_instance_name"/>
             </fetchPlan>
         </collection>
+        <collection id="materialsDc" class="io.uitrainer.platform.entity.CourseMaterial">
+            <fetchPlan extends="_base">
+                <property name="course" fetchPlan="_instance_name"/>
+            </fetchPlan>
+            <loader id="materialsDl" readOnly="true">
+                <query>
+                    <![CDATA[select m from uic_CourseMaterial m where m.course.id = :courseId order by m.sortOrder, m.createdDate]]>
+                </query>
+            </loader>
+        </collection>
     </data>
     <facets>
         <dataLoadCoordinator auto="true"/>
@@ -116,6 +126,25 @@
                             <column property="title"/>
                             <column property="externalId"/>
                             <column property="currentVersion"/>
+                        </columns>
+                    </dataGrid>
+                </vbox>
+            </tab>
+            <tab id="materialsTab" label="msg://materialsTab">
+                <vbox id="materialsTabContent" padding="false" width="100%">
+                    <hbox id="materialsButtonsPanel" classNames="buttons-panel">
+                        <button id="addMaterialButton" text="msg://addMaterial" themeNames="primary"/>
+                        <button id="editMaterialButton" text="msg://editMaterial"/>
+                        <button id="removeMaterialButton" text="msg://removeMaterial"/>
+                        <button id="materialUpButton" text="msg://materialUp" icon="ARROW_UP"/>
+                        <button id="materialDownButton" text="msg://materialDown" icon="ARROW_DOWN"/>
+                        <button id="openMaterialButton" text="msg://openMaterial" icon="DOWNLOAD"/>
+                    </hbox>
+                    <dataGrid id="materialsDataGrid" dataContainer="materialsDc" width="100%" minHeight="16em">
+                        <columns>
+                            <column property="title"/>
+                            <column property="type"/>
+                            <column property="description"/>
                         </columns>
                     </dataGrid>
                 </vbox>

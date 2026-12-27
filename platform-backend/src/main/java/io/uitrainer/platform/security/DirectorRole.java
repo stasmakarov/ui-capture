@@ -11,6 +11,7 @@ import io.jmix.securityflowui.role.annotation.ViewPolicy;
 import io.uitrainer.platform.entity.Attempt;
 import io.uitrainer.platform.entity.Course;
 import io.uitrainer.platform.entity.CourseCoauthor;
+import io.uitrainer.platform.entity.CourseMaterial;
 import io.uitrainer.platform.entity.CourseRevision;
 import io.uitrainer.platform.entity.CourseRevisionLesson;
 import io.uitrainer.platform.entity.CourseSharedWith;
@@ -59,6 +60,10 @@ public interface DirectorRole {
     @EntityAttributePolicy(entityClass = CourseRevisionLesson.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void courseRevisionLesson();
 
+    @EntityPolicy(entityClass = CourseMaterial.class, actions = EntityPolicyAction.READ)
+    @EntityAttributePolicy(entityClass = CourseMaterial.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
+    void courseMaterial();
+
     @EntityPolicy(entityClass = Lesson.class, actions = EntityPolicyAction.READ)
     @EntityAttributePolicy(entityClass = Lesson.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void lesson();
@@ -103,7 +108,7 @@ public interface DirectorRole {
     @EntityAttributePolicy(entityClass = GroupRevisionMigration.class, attributes = "*", action = EntityAttributePolicyAction.VIEW)
     void groupRevisionMigration();
 
-    @ViewPolicy(viewIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.TEACHER_COURSES, PlatformViews.COURSE_DETAIL, PlatformViews.COURSE_COAUTHOR_DETAIL, PlatformViews.COURSE_SHARED_WITH_DETAIL, PlatformViews.COURSE_REVISION_DETAIL, PlatformViews.GROUP_LIST, PlatformViews.GROUP_DETAIL, PlatformViews.GROUP_COURSE_DETAIL, PlatformViews.GROUP_MEMBER_DETAIL, PlatformViews.TRAINER_REPORT, PlatformViews.GROUP_REVISION_MIGRATION})
+    @ViewPolicy(viewIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.TEACHER_COURSES, PlatformViews.COURSE_DETAIL, PlatformViews.COURSE_COAUTHOR_DETAIL, PlatformViews.COURSE_SHARED_WITH_DETAIL, PlatformViews.COURSE_REVISION_DETAIL, PlatformViews.COURSE_MATERIAL_DETAIL, PlatformViews.GROUP_LIST, PlatformViews.GROUP_DETAIL, PlatformViews.GROUP_COURSE_DETAIL, PlatformViews.GROUP_MEMBER_DETAIL, PlatformViews.TRAINER_REPORT, PlatformViews.GROUP_REVISION_MIGRATION})
     @MenuPolicy(menuIds = {PlatformViews.DIRECTOR_HOME, PlatformViews.GROUP_LIST, PlatformViews.TRAINER_REPORT})
     void views();
 }

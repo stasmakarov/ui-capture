@@ -86,6 +86,8 @@ public class PortalSecurityConfiguration {
         cors.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/v1/**", cors);
+        source.registerCorsConfiguration("/api/portal/**", cors);
+        source.registerCorsConfiguration("/api/public/**", cors);
         source.registerCorsConfiguration("/api/preview/**", cors);
         source.registerCorsConfiguration("/oauth2/**", cors);
         source.registerCorsConfiguration("/.well-known/**", cors);
@@ -149,10 +151,10 @@ public class PortalSecurityConfiguration {
     @Bean
     @Order(JmixSecurityFilterChainOrder.AUTHSERVER_RESOURCE_SERVER - 6)
     SecurityFilterChain publicApiFilterChain(HttpSecurity http) throws Exception {
-        http.securityMatcher("/api/v1/public/**")
+        http.securityMatcher("/api/v1/public/**", "/api/public/**")
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.OPTIONS, "/api/v1/public/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll()
+                        .requestMatchers(HttpMethod.OPTIONS, "/api/v1/public/**", "/api/public/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/public/**", "/api/public/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/public/register").permitAll()
                         .anyRequest().denyAll())
                 .csrf(csrf -> csrf.disable())
@@ -167,9 +169,9 @@ public class PortalSecurityConfiguration {
     SecurityFilterChain portalApiFilterChain(HttpSecurity http,
                                              JwtDecoder portalJwtDecoder,
                                              JmixJwtAuthenticationConverter jwtAuthenticationConverter) throws Exception {
-        http.securityMatcher("/api/v1/**")
+        http.securityMatcher("/api/v1/**", "/api/portal/**")
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.OPTIONS, "/api/v1/**").permitAll()
+                        .requestMatchers(HttpMethod.OPTIONS, "/api/v1/**", "/api/portal/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/lesson-versions/*/files/**").permitAll()
                         .anyRequest().authenticated())

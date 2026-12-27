@@ -1,7 +1,6 @@
 package io.uitrainer.platform.entity;
 
 import io.jmix.core.DeletePolicy;
-import io.jmix.core.FileRef;
 import io.jmix.core.entity.annotation.JmixGeneratedValue;
 import io.jmix.core.entity.annotation.Listeners;
 import io.jmix.core.entity.annotation.OnDelete;
@@ -86,8 +85,16 @@ public class Course {
     @OneToMany(mappedBy = "course")
     private List<Lesson> lessons;
 
+    @Composition
+    @OnDelete(DeletePolicy.CASCADE)
+    @OrderBy("sortOrder")
+    @OneToMany(mappedBy = "course")
+    private List<CourseMaterial> materials;
+
     public List<Lesson> getLessons() { return lessons; }
     public void setLessons(List<Lesson> lessons) { this.lessons = lessons; }
+    public List<CourseMaterial> getMaterials() { return materials; }
+    public void setMaterials(List<CourseMaterial> materials) { this.materials = materials; }
 
     public String getTitle() { return title; }
     public void setTitle(String title) { this.title = title; }

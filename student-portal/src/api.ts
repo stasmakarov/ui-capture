@@ -93,6 +93,22 @@ export class PortalApi {
     return this.getPublicJson<PublicLessonPayload>(`/api/v1/public/lessons/${encodeURIComponent(lessonId)}`)
   }
 
+  materialUrl(path: string): string {
+    return joinUrl(this.apiBaseUrl, path)
+  }
+
+  async downloadMaterial(path: string, authenticated: boolean): Promise<Blob> {
+    const url = this.materialUrl(path)
+    if (!authenticated) {
+      const response = await this.fetchImpl(url)
+      if (!response.ok) throw await readApiError(response)
+      return await response.blob()
+    }
+    const response = await this.request(path)
+    if (!response.ok) throw await readApiError(response)
+    return await response.blob()
+  }
+
   private async getJson<T>(path: string): Promise<T> {
     const response = await this.request(path)
     if (!response.ok) throw await readApiError(response)

@@ -42,12 +42,15 @@ public class StudentPortalService {
     private final CourseRevisionService courseRevisions;
     private final LessonCompletionLookup completions;
     private final SelfEnrollmentService selfEnrollments;
+    private final CourseMaterialService courseMaterials;
+    private final CourseMaterialAccess materialAccess;
 
     public StudentPortalService(DataManager dataManager, CurrentUserAccess access,
                                 GroupProgressService groupProgress, LessonProgressService lessonProgress,
                                 FileStorageLocator fileStorageLocator, AssetSignatureService signatures,
                                 CourseRevisionService courseRevisions, LessonCompletionLookup completions,
-                                SelfEnrollmentService selfEnrollments) {
+                                SelfEnrollmentService selfEnrollments, CourseMaterialService courseMaterials,
+                                CourseMaterialAccess materialAccess) {
         this.dataManager = dataManager;
         this.access = access;
         this.groupProgress = groupProgress;
@@ -57,6 +60,8 @@ public class StudentPortalService {
         this.courseRevisions = courseRevisions;
         this.completions = completions;
         this.selfEnrollments = selfEnrollments;
+        this.courseMaterials = courseMaterials;
+        this.materialAccess = materialAccess;
     }
 
     public User currentUser() {
@@ -184,6 +189,7 @@ public class StudentPortalService {
         }
         out.put("lessons", lessonRows);
         out.put("selfEnrolled", false);
+        out.put("materials", materialsOf(course));
         return out;
     }
 
@@ -220,6 +226,7 @@ public class StudentPortalService {
             out.put("courseRevisionNumber", latest.getRevisionNumber());
         }
         out.put("lessons", lessonRows);
+        out.put("materials", materialsOf(course));
         return out;
     }
 
@@ -489,6 +496,13 @@ public class StudentPortalService {
         if (!groupProgress.canStudentOpenLesson(user, lesson)) {
             throw new AccessException("Курс пока закрыт");
         }
+    }
+
+    private List<Map<String, Object>> materialsOf(Course course) {
+        if (course == null || course.getId() == null || !materialAccess.canReadOnPortal(course)) {
+            return List.of();
+        }
+        return courseMaterials.portalDtos(course.getId());
     }
 
     private boolean isStaff() {
