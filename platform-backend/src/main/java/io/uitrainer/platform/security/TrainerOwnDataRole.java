@@ -88,6 +88,9 @@ public interface TrainerOwnDataRole {
     @JpqlRowLevelPolicy(entityClass = GroupMember.class, where = "{E}.group.owner.username = :current_user_username")
     void groupMember();
 
+    @JpqlRowLevelPolicy(entityClass = StudyGroupInvite.class, where = "{E}.group.owner.username = :current_user_username")
+    void studyGroupInvite();
+
     @JpqlRowLevelPolicy(entityClass = GroupCourseProgress.class, where = "{E}.group.owner.username = :current_user_username")
     void groupCourseProgress();
 

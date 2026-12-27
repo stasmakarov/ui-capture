@@ -7,6 +7,8 @@ import type {
   CourseSummary,
   Me,
   ProgressSummary,
+  InviteJoinResult,
+  InvitePreview,
   PublicCourseDetail,
   PublicCourseSummary,
   PublicLessonPayload,
@@ -67,8 +69,27 @@ export class PortalApi {
     phone?: string
     password: string
     courseId?: string
-  }): Promise<{ id: string; username: string; email: string; enrolled: boolean; courseId?: string }> {
+    inviteCode?: string
+  }): Promise<{
+    id: string
+    username: string
+    email: string
+    enrolled: boolean
+    courseId?: string
+    inviteCode?: string
+    groupId?: string
+    groupName?: string
+    groupJoined?: boolean
+  }> {
     return this.postPublicJson('/api/v1/public/register', body)
+  }
+
+  publicInvite(code: string): Promise<InvitePreview> {
+    return this.getPublicJson<InvitePreview>(`/api/v1/public/invites/${encodeURIComponent(code)}`)
+  }
+
+  joinInvite(code: string): Promise<InviteJoinResult> {
+    return this.postJson<InviteJoinResult>(`/api/v1/me/invites/${encodeURIComponent(code)}/join`, {})
   }
 
   progress(): Promise<ProgressSummary> {

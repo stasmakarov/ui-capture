@@ -8,7 +8,7 @@
     "dev": "vite --host 127.0.0.1 --port 5174 --strictPort",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5174 --strictPort",
-    "test": "npm test --prefix .. -- student-portal/src/PortalApp.test.tsx student-portal/src/api.test.ts student-portal/src/auth.test.ts student-portal/src/CourseMaterials.test.tsx"
+    "test": "npm test --prefix .. -- student-portal/src/PortalApp.test.tsx student-portal/src/api.test.ts student-portal/src/auth.test.ts student-portal/src/CourseMaterials.test.tsx student-portal/src/JoinInvite.test.tsx student-portal/src/inviteCode.test.ts"
   },
   "dependencies": {
     "@uitrainer/player": "*",
