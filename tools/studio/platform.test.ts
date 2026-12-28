@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { openPackage } from '../package/lessonPackage.ts'
 import { exchangeTicket, listPlatformCourses, parseContainsSensitiveData, parsePlatformCourse, parsePlatformCourses, publicLink, publishLesson, readPlatformLink, savePlatformLink } from './platform.ts'
+import { fetchPlatformVersion } from './apiVersion.ts'
 import { platformFile } from './platformFile.ts'
 
 type Seen = { url: string; headers: IncomingMessage['headers']; body: Buffer }
@@ -206,5 +207,99 @@ describe('студия ↔ платформа', () => {
     expect(body.deviceName).toBe(hostname())
     expect(body.existingToken).toBeUndefined()
     expect(JSON.stringify(body)).not.toContain('uicst_other-server')
+  })
+
+  it('хранит и мигрирует .studio-platform.json в UITRAINER_PLATFORM_DIR (вне папки данных)', async () => {
+    const prevEnv = process.env.UITRAINER_PLATFORM_DIR
+    const appData = path.join(root, 'appdata-roaming')
+    const docsDir = path.join(root, 'documents-data')
+    const lessons = path.join(docsDir, 'lessons')
+    await mkdir(lessons, { recursive: true })
+    const oldInDocs = path.join(docsDir, '.studio-platform.json')
+    await writeFile(oldInDocs, JSON.stringify({
+      server: 'http://127.0.0.1:9',
+      token: 'uicst_from_docs',
+      username: 't',
+      displayName: 'Тренер',
+      courseId: null,
+      courseTitle: null,
+      containsSensitiveData: null,
+      expiresAt: null,
+      linkedAt: '2026-01-01T00:00:00.000Z',
+    }))
+    try {
+      process.env.UITRAINER_PLATFORM_DIR = appData
+      expect(platformFile(lessons)).toBe(path.join(appData, '.studio-platform.json'))
+      const migrated = await readPlatformLink(lessons)
+      expect(migrated?.token).toBe('uicst_from_docs')
+      expect((await stat(path.join(appData, '.studio-platform.json'))).isFile()).toBe(true)
+      await expect(stat(oldInDocs)).rejects.toThrow()
+
+      // Если прежний каталог вообще отсутствует/недоступен, сохранение в UITRAINER_PLATFORM_DIR все равно работает
+      const missingLessons = path.join(root, 'nonexistent-docs', 'lessons')
+      await savePlatformLink(missingLessons, {
+        server: 'http://127.0.0.1:10',
+        token: 'uicst_in_appdata',
+        username: 't',
+        displayName: 'Тренер',
+        courseId: null,
+        courseTitle: null,
+        containsSensitiveData: null,
+        expiresAt: null,
+        linkedAt: '2026-01-01T00:00:00.000Z',
+      })
+      const saved = await readPlatformLink(missingLessons)
+      expect(saved?.token).toBe('uicst_in_appdata')
+      await expect(stat(path.join(root, 'nonexistent-docs'))).rejects.toThrow()
+    } finally {
+      if (prevEnv === undefined) delete process.env.UITRAINER_PLATFORM_DIR
+      else process.env.UITRAINER_PLATFORM_DIR = prevEnv
+    }
+  })
+
+  it('fetchPlatformVersion не зависает по таймауту, а exchangeTicket не блокируется на /api/version', async () => {
+    const stalledSockets: import('node:http').ServerResponse[] = []
+    const stalledHttp = createServer((req, res) => {
+      if (req.url === '/api/version') {
+        stalledSockets.push(res)
+        return
+      }
+      if (req.url === '/api/studio/exchange') {
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify({
+          token: 'uicst_fast',
+          username: 'trainer',
+          displayName: 'Тренер',
+          courseId: null,
+          courseTitle: null,
+          containsSensitiveData: null,
+          expiresAt: null,
+        }))
+        return
+      }
+      res.statusCode = 404
+      res.end('{}')
+    })
+    await new Promise<void>((resolve) => stalledHttp.listen(0, '127.0.0.1', () => resolve()))
+    const addr = stalledHttp.address()
+    const stalledServer = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`
+    const home = path.join(root, 'stalled-version')
+    const lessons = path.join(home, 'lessons')
+    await mkdir(lessons, { recursive: true })
+    try {
+      const startedVersion = Date.now()
+      const versionInfo = await fetchPlatformVersion(stalledServer, 120)
+      expect(versionInfo).toBeNull()
+      expect(Date.now() - startedVersion).toBeLessThan(1500)
+
+      const startedExchange = Date.now()
+      const link = await exchangeTicket(lessons, stalledServer, 'uictk_good')
+      expect(link.token).toBe('uicst_fast')
+      expect(Date.now() - startedExchange).toBeLessThan(1500)
+      expect((await readPlatformLink(lessons))?.token).toBe('uicst_fast')
+    } finally {
+      for (const res of stalledSockets) res.destroy()
+      await new Promise<void>((resolve) => stalledHttp.close(() => resolve()))
+    }
   })
 })

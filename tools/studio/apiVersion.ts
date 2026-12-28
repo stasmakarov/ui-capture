@@ -1,5 +1,7 @@
 export const STUDIO_API_VERSION = 1
 
+export const PLATFORM_VERSION_TIMEOUT_MS = 5000
+
 export const API_INCOMPATIBLE_MESSAGE = 'Платформа требует более новую студию, обновитесь'
 
 export type PlatformVersionInfo = {
@@ -15,9 +17,14 @@ export function isApiCompatible(platformApiVersion: number | undefined | null, s
   return Math.floor(Number(platformApiVersion)) === studioApiVersion
 }
 
-export async function fetchPlatformVersion(server: string): Promise<PlatformVersionInfo | null> {
+export async function fetchPlatformVersion(
+  server: string,
+  timeoutMs = PLATFORM_VERSION_TIMEOUT_MS,
+): Promise<PlatformVersionInfo | null> {
   try {
-    const response = await fetch(`${server.replace(/\/+$/, '')}/api/version`)
+    const response = await fetch(`${server.replace(/\/+$/, '')}/api/version`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    })
     if (!response.ok) return null
     return await response.json() as PlatformVersionInfo
   } catch {

@@ -1,10 +1,10 @@
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import path from 'node:path'
 import { buildPackageBytes, collectLessonFiles } from '../package/lessonPackage.ts'
 import { packHtml } from '../pack/packHtml.ts'
 import { assertApiCompatible, fetchPlatformVersion, type PlatformVersionInfo } from './apiVersion.ts'
-import { legacyPlatformFile, platformFile } from './platformFile.ts'
+import { legacyPlatformFiles, platformFile } from './platformFile.ts'
 
 /** Связь студии с платформой (M2): токен студии, сервер и курс, выданные по тикету с платформы. */
 export type PlatformLink = {
@@ -43,7 +43,7 @@ export type PublishResult = {
   adminUrl: string
 }
 
-export { legacyPlatformFile, platformFile } from './platformFile.ts'
+export { legacyPlatformFile, legacyPlatformFiles, platformFile } from './platformFile.ts'
 
 async function fileExists(file: string): Promise<boolean> {
   try {
@@ -54,19 +54,37 @@ async function fileExists(file: string): Promise<boolean> {
   }
 }
 
-/** Переносит токен из lessons/.studio-platform.json в папку данных. Если новый файл уже есть, старый удаляется. */
+async function writePlatformPayload(file: string, payload: string): Promise<void> {
+  await mkdir(path.dirname(file), { recursive: true })
+  if (process.platform === 'win32') {
+    await writeFile(file, payload)
+  } else {
+    await writeFile(file, payload, { mode: 0o600 })
+    await chmod(file, 0o600).catch(() => undefined)
+  }
+}
+
+/** Переносит токен из прежних мест (папка данных, lessons/) в актуальный каталог. Ошибки доступа к старым путям игнорируются. */
 export async function migratePlatformFile(lessonsDir: string): Promise<void> {
   const next = platformFile(lessonsDir)
-  const legacy = legacyPlatformFile(lessonsDir)
-  if (path.resolve(next) === path.resolve(legacy)) return
-  if (!(await fileExists(legacy))) return
-  if (!(await fileExists(next))) {
-    await mkdir(path.dirname(next), { recursive: true })
-    await rename(legacy, next)
-    if (process.platform !== 'win32') await chmod(next, 0o600).catch(() => undefined)
-    return
+  const legacyPaths = legacyPlatformFiles(lessonsDir)
+  if (legacyPaths.length === 0) return
+  let hasNext = await fileExists(next)
+  for (const legacy of legacyPaths) {
+    if (!hasNext) {
+      try {
+        const raw = await readFile(legacy, 'utf8')
+        if (raw.trim()) {
+          await writePlatformPayload(next, raw)
+          hasNext = true
+        }
+      } catch {
+        /* старый файл отсутствует или недоступен (например, ограничен Windows Defender) */
+        continue
+      }
+    }
+    await rm(legacy, { force: true }).catch(() => undefined)
   }
-  await rm(legacy, { force: true })
 }
 
 export function normalizeServer(value: string): string {
@@ -138,19 +156,17 @@ export function parsePlatformCourses(value: unknown): PlatformCourse[] {
 export async function savePlatformLink(lessonsDir: string, link: PlatformLink): Promise<void> {
   await migratePlatformFile(lessonsDir)
   const file = platformFile(lessonsDir)
-  await mkdir(path.dirname(file), { recursive: true })
-  if (process.platform === 'win32') {
-    await writeFile(file, JSON.stringify(link, null, 2))
-  } else {
-    await writeFile(file, JSON.stringify(link, null, 2), { mode: 0o600 })
-    await chmod(file, 0o600).catch(() => undefined)
+  await writePlatformPayload(file, JSON.stringify(link, null, 2))
+  for (const legacy of legacyPlatformFiles(lessonsDir)) {
+    await rm(legacy, { force: true }).catch(() => undefined)
   }
-  await rm(legacyPlatformFile(lessonsDir), { force: true })
 }
 
 export async function forgetPlatformLink(lessonsDir: string): Promise<void> {
-  await rm(platformFile(lessonsDir), { force: true })
-  await rm(legacyPlatformFile(lessonsDir), { force: true })
+  await rm(platformFile(lessonsDir), { force: true }).catch(() => undefined)
+  for (const legacy of legacyPlatformFiles(lessonsDir)) {
+    await rm(legacy, { force: true }).catch(() => undefined)
+  }
 }
 
 async function errorText(response: Response): Promise<string> {
@@ -208,7 +224,6 @@ export async function exchangeTicket(
     linkedAt: new Date().toISOString(),
   }
   await savePlatformLink(lessonsDir, link)
-  await checkPlatformApi(server)
   return link
 }
 

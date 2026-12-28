@@ -20,6 +20,12 @@ contextBridge.exposeInMainWorld('uitrainerDesktop', {
     ipcRenderer.on('desktop:platform-linked', listener)
     return () => ipcRenderer.removeListener('desktop:platform-linked', listener)
   },
+  getLastPlatformError: () => ipcRenderer.invoke('desktop:getLastPlatformError'),
+  onPlatformError: (callback: (message: string | null) => void) => {
+    const listener = (_event: unknown, message: string | null) => callback(message)
+    ipcRenderer.on('desktop:platform-error', listener)
+    return () => ipcRenderer.removeListener('desktop:platform-error', listener)
+  },
 })
 
 contextBridge.exposeInMainWorld('portDialog', {
