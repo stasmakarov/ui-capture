@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell } from 'electron'
 import { existsSync } from 'node:fs'
 import { cp, mkdir, readdir } from 'node:fs/promises'
 import net from 'node:net'
@@ -331,6 +331,11 @@ function installMenu(): void {
 ipcMain.handle('desktop:getConfig', async () => config)
 ipcMain.handle('desktop:getLastPlatformError', () => lastPlatformError)
 ipcMain.handle('desktop:getAppVersion', () => app.getVersion())
+ipcMain.handle('desktop:copyText', (_event, text: unknown) => {
+  if (typeof text !== 'string' || !text) return false
+  clipboard.writeText(text)
+  return clipboard.readText() === text
+})
 ipcMain.handle('desktop:checkUpdates', () => checkUpdatesNow())
 ipcMain.handle('desktop:pickDataDir', async () => {
   const result = await dialog.showOpenDialog(mainWindow ?? undefined, {
