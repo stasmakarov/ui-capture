@@ -60,6 +60,11 @@ export class ExtensionBridge {
   recordingTabId: number | null = null
   onLiveStep: ((step: { id: string; label: string; kind: string; value: string; at: number }) => void) | null = null
   onStoppedFromExtension: (() => void) | null = null
+  onPausedFromExtension: ((paused: boolean) => void) | null = null
+  onStartFromExtension: ((input: { tabId: number; title?: string; url?: string }) => Promise<{ lessonId: string }>) | null = null
+  onAbortedFromExtension: ((reason: string) => Promise<void> | void) | null = null
+  onStartScreenFromExtension: ((url: string) => void) | null = null
+  onExtensionError: ((info: { message: string; phase?: string; tabId?: number }) => void) | null = null
 
   constructor(options: ExtensionBridgeOptions) {
     this.capturesDir = options.capturesDir
@@ -76,6 +81,8 @@ export class ExtensionBridge {
     return {
       connected: this.connected(),
       recording: this.capture !== null,
+      paused: this.capture?.paused ?? false,
+      stepCount: this.capture?.steps.length ?? 0,
       tabId: this.recordingTabId,
       port: this.port(),
       lastSeen: this.lastSeen || null,
@@ -108,6 +115,26 @@ export class ExtensionBridge {
     return pending
   }
 
+  async openCaptureFromExtension(input: {
+    tabId: number
+    lessonName: string
+    mode: 'dom' | 'screenshot' | 'auto'
+    autoRenderMatchThreshold?: number
+  }): Promise<ExtensionCaptureSession> {
+    if (this.capture) throw new Error('Запись уже идет')
+    const lessonId = lessonIdFromName(input.lessonName)
+    const capture = await ExtensionCaptureSession.open({
+      capturesDir: this.capturesDir,
+      lessonId,
+      lessonName: input.lessonName,
+      mode: input.mode,
+      autoRenderMatchThreshold: parseAutoRenderMatchThreshold(input.autoRenderMatchThreshold),
+    })
+    this.capture = capture
+    this.recordingTabId = input.tabId
+    return capture
+  }
+
   async startRecording(input: {
     tabId: number
     lessonName: string
@@ -115,7 +142,7 @@ export class ExtensionBridge {
     autoRenderMatchThreshold?: number
   }): Promise<ExtensionCaptureSession> {
     if (!this.connected()) throw new Error('Расширение не подключено. Установите его и вставьте токен сопряжения.')
-    if (this.capture) throw new Error('Запись уже идёт')
+    if (this.capture) throw new Error('Запись уже идет')
     const tab = this.tabs.find((item) => item.tabId === input.tabId)
     if (tab && !tab.recordable) throw new Error(tab.reason ?? 'Эту вкладку нельзя записать')
     const lessonId = lessonIdFromName(input.lessonName)
@@ -137,6 +164,7 @@ export class ExtensionBridge {
     } catch (error) {
       this.capture = null
       this.recordingTabId = null
+      this.enqueue({ type: 'stop' })
       await capture.discard().catch(() => undefined)
       throw error
     }
@@ -144,7 +172,7 @@ export class ExtensionBridge {
 
   async stopCapture(): Promise<string> {
     const capture = this.capture
-    if (!capture) throw new Error('Запись не идёт')
+    if (!capture) throw new Error('Запись не идет')
     this.enqueue({ type: 'stop' })
     this.capture = null
     this.recordingTabId = null
@@ -156,7 +184,7 @@ export class ExtensionBridge {
     this.enqueue({ type: 'stop' })
     this.capture = null
     this.recordingTabId = null
-    if (capture) await capture.discard()
+    if (capture) await capture.discard().catch(() => undefined)
   }
 
   setPaused(paused: boolean): void {
@@ -289,7 +317,13 @@ export class ExtensionBridge {
   ): Promise<void> {
     if (!this.requirePairing(request, response)) return
     if (request.method === 'POST' && url.pathname === '/api/extension/hello') {
-      sendJson(response, 200, { ok: true, recording: this.capture !== null, tabId: this.recordingTabId })
+      sendJson(response, 200, {
+        ok: true,
+        recording: this.capture !== null,
+        paused: this.capture?.paused ?? false,
+        tabId: this.recordingTabId,
+        stepCount: this.capture?.steps.length ?? 0,
+      })
       return
     }
     if (request.method === 'GET' && url.pathname === '/api/extension/commands') {
@@ -318,6 +352,65 @@ export class ExtensionBridge {
       sendJson(response, 200, { ok: true, tabs })
       return
     }
+    if (request.method === 'POST' && url.pathname === '/api/extension/error') {
+      const body = JSON.parse(await readBody(request)) as { message?: string; phase?: string; tabId?: number }
+      const message = typeof body.message === 'string' && body.message.trim()
+        ? body.message.trim()
+        : 'Расширение не смогло начать запись вкладки'
+      this.onExtensionError?.({ message, phase: body.phase, tabId: body.tabId })
+      if (this.startWaiters.length > 0) {
+        this.rejectAll(this.startWaiters, new Error(message))
+      }
+      if (body.phase === 'start-from-extension') {
+        await this.onAbortedFromExtension?.(message)
+      }
+      sendJson(response, 200, { ok: true })
+      return
+    }
+    if (request.method === 'POST' && url.pathname === '/api/extension/record/start-from-extension') {
+      const body = JSON.parse(await readBody(request)) as { tabId?: number; title?: string; url?: string }
+      const tabId = Number(body.tabId)
+      if (!Number.isInteger(tabId) || tabId < 0) {
+        sendJson(response, 400, { error: 'Не удалось определить активную вкладку' })
+        return
+      }
+      const described = describeExtensionTab({ tabId, title: body.title, url: body.url, active: true })
+      if (!described.recordable) {
+        sendJson(response, 400, { error: described.reason ?? 'Эту вкладку нельзя записать' })
+        return
+      }
+      if (!this.onStartFromExtension) {
+        sendJson(response, 501, { error: 'Старт записи из расширения не поддерживается' })
+        return
+      }
+      try {
+        const started = await this.onStartFromExtension({ tabId, title: described.title, url: described.url })
+        sendJson(response, 200, { ok: true, lessonId: started.lessonId, sessionId: started.lessonId })
+      } catch (error) {
+        sendJson(response, 409, { error: error instanceof Error ? error.message : String(error) })
+      }
+      return
+    }
+    if (request.method === 'POST' && url.pathname === '/api/extension/record/pause') {
+      if (!this.capture) {
+        sendJson(response, 409, { error: 'Запись не идет' })
+        return
+      }
+      this.capture.paused = true
+      this.onPausedFromExtension?.(true)
+      sendJson(response, 200, { ok: true, paused: true })
+      return
+    }
+    if (request.method === 'POST' && url.pathname === '/api/extension/record/resume') {
+      if (!this.capture) {
+        sendJson(response, 409, { error: 'Запись не идет' })
+        return
+      }
+      this.capture.paused = false
+      this.onPausedFromExtension?.(false)
+      sendJson(response, 200, { ok: true, paused: false })
+      return
+    }
     if (request.method === 'POST' && url.pathname === '/api/extension/screen') {
       const body = JSON.parse(await readBody(request, 40_000_000)) as IncomingScreen & { start?: boolean }
       if (this.startWaiters.length > 0 && (body.start === true || !this.capture?.screens.length)) {
@@ -326,7 +419,17 @@ export class ExtensionBridge {
         return
       }
       if (!this.capture) {
-        sendJson(response, 409, { error: 'Запись не идёт' })
+        sendJson(response, 409, { error: 'Запись не идет' })
+        return
+      }
+      if (body.start === true && this.capture.screens.length === 0) {
+        const screen = await this.capture.addScreen(body, { start: true, linkPrevious: false })
+        this.onStartScreenFromExtension?.(body.url)
+        sendJson(response, 200, { ok: true, start: true, screenId: screen.id })
+        return
+      }
+      if (this.capture.paused) {
+        sendJson(response, 200, { ok: true, paused: true })
         return
       }
       if (this.capture.shouldAdoptScreen(body)) {
@@ -339,13 +442,17 @@ export class ExtensionBridge {
     }
     if (request.method === 'POST' && url.pathname === '/api/extension/event') {
       if (!this.capture) {
-        sendJson(response, 409, { error: 'Запись не идёт' })
+        sendJson(response, 409, { error: 'Запись не идет' })
+        return
+      }
+      if (this.capture.paused) {
+        sendJson(response, 200, { ok: true, steps: [], totalSteps: this.capture.steps.length, paused: true })
         return
       }
       const body = JSON.parse(await readBody(request)) as IncomingEvent
       const steps = this.capture.ingestEvent(sanitizeEvent(body))
       for (const step of steps) this.onLiveStep?.(step)
-      sendJson(response, 200, { ok: true, steps })
+      sendJson(response, 200, { ok: true, steps, totalSteps: this.capture.steps.length })
       return
     }
     if (request.method === 'POST' && url.pathname === '/api/extension/record/stop') {
@@ -399,6 +506,14 @@ export class ExtensionBridge {
     for (const item of pending) {
       clearTimeout(item.timer)
       item.resolve(value)
+    }
+  }
+
+  private rejectAll<T>(bucket: Array<Pending<T>>, error: Error): void {
+    const pending = bucket.splice(0)
+    for (const item of pending) {
+      clearTimeout(item.timer)
+      item.reject(error)
     }
   }
 }

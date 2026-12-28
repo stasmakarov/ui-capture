@@ -72,7 +72,7 @@ export function ExtensionTabRecorder({
       setTabId((current) => (next.some((tab) => tab.id === current && tab.recordable) ? current : next.find((tab) => tab.recordable)?.id ?? ''))
       await loadPair()
     } catch {
-      onError('Студия не отвечает. Перезапустите её.')
+      onError('Студия не отвечает. Перезапустите ее.')
     } finally {
       setRefreshing(false)
     }
@@ -108,10 +108,13 @@ export function ExtensionTabRecorder({
     const threshold = Number(matchThreshold)
     setBusy(true)
     onError('')
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 30_000)
     try {
       const response = await studioFetch('/api/extension/record/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           tabId: Number(tabId),
           lessonName: localName,
@@ -131,9 +134,14 @@ export function ExtensionTabRecorder({
         mode,
         waitForStart: false,
       })
-    } catch {
-      onError('Студия не отвечает. Перезапустите её.')
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        onError('Превышено время ожидания старта записи (30 с). Проверьте вкладку браузера и доступ к папке данных студии.')
+      } else {
+        onError('Студия не отвечает. Перезапустите ее.')
+      }
     } finally {
+      window.clearTimeout(timer)
       setBusy(false)
     }
   }

@@ -16,6 +16,42 @@ export function parseStudioConfig(raw: unknown, defaults: { dataDir: string; por
   }
 }
 
+export function resolveDefaultDataDir(input: { env: NodeJS.ProcessEnv; userData: string }): string {
+  const override = input.env.UITRAINER_DATA_DIR?.trim()
+  if (override) return override
+  return path.join(input.userData, 'data')
+}
+
+function normalizeComparablePath(dir: string): string {
+  return dir.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
+
+/**
+ * Переносит старый Windows-путь по умолчанию из Documents\uitrainer в AppData\data,
+ * чтобы защита папок Windows Defender не блокировала запись. Явно выбранная папка
+ * пользователя и переменная UITRAINER_DATA_DIR сохраняются без изменений.
+ */
+export function resolveConfiguredDataDir(input: {
+  configuredDataDir?: string
+  documentsDir: string
+  userData: string
+  env: NodeJS.ProcessEnv
+  platform: string
+}): { dataDir: string; migrated: boolean } {
+  const envOverride = input.env.UITRAINER_DATA_DIR?.trim()
+  if (envOverride) return { dataDir: envOverride, migrated: false }
+  const nextDefault = resolveDefaultDataDir({ env: input.env, userData: input.userData })
+  const configured = input.configuredDataDir?.trim()
+  if (!configured) return { dataDir: nextDefault, migrated: false }
+  if (input.platform === 'win32') {
+    const legacyDocuments = path.join(input.documentsDir, 'uitrainer')
+    if (normalizeComparablePath(configured) === normalizeComparablePath(legacyDocuments)) {
+      return { dataDir: nextDefault, migrated: true }
+    }
+  }
+  return { dataDir: configured, migrated: false }
+}
+
 export function cacheRoot(input: { platform: string; env: NodeJS.ProcessEnv; userData: string }): string {
   if (input.platform === 'win32') {
     const local = input.env.LOCALAPPDATA

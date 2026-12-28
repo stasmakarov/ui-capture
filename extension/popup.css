@@ -6,11 +6,88 @@
 body {
   margin: 0;
   padding: 14px;
-  width: 280px;
+  width: 300px;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 h1 {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 16px;
+}
+.status {
+  font-size: 12px;
+  font-weight: 600;
+}
+.status.ok { color: #0B7A43; }
+.status.bad { color: #C62828; }
+.controls {
+  margin-bottom: 12px;
+}
+.tab-card {
+  background: #fff;
+  border: 1px solid #DCE5E9;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.tab-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tab-url {
+  color: #5B6B73;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rec-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #fff;
+  border: 1px solid #DCE5E9;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.rec-state {
+  font-weight: 700;
+  color: #C62828;
+}
+.rec-state.paused {
+  color: #B45309;
+}
+.step-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: #182931;
+}
+.rec-actions {
+  display: grid;
+  gap: 6px;
+}
+.action-error {
+  margin: 8px 0 0;
+  color: #C62828;
+  font-size: 12px;
+}
+details {
+  border-top: 1px solid #DCE5E9;
+  padding-top: 8px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #465861;
+  user-select: none;
 }
 label {
   display: grid;
@@ -24,11 +101,12 @@ input {
   border-radius: 8px;
   padding: 6px 8px;
   font: inherit;
+  background: #fff;
 }
 button {
   width: 100%;
   min-height: 34px;
-  margin-top: 8px;
+  margin-top: 6px;
   border: 0;
   border-radius: 8px;
   background: #00A59C;
@@ -36,11 +114,18 @@ button {
   font-weight: 600;
   cursor: pointer;
 }
-button#stop {
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+button.secondary {
+  background: #334E58;
+}
+button.danger {
   background: #C62828;
 }
-.status { margin: 0 0 8px; }
-.status.ok { color: #0B7A43; }
-.status.bad { color: #C62828; }
-.recording { color: #C62828; font-weight: 700; }
-.hint { color: #5B6B73; font-size: 12px; }
+.hint {
+  color: #5B6B73;
+  font-size: 11px;
+  margin: 8px 0 0;
+}

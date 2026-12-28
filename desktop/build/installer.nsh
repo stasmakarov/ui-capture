@@ -30,7 +30,7 @@ Function StudioSettingsPageCreate
   ${EndIf}
   ${NSD_CreateLabel} 0 0 100% 12u "Папка данных"
   Pop $0
-  ${NSD_CreateText} 0 14u 78% 12u "$DOCUMENTS\uitrainer"
+  ${NSD_CreateText} 0 14u 78% 12u "$APPDATA\@uitrainer\desktop\data"
   Pop $DataDirCtl
   ${NSD_CreateButton} 80% 13u 20% 14u "Обзор…"
   Pop $R1
@@ -43,7 +43,7 @@ Function StudioSettingsPageCreate
 FunctionEnd
 
 Function StudioBrowseFolder
-  nsDialogs::SelectFolderDialog "Папка данных" "$DOCUMENTS"
+  nsDialogs::SelectFolderDialog "Папка данных" "$APPDATA"
   Pop $0
   ${If} $0 != "error"
     ${If} $0 != ""
@@ -75,7 +75,7 @@ FunctionEnd
     ReadRegStr $DataDir HKCU "Software\uitrainer Studio" "DataDir"
   ${EndIf}
   ${If} $DataDir == ""
-    StrCpy $DataDir "$DOCUMENTS\uitrainer"
+    StrCpy $DataDir "$APPDATA\@uitrainer\desktop\data"
   ${EndIf}
   ${If} $Port == ""
     ReadRegStr $Port HKCU "Software\uitrainer Studio" "Port"

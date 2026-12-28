@@ -6,18 +6,46 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <h1>uitrainer</h1>
-  <p id="status" class="status">Проверяю связь…</p>
-  <label>Порт студии
-    <input id="port" type="number" min="1024" max="65535" value="44731">
-  </label>
-  <label>Токен сопряжения
-    <input id="token" type="password" autocomplete="off" spellcheck="false">
-  </label>
-  <button id="save" type="button">Сохранить и подключить</button>
-  <p id="recording" class="recording" hidden>Идёт запись вкладки</p>
-  <button id="stop" type="button" hidden>Остановить запись</button>
-  <p class="hint">Токен копируется в студии. Страницы сайтов не видят этот канал: он открыт только на 127.0.0.1.</p>
+  <header class="head">
+    <h1>uitrainer</h1>
+    <span id="status" class="status">Проверяю связь…</span>
+  </header>
+
+  <section id="controls" class="controls" hidden>
+    <div id="idle-panel">
+      <div class="tab-card">
+        <div id="tab-title" class="tab-title">Активная вкладка</div>
+        <div id="tab-url" class="tab-url"></div>
+      </div>
+      <button id="start" type="button">Начать запись</button>
+    </div>
+
+    <div id="recording-panel" hidden>
+      <div class="rec-banner">
+        <span id="rec-state" class="rec-state">Идет запись</span>
+        <span id="step-count" class="step-count">Шагов: 0</span>
+      </div>
+      <div class="rec-actions">
+        <button id="pause" type="button" class="secondary">Пауза</button>
+        <button id="stop" type="button" class="danger">Остановить запись</button>
+      </div>
+    </div>
+
+    <p id="action-error" class="action-error" hidden></p>
+  </section>
+
+  <details id="pairing-box" open>
+    <summary>Настройки подключения</summary>
+    <label>Порт студии
+      <input id="port" type="number" min="1024" max="65535" value="44731">
+    </label>
+    <label>Токен сопряжения
+      <input id="token" type="password" autocomplete="off" spellcheck="false">
+    </label>
+    <button id="save" type="button">Сохранить и подключить</button>
+    <p class="hint">Токен копируется в студии. Страницы сайтов не видят этот канал: он открыт только на 127.0.0.1.</p>
+  </details>
+
   <script type="module" src="popup.js"></script>
 </body>
 </html>

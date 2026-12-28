@@ -24,6 +24,9 @@ let polling = false
 let recording = false
 let paused = false
 let recordingTabId: number | null = null
+let stepCount = 0
+let busy = false
+let actionError = ''
 let captureChain = Promise.resolve()
 
 function studioUrl(pathname: string): string {
@@ -47,6 +50,11 @@ async function studioFetch(pathname: string, init: RequestInit = {}): Promise<Re
 }
 
 async function setBadge(): Promise<void> {
+  if (recording && paused) {
+    await chrome.action.setBadgeText({ text: '||' })
+    await chrome.action.setBadgeBackgroundColor({ color: '#D97706' })
+    return
+  }
   if (recording) {
     await chrome.action.setBadgeText({ text: 'REC' })
     await chrome.action.setBadgeBackgroundColor({ color: '#C62828' })
@@ -54,6 +62,48 @@ async function setBadge(): Promise<void> {
   }
   await chrome.action.setBadgeText({ text: pairing.token ? 'ON' : '' })
   await chrome.action.setBadgeBackgroundColor({ color: '#008982' })
+}
+
+function describeActiveTab(tab: chrome.tabs.Tab | undefined): {
+  tabId: number
+  title: string
+  url: string
+  recordable: boolean
+  reason?: string
+} | null {
+  if (!tab || typeof tab.id !== 'number') return null
+  const url = (tab.url ?? '').trim()
+  const title = (tab.title ?? '').trim()
+  const lower = url.toLowerCase()
+  if (!/^https?:\/\//i.test(url)) {
+    return { tabId: tab.id, title, url, recordable: false, reason: 'Откройте обычную веб-страницу (http/https)' }
+  }
+  if (
+    lower.startsWith('https://chrome.google.com/webstore')
+    || lower.startsWith('https://chromewebstore.google.com')
+  ) {
+    return { tabId: tab.id, title, url, recordable: false, reason: 'Страницу магазина Chrome нельзя записать' }
+  }
+  return { tabId: tab.id, title, url, recordable: true }
+}
+
+function formatExtensionStartError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error ?? '')
+  if (/cannot access a chrome:|extensions gallery cannot be scripted|cannot access contents of url|frame with id .* was removed/i.test(raw)) {
+    return 'Эту вкладку нельзя записать (служебная или защищенная страница Chrome). Выберите обычную веб-страницу.'
+  }
+  return raw || 'Не удалось начать запись вкладки'
+}
+
+async function reportExtensionError(message: string, phase: string, tabId?: number): Promise<void> {
+  try {
+    await studioFetch('/api/extension/error', {
+      method: 'POST',
+      body: JSON.stringify({ message, phase, tabId }),
+    })
+  } catch {
+    /* студия может быть недоступна */
+  }
 }
 
 async function listTabs(): Promise<void> {
@@ -381,19 +431,77 @@ function queueCapture(tabId: number, start: boolean): void {
   captureChain = captureChain.then(() => captureAndSend(tabId, start)).catch(() => undefined)
 }
 
-async function startRecording(tabId: number): Promise<void> {
+async function startRecording(tabId: number, phase: 'start' | 'start-from-extension' = 'start'): Promise<void> {
   recording = true
   paused = false
   recordingTabId = tabId
+  stepCount = 0
+  actionError = ''
   await setBadge()
-  await captureAndSend(tabId, true)
+  try {
+    await captureAndSend(tabId, true)
+  } catch (error) {
+    recording = false
+    paused = false
+    recordingTabId = null
+    stepCount = 0
+    await setBadge()
+    const message = formatExtensionStartError(error)
+    actionError = message
+    await reportExtensionError(message, phase, tabId)
+    throw new Error(message)
+  }
 }
 
 async function stopRecording(): Promise<void> {
   recording = false
   paused = false
   recordingTabId = null
+  stepCount = 0
   await setBadge()
+}
+
+async function startFromExtension(): Promise<{ ok: boolean; error?: string }> {
+  if (busy) return { ok: false, error: 'Запись уже запускается' }
+  if (recording) return { ok: false, error: 'Запись уже идет' }
+  busy = true
+  actionError = ''
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    const described = describeActiveTab(tab)
+    if (!described) {
+      const msg = 'Не удалось определить активную вкладку'
+      actionError = msg
+      return { ok: false, error: msg }
+    }
+    if (!described.recordable) {
+      const msg = described.reason ?? 'Эту вкладку нельзя записать'
+      actionError = msg
+      return { ok: false, error: msg }
+    }
+    const response = await studioFetch('/api/extension/record/start-from-extension', {
+      method: 'POST',
+      body: JSON.stringify({
+        tabId: described.tabId,
+        title: described.title,
+        url: described.url,
+      }),
+    })
+    const payload = await response.json().catch(() => ({})) as { error?: string }
+    if (!response.ok) {
+      const msg = payload.error ?? 'Студия не смогла начать запись'
+      actionError = msg
+      return { ok: false, error: msg }
+    }
+    await startRecording(described.tabId, 'start-from-extension')
+    return { ok: true }
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Не удалось начать запись'
+    actionError = msg
+    return { ok: false, error: msg }
+  } finally {
+    busy = false
+  }
 }
 
 async function handleCommand(command: Command): Promise<void> {
@@ -403,7 +511,11 @@ async function handleCommand(command: Command): Promise<void> {
     return
   }
   if (command.type === 'start') {
-    await startRecording(command.tabId)
+    try {
+      await startRecording(command.tabId, 'start')
+    } catch {
+      /* ошибка уже отправлена в студию через /api/extension/error */
+    }
     return
   }
   if (command.type === 'stop') {
@@ -412,10 +524,12 @@ async function handleCommand(command: Command): Promise<void> {
   }
   if (command.type === 'pause') {
     paused = true
+    await setBadge()
     return
   }
   if (command.type === 'resume') {
     paused = false
+    await setBadge()
   }
 }
 
@@ -454,8 +568,27 @@ async function ensureConnected(): Promise<void> {
   await setBadge()
   if (!pairing.token) return
   try {
-    await studioFetch('/api/extension/hello', { method: 'POST', body: '{}' })
-    await chrome.storage.local.set({ connected: true, error: '' })
+    const response = await studioFetch('/api/extension/hello', { method: 'POST', body: '{}' })
+    if (response.status === 403) {
+      await chrome.storage.local.set({ connected: false, error: 'Неверный токен сопряжения' })
+      return
+    }
+    if (response.ok) {
+      const hello = await response.json().catch(() => ({})) as {
+        recording?: boolean
+        paused?: boolean
+        tabId?: number | null
+        stepCount?: number
+      }
+      recording = hello.recording === true
+      paused = hello.paused === true
+      recordingTabId = typeof hello.tabId === 'number' ? hello.tabId : null
+      stepCount = typeof hello.stepCount === 'number' ? hello.stepCount : 0
+      await setBadge()
+      await chrome.storage.local.set({ connected: true, error: '' })
+    } else {
+      await chrome.storage.local.set({ connected: false, error: 'Студия недоступна' })
+    }
   } catch {
     await chrome.storage.local.set({ connected: false, error: 'Студия недоступна' })
   }
@@ -509,38 +642,97 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (payload?.type === 'status') {
     void loadPairing().then(async () => {
       const stored = await chrome.storage.local.get(['connected', 'error', 'port', 'token'])
+      const [active] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => [])
       sendResponse({
         connected: stored.connected === true,
         error: stored.error ?? '',
         port: pairing.port,
         token: pairing.token,
         recording,
+        paused,
+        stepCount,
+        busy,
+        actionError,
         tabId: recordingTabId,
+        activeTab: describeActiveTab(active),
       })
     })
     return true
   }
+  if (payload?.type === 'start-recording') {
+    void startFromExtension().then((result) => sendResponse(result))
+    return true
+  }
+  if (payload?.type === 'pause-recording') {
+    void (async () => {
+      if (!recording) {
+        sendResponse({ ok: false, error: 'Запись не идет' })
+        return
+      }
+      paused = true
+      await setBadge()
+      try {
+        await studioFetch('/api/extension/record/pause', { method: 'POST', body: '{}' })
+        sendResponse({ ok: true })
+      } catch {
+        sendResponse({ ok: false, error: 'Не удалось поставить запись на паузу' })
+      }
+    })()
+    return true
+  }
+  if (payload?.type === 'resume-recording') {
+    void (async () => {
+      if (!recording) {
+        sendResponse({ ok: false, error: 'Запись не идет' })
+        return
+      }
+      paused = false
+      await setBadge()
+      try {
+        await studioFetch('/api/extension/record/resume', { method: 'POST', body: '{}' })
+        sendResponse({ ok: true })
+      } catch {
+        sendResponse({ ok: false, error: 'Не удалось продолжить запись' })
+      }
+    })()
+    return true
+  }
   if (payload?.type === 'stop-recording') {
-    void studioFetch('/api/extension/record/stop', { method: 'POST', body: '{}' }).then(() => {
-      sendResponse({ ok: true })
-    }).catch(() => sendResponse({ ok: false }))
+    void (async () => {
+      try {
+        await studioFetch('/api/extension/record/stop', { method: 'POST', body: '{}' })
+        await stopRecording()
+        sendResponse({ ok: true })
+      } catch {
+        sendResponse({ ok: false, error: 'Не удалось остановить запись' })
+      }
+    })()
     return true
   }
   if (payload?.type === 'trainer-event' && recording && !paused && recordingTabId != null) {
     const tabId = recordingTabId
     const frameId = typeof (sender as { frameId?: number }).frameId === 'number' ? (sender as { frameId?: number }).frameId ?? 0 : 0
     void (async () => {
+      if (paused || !recording) return
       const adjusted = await adjustChildEvent(tabId, frameId, (payload.payload ?? {}) as ChildEvent)
       const event = maskRecordedEvent(adjusted as {
         described?: { inputType?: string; autocomplete?: string }
         value?: string
         changedInputs?: Array<{ described?: { inputType?: string; autocomplete?: string }; value?: string }>
       })
-      await studioFetch('/api/extension/event', {
+      const response = await studioFetch('/api/extension/event', {
         method: 'POST',
         body: JSON.stringify(event),
       })
-      queueCapture(tabId, false)
+      if (response.ok) {
+        const result = await response.json().catch(() => ({})) as { totalSteps?: number; steps?: unknown[] }
+        if (typeof result.totalSteps === 'number') {
+          stepCount = result.totalSteps
+        } else if (Array.isArray(result.steps)) {
+          stepCount += result.steps.length
+        }
+      }
+      if (recording && !paused) queueCapture(tabId, false)
     })().catch(() => undefined)
     sendResponse({ ok: true })
     return true

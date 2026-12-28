@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { CheckpointStore, withTimeout } from '../capture/checkpoint.ts'
 import { ExtensionCaptureSession } from './extensionCapture.ts'
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
@@ -103,5 +104,63 @@ describe('сборка записи вкладки', () => {
     expect(bundle.actions[0]?.value).toBe('ann')
     expect(bundle.actions[2]?.text).toBe('Админ')
     await expect(readFile(path.join(captureDir, 'screens/s1.original.png'))).resolves.toBeTruthy()
+  })
+
+  it('не записывает события и экраны во время паузы', async () => {
+    const capturesDir = await mkdtemp(path.join(tmpdir(), 'ui-ext-cap-pause-'))
+    roots.push(capturesDir)
+    const session = await ExtensionCaptureSession.open({
+      capturesDir,
+      lessonId: 'pause-test',
+      lessonName: 'Пауза',
+      mode: 'auto',
+    })
+    await session.addScreen(screen('https://example.test/step1', 'a'), { start: true })
+    session.paused = true
+    const skipped = session.ingestEvent({
+      id: 'paused-e1',
+      type: 'click',
+      described: { hotspotId: 'btn', selector: '#btn', kind: 'button', label: 'Кнопка', box: { x: 0, y: 0, width: 10, height: 10 } },
+      value: '',
+      confirm: null,
+      changedInputs: [],
+    })
+    expect(skipped).toEqual([])
+    expect(session.shouldAdoptScreen(screen('https://example.test/step2', 'b'))).toBe(false)
+
+    session.paused = false
+    const recorded = session.ingestEvent({
+      id: 'resumed-e2',
+      type: 'click',
+      described: { hotspotId: 'btn', selector: '#btn', kind: 'button', label: 'Кнопка', box: { x: 0, y: 0, width: 10, height: 10 } },
+      value: '',
+      confirm: null,
+      changedInputs: [],
+    })
+    expect(recorded).toHaveLength(1)
+    expect(session.shouldAdoptScreen(screen('https://example.test/step2', 'b'))).toBe(true)
+    await session.discard()
+  })
+
+  it('withTimeout и CheckpointStore.abandon не виснут при заблокированном диске', async () => {
+    await expect(withTimeout(new Promise(() => undefined), 30, 'Диск не отвечает')).rejects.toThrow('Диск не отвечает')
+    const capturesDir = await mkdtemp(path.join(tmpdir(), 'ui-ext-cap-hang-'))
+    roots.push(capturesDir)
+    const hangingStore = new CheckpointStore(capturesDir, () => new Promise(() => undefined), 40)
+    hangingStore.schedule({
+      id: 'hang',
+      title: 'Hang',
+      description: '',
+      sourceSite: '',
+      startUrl: 'https://example.test',
+      viewport: { width: 1280, height: 800 },
+      capturedAt: new Date().toISOString(),
+      screens: [],
+      actions: [],
+      assets: [],
+    })
+    const startedAt = Date.now()
+    await hangingStore.abandon(50)
+    expect(Date.now() - startedAt).toBeLessThan(500)
   })
 })

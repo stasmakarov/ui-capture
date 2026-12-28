@@ -161,6 +161,7 @@ type Session = {
 }
 
 let session: Session | null = null
+let lastCompletedLesson: { id: string; completedAt: number } | null = null
 let extensionBridge: ExtensionBridge | null = null
 
 /** Только для тестов: отмечает идущую запись, не открывая браузер. */
@@ -391,14 +392,77 @@ export async function startStudio(options: StudioOptions): Promise<{ url: string
     studioSecret: secret,
   })
   extensionBridge = bridge
+  bridge.onExtensionError = (info) => {
+    log.warn('Ошибка расширения браузера', info)
+  }
   bridge.onLiveStep = (step) => {
     if (!session || session.source !== 'extension' || session.state === 'waiting') return
     session.steps.push(step)
     broadcast(session, { type: 'step', step })
   }
+  bridge.onPausedFromExtension = (paused) => {
+    if (!session || session.source !== 'extension') return
+    session.paused = paused
+    broadcast(session, { type: paused ? 'paused' : 'resumed', state: session.state })
+  }
+  bridge.onStartScreenFromExtension = (screenUrl) => {
+    if (!session || session.source !== 'extension' || !screenUrl) return
+    session.url = screenUrl
+  }
+  bridge.onStartFromExtension = async ({ tabId, title, url: tabUrl }) => {
+    if (session) throw new Error('Запись уже идет')
+    const prior = await readSettings(lessonsDir).catch(() => null)
+    const fallbackName = (() => {
+      if (tabUrl) {
+        try {
+          return new URL(tabUrl).hostname || 'Урок'
+        } catch {
+          return 'Урок'
+        }
+      }
+      return 'Урок'
+    })()
+    const lessonName = (title?.trim() || fallbackName).slice(0, 80)
+    const mode: 'dom' | 'screenshot' | 'auto' = 'auto'
+    const autoRenderMatchThreshold = parseAutoRenderMatchThreshold(prior?.autoRenderMatchThreshold)
+    try {
+      const capture = await bridge.openCaptureFromExtension({
+        tabId,
+        lessonName,
+        mode,
+        autoRenderMatchThreshold,
+      })
+      attachExtensionSession(bridge, capture, { tabId, lessonName, mode, url: tabUrl ?? '' })
+      log.info('Запись вкладки начата из расширения', { lessonId: capture.lessonId, tabId, lessonName })
+      return { lessonId: capture.lessonId }
+    } catch (error) {
+      log.warn('Не удалось начать запись из расширения', {
+        tabId,
+        lessonName,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      throw error
+    }
+  }
+  bridge.onAbortedFromExtension = async (reason) => {
+    if (!session || session.source !== 'extension') return
+    const current = session
+    session = null
+    broadcast(current, { type: 'idle', state: 'recording' })
+    await bridge.discardCapture().catch(() => undefined)
+    log.warn('Старт записи из расширения отменен', { lessonId: current.lessonId, reason })
+  }
   bridge.onStoppedFromExtension = () => {
     if (!session || session.source !== 'extension') return
-    broadcast(session, { type: 'extension-stop' })
+    if (session.listeners.length > 0) {
+      broadcast(session, { type: 'extension-stop' })
+      return
+    }
+    const current = session
+    session = null
+    void finalizeRecordingSession(current, lessonsDir).catch((error) => {
+      log.error('Не удалось завершить запись из расширения', error)
+    })
   }
 
   const server = http.createServer(async (request, response) => {
@@ -1109,6 +1173,30 @@ async function handleApi(
     sendJson(response, 200, { file: 'trainer.html', bytes: packed.bytes, ids: packed.ids })
     return
   }
+  if (request.method === 'GET' && url.pathname === '/api/record/state') {
+    if (!session) {
+      sendJson(response, 200, {
+        active: false,
+        lastCompletedLessonId: lastCompletedLesson?.id ?? null,
+        lastCompletedAt: lastCompletedLesson?.completedAt ?? null,
+      })
+      return
+    }
+    sendJson(response, 200, {
+      active: true,
+      source: session.source ?? 'launch',
+      state: session.state,
+      paused: session.paused,
+      lessonName: session.lessonName,
+      lessonId: session.lessonId,
+      url: session.url,
+      mode: session.mode,
+      stepCount: session.steps.length,
+      lastCompletedLessonId: lastCompletedLesson?.id ?? null,
+      lastCompletedAt: lastCompletedLesson?.completedAt ?? null,
+    })
+    return
+  }
   if (request.method === 'GET' && url.pathname === '/api/record/events') {
     response.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -1267,27 +1355,7 @@ async function handleApi(
       return
     }
     broadcast(current, { type: 'stopping' })
-    const startedAt = Date.now()
-    log.info('Стоп записи', { lessonId: current.lessonId, url: current.url })
-    await current.controls.stop()
-    const captureDir = await current.done
-    const preview = await serveLessons(lessonsDir)
-    const browser = await launchHeadless(current.launch)
-    let lesson: Lesson
-    try {
-      lesson = await buildCapture(captureDir, browser, preview.url, lessonsDir)
-      await writeCatalog(lessonsDir)
-      log.info('Сборка урока', {
-        lessonId: lesson.id,
-        screens: lesson.screens.length,
-        steps: lesson.steps.length,
-        ms: Date.now() - startedAt,
-        warnings: lesson.meta.warnings,
-      })
-    } finally {
-      await browser.close()
-      await preview.close()
-    }
+    const lesson = await finalizeRecordingSession(current, lessonsDir)
     sendJson(response, 200, { id: lesson.id, steps: lesson.steps.map(summarizeStep) })
     return
   }
@@ -1463,58 +1531,99 @@ async function startExtensionRecording(
       mode,
       autoRenderMatchThreshold: parseAutoRenderMatchThreshold(body.autoRenderMatchThreshold),
     })
-    let resolveDone: (dir: string) => void = () => undefined
-    let rejectDone: (error: unknown) => void = () => undefined
-    const done = new Promise<string>((resolve, reject) => {
-      resolveDone = resolve
-      rejectDone = reject
-    })
-    session = {
-      controls: {
-        stop: async () => {
-          try {
-            const dir = bridge.capture ? await bridge.stopCapture() : capture.captureDir
-            resolveDone(dir)
-          } catch (error) {
-            rejectDone(error)
-            throw error
-          }
-        },
-        setPaused: (paused) => {
-          bridge.setPaused(paused)
-        },
-        undoLast: async () => {
-          const result = bridge.capture ? await bridge.capture.undoLast() : { undone: false, removedScreenId: null }
-          return { ...result, recapturedScreenId: null }
-        },
-        beginRecording: async () => undefined,
-        listTabs: async () => {
-          const tabs = await bridge.requestTabs()
-          return tabs.filter((tab) => tab.recordable).map((tab) => ({ id: tab.id, title: tab.title, url: tab.url }))
-        },
-      },
-      done,
-      steps: [],
-      listeners: [],
-      paused: false,
-      state: 'recording',
-      waitForStart: false,
-      persistentProfile: false,
-      launch: {},
-      url: capture.screens[0]?.url ?? '',
+    attachExtensionSession(bridge, capture, {
+      tabId,
       lessonName,
       mode,
-      autoRenderMatchThreshold: capture.autoRenderMatchThreshold,
-      lessonId: capture.lessonId,
-      source: 'extension',
-      tabId,
-    }
-    broadcast(session, { type: 'ready', steps: [], paused: false, state: 'recording' })
+      url: capture.screens[0]?.url ?? '',
+    })
     sendJson(response, 200, { ok: true, lessonId: capture.lessonId })
     log.info('Запись вкладки открыта', { lessonId: capture.lessonId, tabId })
   } catch (error) {
-    sendJson(response, 409, { error: error instanceof Error ? error.message : String(error) })
+    const message = error instanceof Error ? error.message : String(error)
+    log.warn('Не удалось начать запись вкладки через расширение', { tabId, lessonName, error: message })
+    sendJson(response, 409, { error: message })
   }
+}
+
+function attachExtensionSession(
+  bridge: ExtensionBridge,
+  capture: NonNullable<ExtensionBridge['capture']>,
+  meta: { tabId: number; lessonName: string; mode: 'dom' | 'screenshot' | 'auto'; url: string },
+): void {
+  let resolveDone: (dir: string) => void = () => undefined
+  let rejectDone: (error: unknown) => void = () => undefined
+  const done = new Promise<string>((resolve, reject) => {
+    resolveDone = resolve
+    rejectDone = reject
+  })
+  session = {
+    controls: {
+      stop: async () => {
+        try {
+          const dir = bridge.capture ? await bridge.stopCapture() : capture.captureDir
+          resolveDone(dir)
+        } catch (error) {
+          rejectDone(error)
+          throw error
+        }
+      },
+      setPaused: (paused) => {
+        bridge.setPaused(paused)
+      },
+      undoLast: async () => {
+        const result = bridge.capture ? await bridge.capture.undoLast() : { undone: false, removedScreenId: null }
+        return { ...result, recapturedScreenId: null }
+      },
+      beginRecording: async () => undefined,
+      listTabs: async () => {
+        const tabs = await bridge.requestTabs()
+        return tabs.filter((tab) => tab.recordable).map((tab) => ({ id: tab.id, title: tab.title, url: tab.url }))
+      },
+    },
+    done,
+    steps: [],
+    listeners: [],
+    paused: false,
+    state: 'recording',
+    waitForStart: false,
+    persistentProfile: false,
+    launch: {},
+    url: meta.url,
+    lessonName: meta.lessonName,
+    mode: meta.mode,
+    autoRenderMatchThreshold: capture.autoRenderMatchThreshold,
+    lessonId: capture.lessonId,
+    source: 'extension',
+    tabId: meta.tabId,
+  }
+  broadcast(session, { type: 'ready', steps: [], paused: false, state: 'recording' })
+}
+
+async function finalizeRecordingSession(current: Session, lessonsDir: string): Promise<Lesson> {
+  const startedAt = Date.now()
+  log.info('Стоп записи', { lessonId: current.lessonId, url: current.url })
+  await current.controls.stop()
+  const captureDir = await current.done
+  const preview = await serveLessons(lessonsDir)
+  const browser = await launchHeadless(current.launch)
+  let lesson: Lesson
+  try {
+    lesson = await buildCapture(captureDir, browser, preview.url, lessonsDir)
+    await writeCatalog(lessonsDir)
+    log.info('Сборка урока', {
+      lessonId: lesson.id,
+      screens: lesson.screens.length,
+      steps: lesson.steps.length,
+      ms: Date.now() - startedAt,
+      warnings: lesson.meta.warnings,
+    })
+  } finally {
+    await browser.close()
+    await preview.close()
+  }
+  lastCompletedLesson = { id: lesson.id, completedAt: Date.now() }
+  return lesson
 }
 
 async function openRecording(input: {
