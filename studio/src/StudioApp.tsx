@@ -130,6 +130,7 @@ export function StudioApp() {
   const localHint = useRef(new Set<string>())
   const previewRef = useRef(previewId)
   const editorRef = useRef(editor)
+  const lastSeenCompletedAt = useRef<number | null>(null)
   previewRef.current = previewId
   editorRef.current = editor
   const dirty = !!editor && JSON.stringify(editor) !== baseline
@@ -175,6 +176,63 @@ export function StudioApp() {
     if (!response.ok) return
     setRecoveries(await response.json() as InterruptedCapture[])
   }
+
+  useEffect(() => {
+    if (view === 'recording') return
+    let cancelled = false
+    const checkState = async () => {
+      try {
+        const response = await fetch('/api/record/state')
+        if (!response.ok || cancelled) return
+        const state = await response.json() as {
+          active?: boolean
+          source?: string
+          lessonName?: string
+          url?: string
+          mode?: 'dom' | 'screenshot' | 'auto'
+          lastCompletedLessonId?: string | null
+          lastCompletedAt?: number | null
+        }
+        if (cancelled) return
+        if (state.active && state.source === 'extension') {
+          setDraft({
+            lessonName: state.lessonName ?? 'Урок',
+            url: state.url ?? '',
+            mode: state.mode ?? 'auto',
+          })
+          setRecordingWait(false)
+          setError(null)
+          setRecordingKey((value) => value + 1)
+          setView('recording')
+          return
+        }
+        if (
+          state.lastCompletedLessonId
+          && typeof state.lastCompletedAt === 'number'
+          && lastSeenCompletedAt.current !== null
+          && state.lastCompletedAt > lastSeenCompletedAt.current
+        ) {
+          lastSeenCompletedAt.current = state.lastCompletedAt
+          setPreviewId(state.lastCompletedLessonId)
+          setView('preview')
+          await reload()
+          void loadTranscription(state.lastCompletedLessonId)
+          return
+        }
+        if (lastSeenCompletedAt.current === null) {
+          lastSeenCompletedAt.current = state.lastCompletedAt ?? 0
+        }
+      } catch {
+        /* студия перезапускается */
+      }
+    }
+    void checkState()
+    const timer = window.setInterval(() => { void checkState() }, 1500)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [view])
 
   async function restoreRecovery(item: InterruptedCapture) {
     setRecoveryBusy(item.id)
@@ -798,6 +856,7 @@ export function StudioApp() {
                   setError('Не удалось разобрать запись микрофона. Шаги сохранены без звука.')
                 }
               }
+              lastSeenCompletedAt.current = Date.now() + 5000
               setPreviewId(id)
               setView('preview')
               await reload()
@@ -1800,7 +1859,7 @@ function Recording({ bannerHost, waitForStart, muteMic, onError, onStopped, onRe
     timerRef.current = window.setInterval(syncClock, 500)
     const source = new EventSource('/api/record/events')
     source.onmessage = (event) => {
-      const payload = JSON.parse(event.data) as { type: string; step?: LiveStep; steps?: LiveStep[]; state?: string }
+      const payload = JSON.parse(event.data) as { type: string; step?: LiveStep; steps?: LiveStep[]; state?: string; paused?: boolean }
       if (payload.type === 'idle') {
         onError('Браузер закрыт до начала записи')
         onResetFailedRef.current()
@@ -1817,6 +1876,9 @@ function Recording({ bannerHost, waitForStart, muteMic, onError, onStopped, onRe
         if (runningSince.current == null) runningSince.current = performance.now()
       }
       if ((payload.type === 'ready' || payload.type === 'reset') && payload.state === 'recording') setPhase('recording')
+      if ((payload.type === 'ready' || payload.type === 'reset') && typeof payload.paused === 'boolean') {
+        setPaused(payload.paused)
+      }
       if ((payload.type === 'ready' || payload.type === 'reset') && payload.steps) {
         setSteps(payload.steps)
         marks.current = payload.steps.map(() => ({ t: Math.max(0, (performance.now() - audioOrigin.current) / 1000) }))

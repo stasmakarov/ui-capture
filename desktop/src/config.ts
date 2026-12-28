@@ -3,7 +3,13 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { app } from 'electron'
-import { applyCacheEnv, cacheRoot as resolveCacheRoot, parseStudioConfig } from '../../tools/studio/studioPaths.ts'
+import {
+  applyCacheEnv,
+  cacheRoot as resolveCacheRoot,
+  parseStudioConfig,
+  resolveConfiguredDataDir,
+  resolveDefaultDataDir,
+} from '../../tools/studio/studioPaths.ts'
 
 const execFileAsync = promisify(execFile)
 
@@ -20,7 +26,10 @@ export function configPath(): string {
 }
 
 export function defaultDataDir(): string {
-  return path.join(app.getPath('documents'), 'uitrainer')
+  return resolveDefaultDataDir({
+    env: process.env,
+    userData: app.getPath('userData'),
+  })
 }
 
 export function cacheRoot(): string {
@@ -32,13 +41,34 @@ export function cacheRoot(): string {
 }
 
 export async function readConfig(): Promise<StudioConfig> {
+  const userData = app.getPath('userData')
+  const documentsDir = app.getPath('documents')
   try {
     const parsed = JSON.parse(await readFile(configPath(), 'utf8')) as unknown
-    return parseStudioConfig(parsed, { dataDir: defaultDataDir(), port: 44731 })
+    const base = parseStudioConfig(parsed, { dataDir: defaultDataDir(), port: 44731 })
+    const resolved = resolveConfiguredDataDir({
+      configuredDataDir: base.dataDir,
+      documentsDir,
+      userData,
+      env: process.env,
+      platform: process.platform,
+    })
+    const next: StudioConfig = { ...base, dataDir: resolved.dataDir }
+    if (resolved.migrated) {
+      await writeConfig(next).catch(() => undefined)
+    }
+    return next
   } catch {
     const fromReg = await readInstallerRegistry()
+    const resolved = resolveConfiguredDataDir({
+      configuredDataDir: fromReg.dataDir,
+      documentsDir,
+      userData,
+      env: process.env,
+      platform: process.platform,
+    })
     const config: StudioConfig = {
-      dataDir: fromReg.dataDir ?? defaultDataDir(),
+      dataDir: resolved.dataDir,
       port: fromReg.port ?? 44731,
       oneDriveWarningDismissed: false,
     }
@@ -70,8 +100,9 @@ async function readInstallerRegistry(): Promise<Partial<StudioConfig>> {
 }
 
 export function applyDataEnv(config: StudioConfig): { lessonsDir: string; capturesDir: string; platformDir: string; modelDir: string; browsersDir: string } {
-  const lessonsDir = path.join(config.dataDir, 'lessons')
-  const capturesDir = path.join(config.dataDir, 'captures')
+  const dataDir = process.env.UITRAINER_DATA_DIR?.trim() || config.dataDir
+  const lessonsDir = path.join(dataDir, 'lessons')
+  const capturesDir = path.join(dataDir, 'captures')
   const platformDir = app.getPath('userData')
   const applied = applyCacheEnv({
     platform: process.platform,

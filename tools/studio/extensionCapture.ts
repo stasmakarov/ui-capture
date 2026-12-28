@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parseAutoRenderMatchThreshold } from '../../shared/lesson.ts'
-import { CheckpointStore, scheduleCheckpoint } from '../capture/checkpoint.ts'
+import { CheckpointStore, scheduleCheckpoint, withTimeout } from '../capture/checkpoint.ts'
 import { maskPasswordInputValue } from '../capture/interactive.ts'
 import { prepareCaptureDir } from '../capture/interactive.ts'
 import type { CaptureAction, CaptureBundle, CaptureScreen, DescribedElement } from '../capture/types.ts'
@@ -115,8 +115,14 @@ export class ExtensionCaptureSession {
     lessonName: string
     mode: 'dom' | 'screenshot' | 'auto'
     autoRenderMatchThreshold?: number
+    diskTimeoutMs?: number
   }): Promise<ExtensionCaptureSession> {
-    const captureDir = await prepareCaptureDir(input.capturesDir, input.lessonId)
+    const diskTimeoutMs = input.diskTimeoutMs ?? 10_000
+    const captureDir = await withTimeout(
+      prepareCaptureDir(input.capturesDir, input.lessonId),
+      diskTimeoutMs,
+      'Не удалось создать папку записи — доступ к папке данных заблокирован или диск не отвечает',
+    )
     return new ExtensionCaptureSession({
       lessonId: input.lessonId,
       lessonName: input.lessonName,
@@ -149,10 +155,16 @@ export class ExtensionCaptureSession {
     const screenshotFile = `screens/${screenId}.original.png`
     const rrwebFile = `screens/${screenId}.rrweb.json`
     const frozenHtmlFile = `screens/${screenId}.freeze.html`
-    await mkdir(path.join(this.captureDir, 'screens'), { recursive: true })
-    await writeFile(path.join(this.captureDir, screenshotFile), decodePng(input.screenshotPngBase64))
-    await writeFile(path.join(this.captureDir, rrwebFile), JSON.stringify(input.rrweb ?? null))
-    await writeFile(path.join(this.captureDir, frozenHtmlFile), input.frozenHtml || '<!DOCTYPE html><html><body></body></html>')
+    await withTimeout(
+      (async () => {
+        await mkdir(path.join(this.captureDir, 'screens'), { recursive: true })
+        await writeFile(path.join(this.captureDir, screenshotFile), decodePng(input.screenshotPngBase64))
+        await writeFile(path.join(this.captureDir, rrwebFile), JSON.stringify(input.rrweb ?? null))
+        await writeFile(path.join(this.captureDir, frozenHtmlFile), input.frozenHtml || '<!DOCTYPE html><html><body></body></html>')
+      })(),
+      15_000,
+      'Не удалось сохранить экран на диск — проверьте доступ к папке данных студии',
+    )
     const screen: CaptureScreen = {
       id: screenId,
       title: (input.pageTitle || input.title).trim() || `Экран ${screenId.slice(1)}`,
@@ -224,6 +236,7 @@ export class ExtensionCaptureSession {
   }
 
   shouldAdoptScreen(next: IncomingScreen): boolean {
+    if (this.paused) return false
     if (!this.current) return true
     if (next.url && next.url !== this.current.url) return true
     const print = next.fingerprint || next.url
@@ -258,7 +271,7 @@ export class ExtensionCaptureSession {
   }
 
   async discard(): Promise<void> {
-    await this.checkpoint.abandon()
+    await this.checkpoint.abandon(5_000)
   }
 
   private pushStep(label: string, kind: string, value: string): LiveCaptureStep {

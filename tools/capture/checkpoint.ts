@@ -10,6 +10,26 @@ export const FINAL_CAPTURE_FILE = 'capture.json';
 
 export type AtomicWriter = (file: string, body: string) => Promise<void>;
 
+export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  if (!Number.isFinite(ms) || ms <= 0) return promise;
+  let timer: NodeJS.Timeout | undefined;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(message));
+    }, ms);
+    promise.then(
+      (value) => {
+        if (timer) clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        if (timer) clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 /**
  * Пишет файл через временный сосед и rename: читатель видит либо старое содержимое, либо новое целиком.
  * `onStaged` вызывается после записи временного файла и до подмены — для проверки атомарности.
@@ -123,15 +143,17 @@ export class CheckpointStore {
   private readonly partialFile: string;
   private readonly finalFile: string;
   private readonly write: AtomicWriter;
+  private readonly writeTimeoutMs: number;
   private pendingBody: string | null = null;
   private running = false;
   private closed = false;
   private chain: Promise<void> = Promise.resolve();
 
-  constructor(captureDir: string, write: AtomicWriter = writeFileAtomic) {
+  constructor(captureDir: string, write: AtomicWriter = writeFileAtomic, writeTimeoutMs = 10_000) {
     this.partialFile = path.join(captureDir, PARTIAL_CAPTURE_FILE);
     this.finalFile = path.join(captureDir, FINAL_CAPTURE_FILE);
     this.write = write;
+    this.writeTimeoutMs = writeTimeoutMs;
   }
 
   /** Не ждёт диск. Повторный вызов, пока идёт запись, заменяет тело, а не ставит вторую запись. */
@@ -142,17 +164,20 @@ export class CheckpointStore {
   }
 
   /** Дожидается уже поставленных записей. После abandon/finalize новых частичных записей нет. */
-  async flush(): Promise<void> {
-    while (this.running || (!this.closed && this.pendingBody !== null)) {
-      if (!this.running) this.pump();
-      await this.chain;
-    }
+  async flush(timeoutMs = this.writeTimeoutMs): Promise<void> {
+    const drainAll = async () => {
+      while (this.running || (!this.closed && this.pendingBody !== null)) {
+        if (!this.running) this.pump();
+        await this.chain;
+      }
+    };
+    await withTimeout(drainAll(), timeoutMs, 'Превышено время ожидания записи черновика на диск');
   }
 
-  async abandon(): Promise<void> {
+  async abandon(timeoutMs = Math.min(this.writeTimeoutMs, 5_000)): Promise<void> {
     this.closed = true;
     this.pendingBody = null;
-    await this.flush();
+    await this.flush(timeoutMs).catch(() => undefined);
   }
 
   /** Финальный capture.json и удаление маркера черновика. Частичный файл после этого не пишется. */
@@ -160,7 +185,11 @@ export class CheckpointStore {
     this.closed = true;
     this.pendingBody = null;
     await this.flush();
-    await this.write(this.finalFile, JSON.stringify(bundle, null, 2));
+    await withTimeout(
+      this.write(this.finalFile, JSON.stringify(bundle, null, 2)),
+      this.writeTimeoutMs,
+      'Превышено время ожидания сохранения capture.json на диск',
+    );
     await rm(this.partialFile, { force: true }).catch(() => undefined);
   }
 
@@ -176,7 +205,11 @@ export class CheckpointStore {
         const body = this.pendingBody;
         this.pendingBody = null;
         try {
-          await this.write(this.partialFile, body);
+          await withTimeout(
+            this.write(this.partialFile, body),
+            this.writeTimeoutMs,
+            'Превышено время ожидания записи черновика на диск',
+          );
         } catch (error) {
           console.error(
             'Не удалось сохранить промежуточную запись',

@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { applyCacheEnv, isInsideOneDrive, parseStudioConfig, studioBrowserProfileDir } from './studioPaths.ts'
+import { applyCacheEnv, isInsideOneDrive, parseStudioConfig, resolveConfiguredDataDir, resolveDefaultDataDir, studioBrowserProfileDir } from './studioPaths.ts'
 
 describe('studioPaths', () => {
   it('isInsideOneDrive по переменным и сегменту пути', () => {
@@ -35,5 +35,42 @@ describe('studioPaths', () => {
     const parsed = parseStudioConfig({ dataDir: '/data', port: 44731 }, { dataDir: '/def', port: 1 })
     expect(parsed.oneDriveWarningDismissed).toBe(false)
     expect(parsed.dataDir).toBe('/data')
+  })
+
+  it('resolveDefaultDataDir кладет данные в userData/data и уважает UITRAINER_DATA_DIR', () => {
+    const userData = 'C:\\Users\\a\\AppData\\Roaming\\@uitrainer\\desktop'
+    expect(resolveDefaultDataDir({ env: {}, userData })).toBe(path.join(userData, 'data'))
+    expect(resolveDefaultDataDir({ env: { UITRAINER_DATA_DIR: 'D:\\CustomData' }, userData })).toBe('D:\\CustomData')
+  })
+
+  it('resolveConfiguredDataDir переносит старый Windows Documents\\uitrainer в AppData, но сохраняет кастомную папку', () => {
+    const userData = 'C:\\Users\\a\\AppData\\Roaming\\@uitrainer\\desktop'
+    const documentsDir = 'C:\\Users\\a\\Documents'
+    const legacy = resolveConfiguredDataDir({
+      configuredDataDir: path.join(documentsDir, 'uitrainer'),
+      documentsDir,
+      userData,
+      env: {},
+      platform: 'win32',
+    })
+    expect(legacy).toEqual({ dataDir: path.join(userData, 'data'), migrated: true })
+
+    const custom = resolveConfiguredDataDir({
+      configuredDataDir: 'D:\\Work\\uitrainer-lessons',
+      documentsDir,
+      userData,
+      env: {},
+      platform: 'win32',
+    })
+    expect(custom).toEqual({ dataDir: 'D:\\Work\\uitrainer-lessons', migrated: false })
+
+    const envWin = resolveConfiguredDataDir({
+      configuredDataDir: 'D:\\Work\\uitrainer-lessons',
+      documentsDir,
+      userData,
+      env: { UITRAINER_DATA_DIR: 'E:\\EnvData' },
+      platform: 'win32',
+    })
+    expect(envWin).toEqual({ dataDir: 'E:\\EnvData', migrated: false })
   })
 })
