@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('uitrainerDesktop', {
     ipcRenderer.invoke('desktop:saveSettings', payload),
   checkUpdates: () => ipcRenderer.invoke('desktop:checkUpdates'),
   getAppVersion: () => ipcRenderer.invoke('desktop:getAppVersion'),
+  copyText: (text: string) => ipcRenderer.invoke('desktop:copyText', text),
   onUpdateProgress: (callback: (info: { version: string; percent: number } | null) => void) => {
     const listener = (_event: unknown, info: { version: string; percent: number } | null) => callback(info)
     ipcRenderer.on('desktop:update-progress', listener)

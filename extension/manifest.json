@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "uitrainer — запись вкладки",
-  "version": "0.8.7",
+  "version": "0.8.8",
   "description": "Передает открытые вкладки и шаги записи в локальную студию uitrainer.",
   "minimum_chrome_version": "109",
   "permissions": ["tabs", "activeTab", "scripting", "storage", "alarms", "webNavigation"],

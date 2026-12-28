@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { studioFetch } from './studioApi.ts'
 import { EXTENSION_SETUP_STEPS } from './extensionSetup.ts'
+import { copyTextToClipboard } from './copyText.ts'
 
 type CaptureMode = 'dom' | 'screenshot' | 'auto'
 
@@ -87,12 +88,14 @@ export function ExtensionTabRecorder({
 
   async function copyToken() {
     if (!pair?.token) return
-    try {
-      await navigator.clipboard.writeText(pair.token)
+    const ok = await copyTextToClipboard(pair.token, desktop)
+    if (ok) {
+      onError('')
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1500)
-    } catch {
-      onError('Не удалось скопировать токен')
+    } else {
+      setCopied(false)
+      onError('Не удалось скопировать токен. Выделите его и скопируйте вручную.')
     }
   }
 

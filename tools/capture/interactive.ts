@@ -347,14 +347,73 @@ export const recorderScript = `
   };
   bindRoot(document);
   scanClosed(document);
-  const watchClosed = () => {
-    scanClosed(document);
+  // Новые узлы не сканируем всем документом: на живой SPA-странице полный
+  // querySelectorAll('*') на каждую мутацию вешает вкладку. Смотрим только
+  // добавленные элементы и их поддеревья, пачками в простое браузера.
+  const pendingAdded = [];
+  let flushScheduled = false;
+  const NODE_BUDGET = 300;
+  const inspectClosed = (el) => {
+    let shadow = null;
+    try {
+      shadow = shadowOf(el);
+    } catch {
+      shadow = null;
+    }
+    if (!shadow) return;
+    if (shadow.mode === 'closed') bindRoot(shadow);
+    scanClosed(shadow);
   };
-  try {
-    const observer = new MutationObserver(watchClosed);
-    observer.observe(document.documentElement || document, { childList: true, subtree: true });
-  } catch {
-    /* нет MutationObserver */
+  const scheduleFlush = () => {
+    if (flushScheduled || !pendingAdded.length) return;
+    flushScheduled = true;
+    const run = () => {
+      flushScheduled = false;
+      flushAdded();
+    };
+    try {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(run, { timeout: 300 });
+        return;
+      }
+    } catch {
+      /* нет requestIdleCallback */
+    }
+    setTimeout(run, 150);
+  };
+  const flushAdded = () => {
+    let budget = NODE_BUDGET;
+    while (pendingAdded.length && budget > 0) {
+      const node = pendingAdded.shift();
+      budget -= 1;
+      if (!node || node.nodeType !== 1) continue;
+      inspectClosed(node);
+      const children = node.children;
+      if (!children) continue;
+      for (let i = children.length - 1; i >= 0; i -= 1) pendingAdded.push(children[i]);
+    }
+    if (pendingAdded.length) scheduleFlush();
+  };
+  const watchClosed = (records) => {
+    if (!records || !records.length) return;
+    for (let i = 0; i < records.length; i += 1) {
+      const added = records[i] && records[i].addedNodes;
+      if (!added) continue;
+      for (let j = 0; j < added.length; j += 1) {
+        const node = added[j];
+        if (node && node.nodeType === 1) pendingAdded.push(node);
+      }
+    }
+    scheduleFlush();
+  };
+  if (!window.__trainerClosedObserver) {
+    try {
+      const observer = new MutationObserver(watchClosed);
+      observer.observe(document.documentElement || document, { childList: true, subtree: true });
+      window.__trainerClosedObserver = observer;
+    } catch {
+      /* нет MutationObserver */
+    }
   }
   const attach = Element.prototype.attachShadow;
   if (typeof attach === 'function' && !attach.__trainerRecorderHook) {
