@@ -69,14 +69,16 @@ async function readInstallerRegistry(): Promise<Partial<StudioConfig>> {
   }
 }
 
-export function applyDataEnv(config: StudioConfig): { lessonsDir: string; capturesDir: string; modelDir: string; browsersDir: string } {
+export function applyDataEnv(config: StudioConfig): { lessonsDir: string; capturesDir: string; platformDir: string; modelDir: string; browsersDir: string } {
   const lessonsDir = path.join(config.dataDir, 'lessons')
   const capturesDir = path.join(config.dataDir, 'captures')
+  const platformDir = app.getPath('userData')
   const applied = applyCacheEnv({
     platform: process.platform,
     env: process.env,
-    userData: app.getPath('userData'),
+    userData: platformDir,
   })
+  process.env.UITRAINER_PLATFORM_DIR = platformDir
   process.env.UITRAINER_STUDIO_VERSION = app.getVersion()
-  return { lessonsDir, capturesDir, modelDir: applied.modelDir, browsersDir: applied.browsersDir }
+  return { lessonsDir, capturesDir, platformDir, modelDir: applied.modelDir, browsersDir: applied.browsersDir }
 }

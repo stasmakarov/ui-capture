@@ -19,6 +19,7 @@ let mainWindow: BrowserWindow | null = null
 let studio: StudioServer | null = null
 let config: StudioConfig
 let lessonsDir = ''
+let lastPlatformError: string | null = null
 const pendingLaunchUrls = new PendingLaunchUrls()
 
 const gotLock = app.requestSingleInstanceLock()
@@ -159,6 +160,7 @@ async function startHttp(current: StudioConfig): Promise<StudioServer> {
     version: app.getVersion(),
     os: `${os.platform()} ${os.release()}`,
     dataDir: current.dataDir,
+    platformDir: dirs.platformDir,
     port: current.port,
     modelDir: dirs.modelDir,
     browsersDir: dirs.browsersDir,
@@ -205,6 +207,15 @@ async function ensureStudio(): Promise<void> {
   startUpdater()
 }
 
+function reportPlatformError(message: string): void {
+  lastPlatformError = message
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('desktop:platform-error', message)
+    mainWindow.show()
+    mainWindow.focus()
+  }
+}
+
 async function handleLaunchUrl(raw: string): Promise<void> {
   try {
     const task = parseLaunchUrl(raw)
@@ -220,6 +231,7 @@ async function handleLaunchUrl(raw: string): Promise<void> {
         Origin: new URL(task.server).origin,
       },
       body: JSON.stringify({ server: task.server, ticket: task.ticket, course: task.course, mode: task.mode }),
+      signal: AbortSignal.timeout(5000),
     })
     let linkBody: { error?: string; createMode?: string } = {}
     try {
@@ -228,18 +240,28 @@ async function handleLaunchUrl(raw: string): Promise<void> {
       linkBody = {}
     }
     if (!linkResponse.ok) {
-      await dialog.showErrorBox('uitrainer Studio', platformLinkErrorMessage(linkResponse.status, linkBody))
+      const message = platformLinkErrorMessage(linkResponse.status, linkBody)
+      log.error('Ошибка подключения к платформе', { status: linkResponse.status, message })
+      reportPlatformError(message)
       return
     }
+    lastPlatformError = null
     const next = new URL(studio.url)
     next.searchParams.set('mode', parseCreateMode(linkBody.createMode ?? task.mode))
     if (mainWindow) await mainWindow.loadURL(next.toString())
     else await createWindow()
+    mainWindow?.webContents.send('desktop:platform-error', null)
     mainWindow?.webContents.send('desktop:platform-linked')
     mainWindow?.show()
     mainWindow?.focus()
   } catch (error) {
-    await dialog.showErrorBox('uitrainer Studio', error instanceof Error ? error.message : String(error))
+    const message = error instanceof Error
+      ? (error.name === 'TimeoutError'
+        ? 'Превышено время ожидания подключения к платформе (5 с)'
+        : error.message)
+      : String(error)
+    log.error('Исключение при подключении к платформе', error)
+    reportPlatformError(message)
   }
 }
 
@@ -307,6 +329,7 @@ function installMenu(): void {
 }
 
 ipcMain.handle('desktop:getConfig', async () => config)
+ipcMain.handle('desktop:getLastPlatformError', () => lastPlatformError)
 ipcMain.handle('desktop:getAppVersion', () => app.getVersion())
 ipcMain.handle('desktop:checkUpdates', () => checkUpdatesNow())
 ipcMain.handle('desktop:pickDataDir', async () => {
@@ -351,7 +374,7 @@ ipcMain.handle('desktop:saveSettings', async (_event, payload: { dataDir: string
         if (confirm.response !== 1) return { error: 'Перенос отменён' }
       }
       await mkdir(nextDir, { recursive: true })
-      for (const name of ['lessons', 'captures', '.studio-platform.json']) {
+      for (const name of ['lessons', 'captures']) {
         const from = path.join(config.dataDir, name)
         if (existsSync(from)) await cp(from, path.join(nextDir, name), { recursive: true })
       }

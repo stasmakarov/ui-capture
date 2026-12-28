@@ -14,6 +14,8 @@ export type DesktopApi = {
   getAppVersion: () => Promise<string>
   onUpdateProgress: (callback: (info: { version: string; percent: number } | null) => void) => () => void
   onPlatformLinked: (callback: () => void) => () => void
+  getLastPlatformError?: () => Promise<string | null>
+  onPlatformError?: (callback: (message: string | null) => void) => () => void
 }
 
 declare global {

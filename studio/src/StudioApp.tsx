@@ -143,14 +143,25 @@ export function StudioApp() {
     localHint.current.clear()
   }
   const desktop = window.uitrainerDesktop
+  const [platformError, setPlatformError] = useState<string | null>(null)
 
-  async function reloadPlatform() {
+  async function reloadPlatform(): Promise<PlatformCheckResult> {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 5000)
     try {
-      const response = await fetch('/api/platform')
-      if (!response.ok) return
-      setPlatform(await response.json() as PlatformState)
-    } catch {
-      /* бейдж обновится при следующем опросе */
+      const response = await fetch('/api/platform', { signal: controller.signal })
+      if (!response.ok) return { ok: false, error: `Ошибка проверки подключения (HTTP ${response.status})` }
+      const next = await response.json() as PlatformState
+      setPlatform(next)
+      if (next.connected) setPlatformError(null)
+      return { ok: true, platform: next }
+    } catch (err) {
+      const message = err instanceof DOMException && err.name === 'AbortError'
+        ? 'Превышено время ожидания ответа от студии (5 с)'
+        : err instanceof Error ? err.message : 'Не удалось проверить подключение'
+      return { ok: false, error: message }
+    } finally {
+      window.clearTimeout(timer)
     }
   }
 
@@ -464,13 +475,23 @@ export function StudioApp() {
         void reloadPlatform()
       }
     }
-    const stopDesktopLink = desktop?.onPlatformLinked?.(() => { void reloadPlatform() })
+    void desktop?.getLastPlatformError?.().then((msg) => {
+      if (msg) setPlatformError(msg)
+    }).catch(() => undefined)
+    const stopDesktopLink = desktop?.onPlatformLinked?.(() => {
+      setPlatformError(null)
+      void reloadPlatform()
+    })
+    const stopPlatformError = desktop?.onPlatformError?.((msg) => {
+      setPlatformError(msg)
+    })
     const pollTimer = window.setInterval(() => { void reloadPlatform() }, platformPollIntervalMs(platform.connected))
     return () => {
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisible)
       platformEvents.close()
       stopDesktopLink?.()
+      stopPlatformError?.()
       window.clearInterval(pollTimer)
     }
   }, [desktop, platform.connected])
@@ -570,6 +591,12 @@ export function StudioApp() {
       </header>
       <main className="studio">
         {error && <p className="error" role="alert">{error}</p>}
+        {platformError && !platform.connected && (
+          <div className="error platform-error-banner" role="alert" data-testid="platform-error">
+            <span>{platformError}</span>
+            <button type="button" className="tertiary" onClick={() => setPlatformError(null)}>Скрыть</button>
+          </div>
+        )}
         {studioInfo?.platform.connected && studioInfo.platform.compatible === false && (
           <p className="error" role="alert">
             Платформа требует более новую студию, обновитесь
@@ -1039,7 +1066,8 @@ export function StudioApp() {
             desktop={desktop}
             info={studioInfo}
             platform={platform}
-            onRefreshPlatform={() => { void reloadPlatform() }}
+            platformError={platformError}
+            onRefreshPlatform={reloadPlatform}
             onClose={() => setSettingsOpen(false)}
           />
         )}
@@ -2119,17 +2147,44 @@ type StudioInfo = {
   platform: { connected: false } | { connected: true; server: string; platformVersion: string | null; apiVersion: number | null; compatible: boolean }
 }
 
-function SettingsDialog({ desktop, info, platform, onRefreshPlatform, onClose }: {
+type PlatformCheckResult =
+  | { ok: true; platform: PlatformState }
+  | { ok: false; error: string }
+
+function SettingsDialog({ desktop, info, platform, platformError, onRefreshPlatform, onClose }: {
   desktop?: Window['uitrainerDesktop']
   info: StudioInfo | null
   platform: PlatformState
-  onRefreshPlatform: () => void
+  platformError: string | null
+  onRefreshPlatform: () => Promise<PlatformCheckResult>
   onClose: () => void
 }) {
   const [dataDir, setDataDir] = useState(info?.dataDir ?? '')
   const [port, setPort] = useState(String(info?.port ?? 44731))
   const [error, setError] = useState<string | null>(null)
   const [pendingMigrate, setPendingMigrate] = useState(false)
+  const [checkingPlatform, setCheckingPlatform] = useState(false)
+  const [checkFeedback, setCheckFeedback] = useState<{ kind: 'ok' | 'info' | 'error'; text: string } | null>(null)
+
+  async function handleCheckPlatform() {
+    setCheckingPlatform(true)
+    setCheckFeedback(null)
+    try {
+      const result = await onRefreshPlatform()
+      if (!result.ok) {
+        setCheckFeedback({ kind: 'error', text: result.error })
+      } else if (result.platform.connected) {
+        setCheckFeedback({ kind: 'ok', text: `Подключено к ${result.platform.server}` })
+      } else {
+        setCheckFeedback({
+          kind: platformError ? 'error' : 'info',
+          text: platformError ? `Платформа не подключена: ${platformError}` : 'Платформа не подключена',
+        })
+      }
+    } finally {
+      setCheckingPlatform(false)
+    }
+  }
 
   async function apply(migrate: 'move' | 'switch' | null) {
     if (!desktop) return
@@ -2148,39 +2203,63 @@ function SettingsDialog({ desktop, info, platform, onRefreshPlatform, onClose }:
 
   return (
     <div className="dialog-backdrop" onMouseDown={onClose}>
-      <div className="dialog form" role="dialog" aria-modal="true" aria-labelledby="settings-title" onMouseDown={(event) => event.stopPropagation()}>
+      <div className="dialog form dialog-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" onMouseDown={(event) => event.stopPropagation()}>
         <h2 id="settings-title">Настройки</h2>
         {error && <p className="error" role="alert">{error}</p>}
-        <div className="platform-card" data-testid="settings-platform">
-          <p>
-            {platform.connected
-              ? `Платформа подключена: ${platform.server}`
-              : 'Платформа не подключена. В кабинете платформы нажмите «Записать в студии» — студия получит доступ сама. Если студия уже открыта, после запуска из кабинета нажмите «Проверить подключение».'}
-          </p>
-          <button type="button" className="tertiary" onClick={onRefreshPlatform}>Проверить подключение</button>
+        <div className="platform-card settings-platform-card" data-testid="settings-platform">
+          <div className="settings-platform-row">
+            <p className="settings-platform-text">
+              {platform.connected
+                ? `Подключена: ${platform.server}`
+                : 'Платформа не подключена. Нажмите «Записать в студии» в кабинете платформы.'}
+            </p>
+            <button
+              type="button"
+              className="tertiary"
+              disabled={checkingPlatform}
+              onClick={() => { void handleCheckPlatform() }}
+            >
+              {checkingPlatform ? 'Проверяю…' : 'Проверить подключение'}
+            </button>
+          </div>
+          {checkFeedback ? (
+            <p
+              className={`settings-check-status settings-check-${checkFeedback.kind}`}
+              role={checkFeedback.kind === 'error' ? 'alert' : 'status'}
+              data-testid="settings-platform-feedback"
+            >
+              {checkFeedback.text}
+            </p>
+          ) : (!platform.connected && platformError ? (
+            <p className="settings-check-status settings-check-error" role="alert" data-testid="settings-platform-feedback">
+              {platformError}
+            </p>
+          ) : null)}
         </div>
-        <label>Папка данных
-          <input value={dataDir} onChange={(event) => setDataDir(event.target.value)} readOnly={!desktop} />
-        </label>
-        {desktop && (
-          <button type="button" className="tertiary" onClick={async () => {
-            const picked = await desktop.pickDataDir()
-            if (picked) setDataDir(picked)
-          }}>Выбрать…</button>
-        )}
-        <label>Порт студии
-          <input type="number" min={1024} max={65535} value={port} onChange={(event) => setPort(event.target.value)} />
-        </label>
+        <div className="field settings-field">
+          <label htmlFor="settings-data-dir">Папка данных</label>
+          <div className="settings-dir-row">
+            <input id="settings-data-dir" value={dataDir} onChange={(event) => setDataDir(event.target.value)} readOnly={!desktop} />
+            {desktop && (
+              <button type="button" className="tertiary" onClick={async () => {
+                const picked = await desktop.pickDataDir()
+                if (picked) setDataDir(picked)
+              }}>Выбрать…</button>
+            )}
+          </div>
+        </div>
+        <div className="settings-port-row">
+          <label className="settings-port-label">Порт студии
+            <input type="number" min={1024} max={65535} value={port} onChange={(event) => setPort(event.target.value)} />
+          </label>
+          <p className="hint settings-restart-hint">Изменения применятся после перезапуска студии.</p>
+        </div>
         {info?.leftoverCacheMb ? (
-          <>
-            <p className="hint">В папке данных остались старые копии модели и браузера ({info.leftoverCacheMb} МБ). Их можно удалить вручную:</p>
-            {(info.leftoverCachePaths?.length ? info.leftoverCachePaths : info.leftoverCachePath ? [info.leftoverCachePath] : []).map((item) => (
-              <p key={item} className="hint">{item}</p>
-            ))}
-          </>
+          <p className="hint settings-meta-hint">
+            Старый кеш в папке данных ({info.leftoverCacheMb} МБ): {(info.leftoverCachePaths?.length ? info.leftoverCachePaths : info.leftoverCachePath ? [info.leftoverCachePath] : []).join(', ')}
+          </p>
         ) : null}
-        {info?.logsDir ? <p className="hint">Логи: {info.logsDir}</p> : null}
-        <p className="hint">Изменения применятся после перезапуска студии.</p>
+        {info?.logsDir ? <p className="hint settings-meta-hint">Логи: {info.logsDir}</p> : null}
         {pendingMigrate ? (
           <div className="dialog-actions">
             <button type="button" className="tertiary" onClick={() => void apply('switch')}>Просто переключиться</button>
